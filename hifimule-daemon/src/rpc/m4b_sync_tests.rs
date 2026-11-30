@@ -270,8 +270,15 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                     devices.get_selected_sync_target().await.unwrap().into();
                 let operations = Arc::new(crate::sync::SyncOperationManager::new());
                 operations.create_operation("m4b-copy".into(), 1).await;
-                let (written, errors) = crate::sync::execute_provider_sync(
-                    &delta,
+                let plan = crate::sync_plan::SyncPlan::from_delta(delta.clone(), &target.manifest)
+                    .unwrap();
+                let mut settings = crate::sync_performance::SyncPerformance::default();
+                if book && local_encoding && profile_id == "generic-mp3-player" {
+                    // Smaller than the tagged original and encoder headroom together.
+                    settings.staging_max_bytes = 32 * 1024 * 1024;
+                }
+                let (_, errors) = crate::sync::execute_plan_sync_with_settings(
+                    &plan,
                     &target,
                     crate::sync::ProviderSyncSource {
                         provider: provider.clone(),
@@ -282,9 +289,12 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                     operations,
                     "m4b-copy".into(),
                     devices.clone(),
+                    None,
+                    settings,
                 )
                 .await
                 .unwrap();
+                let written = devices.get_current_device().await.unwrap().synced_items;
                 if inject_failure {
                     assert_eq!(errors.len(), 1, "{errors:?}");
                     if lossless {

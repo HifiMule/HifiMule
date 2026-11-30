@@ -9,8 +9,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-// Bound metadata allocation independently of audiobook size. A second disk copy is
-// reserved by the caller before this module starts any rewrite.
+// Bound metadata allocation independently of audiobook size.
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
 pub(crate) fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3::Tag> {
     ensure!(
@@ -47,11 +46,21 @@ pub(crate) fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3:
     Ok(id3::Tag::read_from2(std::io::Cursor::new(bytes))?)
 }
 
-pub fn rewrite_reservation(source: u64) -> Result<u64> {
+pub fn tagged_size_limit(source: u64) -> Result<u64> {
     source
-        .checked_mul(2)
-        .and_then(|n| n.checked_add(MAX_METADATA * 2))
+        .checked_add(MAX_METADATA * 2)
         .context("Audiobook tag workspace size overflow")
+}
+
+pub fn rewrite_reservation(source: u64, container: &str) -> Result<u64> {
+    let tagged = tagged_size_limit(source)?;
+    // MP4 moves the movie atom to the end and updates it in place. Only MP3
+    // writes a second audio file before replacing the original.
+    if container == "mp3" {
+        tagged.checked_add(source).context("Audiobook tag workspace size overflow")
+    } else {
+        Ok(tagged)
+    }
 }
 
 #[cfg(test)]
@@ -914,7 +923,7 @@ mod tests {
             );
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
         }
-        assert!(rewrite_reservation(u64::MAX).is_err());
+        assert!(rewrite_reservation(u64::MAX, "mp3").is_err());
     }
 
     #[test]

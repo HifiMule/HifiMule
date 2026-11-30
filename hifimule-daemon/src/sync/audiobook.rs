@@ -74,26 +74,64 @@ fn bounded_filename(folder: &Path, stem: &str, suffix: &str, extension: &str) ->
     Ok(format!("{stem}{suffix}.{extension}"))
 }
 
-fn ordered_chapter_name(title: Option<&str>, ordinal: usize, width: usize) -> String {
-    let title = sanitize_path_component(title.unwrap_or(""));
+fn chapter_title_number(title: &str) -> Option<(usize, &str)> {
     let leading_digits = title.bytes().take_while(u8::is_ascii_digit).count();
-    let has_order_prefix = leading_digits > 0
-        && title[..leading_digits]
-            .trim_start_matches('0')
-            .parse::<usize>()
-            .ok()
-            == Some(ordinal)
-        && title
+    let (digits, rest) = title.split_at(leading_digits);
+    if digits.is_empty()
+        || rest
             .as_bytes()
-            .get(leading_digits)
-            .is_none_or(|b| matches!(b, b' ' | b'-' | b'.' | b'_'));
-    if has_order_prefix {
-        format!("{ordinal:0width$}{}", &title[leading_digits..])
-    } else if title.is_empty() {
-        format!("{ordinal:0width$}")
-    } else {
-        format!("{ordinal:0width$} - {title}")
+            .first()
+            .is_some_and(|c| !matches!(c, b' ' | b'-' | b'.' | b'_'))
+    {
+        return None;
     }
+    let digits = digits.trim_start_matches('0');
+    let number = if digits.is_empty() {
+        0
+    } else {
+        digits.parse().ok()?
+    };
+    Some((number, rest))
+}
+
+fn ordered_chapter_names<'a>(titles: impl Iterator<Item = Option<&'a str>>) -> Vec<String> {
+    let titles: Vec<_> = titles
+        .map(|title| sanitize_path_component(title.unwrap_or("")))
+        .collect();
+    let prefixes: Vec<_> = titles
+        .iter()
+        .map(|title| chapter_title_number(title))
+        .collect();
+    // Numbered parts can start at zero or continue the sequence of an earlier
+    // part. Use the embedded numbers when they already match playback order.
+    let existing_numbers = prefixes.iter().all(Option::is_some)
+        && prefixes
+            .windows(2)
+            .all(|pair| matches!(pair, [Some((left, _)), Some((right, _))] if left < right));
+    let last_number = if existing_numbers {
+        prefixes
+            .last()
+            .and_then(|prefix| *prefix)
+            .map_or(0, |(number, _)| number)
+    } else {
+        0
+    };
+    let width = 2.max(titles.len().max(last_number).to_string().len());
+    titles
+        .iter()
+        .zip(prefixes)
+        .enumerate()
+        .map(|(index, (title, prefix))| {
+            let ordinal = index + 1;
+            match prefix {
+                Some((number, rest)) if existing_numbers || number == ordinal => {
+                    format!("{number:0width$}{rest}")
+                }
+                _ if title.is_empty() => format!("{ordinal:0width$}"),
+                _ => format!("{ordinal:0width$} - {title}"),
+            }
+        })
+        .collect()
 }
 
 pub(super) async fn chapter_destinations(
@@ -112,26 +150,26 @@ pub(super) async fn chapter_destinations(
         .and_then(|ext| ext.to_str())
         .context("Chapter target extension missing")?;
     let part = track.add_item.track_number.unwrap_or(0);
-    let width = 2.max(track.chapters.len().to_string().len());
     let id = &track.add_item.jellyfin_id;
     let hash = blake3::hash(id.as_bytes()).to_hex();
     let mut used = HashSet::new();
     let mut members = Vec::new();
-    for (i, chapter) in track.chapters.iter().enumerate() {
-        let ordinal = i + 1;
-        let chapter_name = ordered_chapter_name(chapter.title.as_deref(), ordinal, width);
+    let chapter_names = ordered_chapter_names(
+        track
+            .chapters
+            .iter()
+            .map(|chapter| chapter.title.as_deref()),
+    );
+    for (chapter, chapter_name) in track.chapters.iter().zip(chapter_names) {
+        let stem = format!("{part:02} - {chapter_name}");
         let mut selected = None;
         for attempt in 0..1024 {
-            // Keep the distinguishing text before the title so truncation retains it.
-            let stem = if attempt == 0 {
-                format!("{part:02} - {chapter_name}")
+            let suffix = if attempt == 0 {
+                String::new()
             } else {
-                format!(
-                    "{part:02} - {ordinal:0width$} [{}-{attempt}] {chapter_name}",
-                    &hash[..8]
-                )
+                format!(" [{}-{attempt}]", &hash[..8])
             };
-            let filename = bounded_filename(&device.join(folder), &stem, "", extension)?;
+            let filename = bounded_filename(&device.join(folder), &stem, &suffix, extension)?;
             let path = format!("{folder}/{filename}");
             let key = MusicDestinations::key(&path);
             if used.contains(&key) {
@@ -555,16 +593,28 @@ fn is_reserved_playlist_name(stem: &str) -> bool {
 #[cfg(test)]
 #[test]
 fn m4b_chapter_names_preserve_order_with_missing_unsafe_and_repeated_titles() {
-    assert_eq!(ordered_chapter_name(None, 1, 2), "01");
     assert_eq!(
-        ordered_chapter_name(Some("02 - Opening"), 2, 2),
-        "02 - Opening"
+        ordered_chapter_names(
+            [
+                None,
+                Some("02 - Opening"),
+                Some("../Part"),
+                Some("../Part"),
+                Some("02 - Opening")
+            ]
+            .into_iter()
+        ),
+        [
+            "01",
+            "02 - Opening",
+            "03 - .._Part",
+            "04 - .._Part",
+            "05 - 02 - Opening"
+        ]
     );
-    assert_eq!(ordered_chapter_name(Some("../Part"), 3, 2), "03 - .._Part");
-    assert_eq!(ordered_chapter_name(Some("../Part"), 4, 2), "04 - .._Part");
     assert_eq!(
-        ordered_chapter_name(Some("02 - Opening"), 5, 2),
-        "05 - 02 - Opening"
+        ordered_chapter_names([Some("02 - Opening"), Some("02 - Ending")].into_iter()),
+        ["01 - 02 - Opening", "02 - Ending"]
     );
 }
 
@@ -582,8 +632,27 @@ fn book_and_chapter_filenames_cap_utf8_bytes_and_normalize_wide_ordinals() {
             .all(|c| c == '📚')
     );
     assert_eq!(
-        ordered_chapter_name(Some("000000000000000000001 - Opening"), 1, 2),
-        "01 - Opening"
+        ordered_chapter_names(
+            [Some("000000000000000000001 - Opening"), Some("2. Ending")].into_iter()
+        ),
+        ["01 - Opening", "02. Ending"]
     );
-    assert_eq!(ordered_chapter_name(Some("2. Ending"), 2, 2), "02. Ending");
+}
+
+#[cfg(test)]
+#[test]
+fn m4b_keeps_embedded_chapter_numbers_from_zero_or_between_parts() {
+    let mut titles = vec![
+        "00 - Prologue".to_owned(),
+        "01 - Two Men and the Mule".to_owned(),
+    ];
+    titles.extend((2..=22).map(|number| format!("{number:02} - Chapter")));
+    assert_eq!(
+        ordered_chapter_names(titles.iter().map(|title| Some(title.as_str()))),
+        titles
+    );
+    assert_eq!(
+        ordered_chapter_names([Some("98 - Opening"), Some("100 - Ending")].into_iter()),
+        ["098 - Opening", "100 - Ending"]
+    );
 }

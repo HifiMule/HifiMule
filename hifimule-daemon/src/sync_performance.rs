@@ -3,6 +3,8 @@ use serde_json::value::RawValue;
 use std::collections::HashMap;
 use std::time::Duration;
 
+pub(crate) const MAX_STAGING_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+
 fn parallelism_with_spare_cpu(available: usize) -> usize {
     available.saturating_sub(1).max(1)
 }
@@ -92,7 +94,7 @@ impl SyncPerformance {
             }
         };
         let kib = field("copy_buffer_kib", 8, 16384, 1024);
-        let mib = field("staging_max_mib", 2048, 32768, 2048);
+        let mib = field("staging_max_mib", 2048, MAX_STAGING_BYTES / (1024 * 1024), 2048);
         Self {
             local_encoding_workers: field("local_encoding_workers", 0, 64, 0) as usize,
             copy_buffer_bytes: kib

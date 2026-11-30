@@ -2688,6 +2688,7 @@ struct StagingBudget {
     complete_bytes: u64,
     partial_files: usize,
     growth_waiters: usize,
+    oversized_active: bool,
 }
 
 struct StagedByteLimiter {
@@ -2721,6 +2722,41 @@ impl StagedByteLimiter {
             bytes,
             self.max
         );
+        self.acquire_reservation(bytes, false, operation_manager, operation_id).await
+    }
+
+    async fn acquire_oversized(
+        self: &Arc<Self>,
+        bytes: u64,
+        temp_dir: std::path::PathBuf,
+        operation_manager: &SyncOperationManager,
+        operation_id: &str,
+    ) -> Result<(StagedBytePermit, Duration)> {
+        anyhow::ensure!(
+            bytes <= crate::sync_performance::MAX_STAGING_BYTES,
+            "Audiobook needs {bytes} bytes of temporary space, exceeding the {} byte staging limit",
+            crate::sync_performance::MAX_STAGING_BYTES,
+        );
+        let (permit, waited) = self
+            .acquire_reservation(bytes, true, operation_manager, operation_id)
+            .await?;
+        let free = tokio::task::spawn_blocking(move || crate::device::get_storage_info_free_bytes(&temp_dir))
+            .await?
+            .context("Cannot check free space for audiobook staging")?;
+        anyhow::ensure!(
+            bytes <= free,
+            "Audiobook needs {bytes} bytes of temporary space, but only {free} bytes are available on this computer"
+        );
+        Ok((permit, waited))
+    }
+
+    async fn acquire_reservation(
+        self: &Arc<Self>,
+        bytes: u64,
+        oversized: bool,
+        operation_manager: &SyncOperationManager,
+        operation_id: &str,
+    ) -> Result<(StagedBytePermit, Duration)> {
         let started = std::time::Instant::now();
         loop {
             if operation_manager.is_cancelled(operation_id).await {
@@ -2729,13 +2765,21 @@ impl StagedByteLimiter {
             let notified = self.notify.notified();
             {
                 let mut budget = self.budget.lock().unwrap_or_else(|p| p.into_inner());
-                if bytes <= self.max.saturating_sub(budget.used) {
+                let available = if oversized {
+                    budget.used == 0 && budget.partial_files == 0
+                } else {
+                    bytes <= self.max.saturating_sub(budget.used)
+                };
+                if !budget.oversized_active && available {
                     budget.used += bytes;
                     budget.partial_files += 1;
+                    budget.oversized_active = oversized;
                     return Ok((
                         StagedBytePermit {
                             limiter: Arc::clone(self),
                             bytes,
+                            limit: if oversized { bytes } else { self.max },
+                            oversized,
                             complete: false,
                             output_headroom: 0,
                         },
@@ -2773,6 +2817,8 @@ impl Drop for StagingGrowthWaiter<'_> {
 struct StagedBytePermit {
     limiter: Arc<StagedByteLimiter>,
     bytes: u64,
+    limit: u64,
+    oversized: bool,
     complete: bool,
     output_headroom: u64,
 }
@@ -2784,23 +2830,24 @@ impl StagedBytePermit {
         operation_manager: &SyncOperationManager,
         operation_id: &str,
     ) -> Result<Duration> {
-        self.reserve_additional(
-            bytes.saturating_add(self.output_headroom).saturating_sub(self.bytes),
+        self.reserve_total(
+            bytes.saturating_add(self.output_headroom),
             operation_manager,
             operation_id,
         )
         .await
     }
 
-    async fn reserve_additional(
+    async fn reserve_total(
         &mut self,
-        bytes: u64,
+        total: u64,
         operation_manager: &SyncOperationManager,
         operation_id: &str,
     ) -> Result<Duration> {
+        let bytes = total.saturating_sub(self.bytes);
         const CAPACITY_ERROR: &str = "Staging byte capacity exhausted by an underestimated or unknown file size; increase sync_performance.staging_max_mib or reduce staging_max_tracks";
         anyhow::ensure!(
-            bytes <= self.limiter.max.saturating_sub(self.bytes),
+            bytes <= self.limit.saturating_sub(self.bytes),
             CAPACITY_ERROR
         );
         let started = std::time::Instant::now();
@@ -2819,7 +2866,7 @@ impl StagedBytePermit {
                     .budget
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
-                if bytes <= self.limiter.max.saturating_sub(budget.used) {
+                if bytes <= self.limit.saturating_sub(budget.used) {
                     budget.used += bytes;
                     self.bytes += bytes;
                     return Ok(started.elapsed());
@@ -2886,9 +2933,11 @@ async fn apply_staged_book_tags(
     let Some((media, tags)) = media.and_then(|m| m.book_tags.as_ref().map(|tags| (m, tags))) else {
         return Ok(size);
     };
-    let reservation = crate::sync_tags::rewrite_reservation(size)?;
+    let reservation = crate::sync_tags::rewrite_reservation(size, &media.container)?;
+    // The replacement copy is gone before encoding starts. Its workspace and
+    // the encoder's reserved output can use the same bytes.
     permit
-        .reserve_to(reservation, operations, operation_id)
+        .reserve_total(reservation, operations, operation_id)
         .await?;
     let path = path.to_path_buf();
     let container = media.container.clone();
@@ -2902,11 +2951,13 @@ async fn apply_staged_book_tags(
         .context("Missing sync cancellation token")?;
     // Never abandon the blocking worker: its staging file and byte permit must
     // remain alive until its cooperative cancellation has stopped all writes.
-    tokio::task::spawn_blocking(move || {
+    let tagged_size = tokio::task::spawn_blocking(move || {
         crate::sync_tags::apply_cancellable(&path, &container, &tags, &cancel)
     })
     .await
-    .context("Audiobook tag worker failed")?
+    .context("Audiobook tag worker failed")??;
+    permit.reserve_to(tagged_size, operations, operation_id).await?;
+    Ok(tagged_size)
 }
 
 impl Drop for StagedBytePermit {
@@ -2917,6 +2968,9 @@ impl Drop for StagedBytePermit {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         budget.used -= self.bytes;
+        if self.oversized {
+            budget.oversized_active = false;
+        }
         if self.complete {
             budget.complete_bytes -= self.bytes;
         } else {
@@ -3363,7 +3417,7 @@ pub(crate) async fn execute_plan_sync_with_protection(
     .await
 }
 
-async fn execute_plan_sync_with_settings(
+pub(crate) async fn execute_plan_sync_with_settings(
     delta: &crate::sync_plan::SyncPlan,
     target: &SyncTarget,
     source: impl Into<Option<ProviderSyncSource>>,
@@ -3842,6 +3896,9 @@ async fn execute_plan_sync_buffered(
                 None
             };
             let local_profile = if producer_local_encoding { profile.clone() } else { None };
+            let split_chapters = local_profile.is_some()
+                && add_item.media_role == crate::device::MediaRole::Audiobook
+                && source_format.extension.as_deref() == Some("m4b");
             let local_target = match local_profile.as_ref().map(crate::transcoding::local::resolve).transpose() {
                 Ok(target) => target,
                 Err(error) => {
@@ -4254,27 +4311,42 @@ async fn execute_plan_sync_buffered(
             } else {
                 0
             };
+            let tag_container = direct_media.as_ref()
+                .filter(|media| media.book_tags.is_some())
+                .map(|media| media.container.as_str());
+            let known_original_size = response.content_length().or(add_item.source_audio.original_size_bytes);
             let original_reservation = if local_profile.is_some() {
-                response
-                    .content_length()
-                    .or(add_item.source_audio.original_size_bytes)
-                    .unwrap_or(0)
+                known_original_size.unwrap_or(0)
+            } else if tag_container.is_some() {
+                known_original_size.unwrap_or(add_item.size_bytes)
             } else {
                 add_item.size_bytes
             };
-            let reservation = if exclusive_lossless {
-                settings.staging_max_bytes
-            } else {
-                original_reservation.saturating_add(output_headroom)
-            };
-            let (mut byte_permit, byte_wait) = match producer_byte_limiter
-                .acquire(
-                    reservation,
-                    &producer_operation_manager,
-                    &producer_operation_id,
-                )
-                .await
-            {
+            let byte_permit_result = async {
+                let allow_oversized = split_chapters && known_original_size.is_some();
+                let reservation = if exclusive_lossless {
+                    settings.staging_max_bytes
+                } else {
+                    let encode_source = if allow_oversized && tag_container.is_some() {
+                        crate::sync_tags::tagged_size_limit(original_reservation)?
+                    } else {
+                        original_reservation
+                    };
+                    let encode_peak = encode_source.saturating_add(output_headroom);
+                    let tag_peak = known_original_size.zip(tag_container)
+                        .map(|(size, container)| crate::sync_tags::rewrite_reservation(size, container))
+                        .transpose()?.unwrap_or(0);
+                    encode_peak.max(tag_peak)
+                };
+                if allow_oversized && reservation > settings.staging_max_bytes {
+                    crate::daemon_log!("[Sync] Reserving {reservation} bytes of temporary space for a large audiobook");
+                    producer_byte_limiter.acquire_oversized(reservation, std::env::temp_dir(),
+                        &producer_operation_manager, &producer_operation_id).await
+                } else {
+                    producer_byte_limiter.acquire(reservation, &producer_operation_manager, &producer_operation_id).await
+                }
+            }.await;
+            let (mut byte_permit, byte_wait) = match byte_permit_result {
                 Ok(result) => result,
                 Err(e) => {
                     if producer_operation_manager
@@ -4302,12 +4374,11 @@ async fn execute_plan_sync_buffered(
                 );
             }
 
-            let total_size = if local_profile.is_some() {
-                response.content_length()
-                    .or(add_item.source_audio.original_size_bytes)
-                    .unwrap_or(0)
+            let total_size = original_reservation;
+            let source_file_limit = if split_chapters {
+                MAX_FILE_BUFFER_BYTES.max(known_original_size.unwrap_or(0))
             } else {
-                add_item.size_bytes
+                MAX_FILE_BUFFER_BYTES
             };
             let progress_callback = Arc::new(|_, _| {}) as ProgressCallback;
 
@@ -4356,6 +4427,7 @@ async fn execute_plan_sync_buffered(
                 let result = stream_to_staging_file(
                     response.bytes_stream(),
                     total_size,
+                    source_file_limit,
                     Arc::clone(&progress_callback),
                     &staged_path,
                     &producer_operation_manager,
@@ -4410,6 +4482,7 @@ async fn execute_plan_sync_buffered(
                         break stream_to_staging_file(
                             response.bytes_stream(),
                             total_size,
+                            source_file_limit,
                             progress_callback,
                             &staged_path,
                             &producer_operation_manager,
@@ -4465,7 +4538,8 @@ async fn execute_plan_sync_buffered(
             if exclusive_lossless {
                 output_headroom = byte_permit.bytes.saturating_sub(staged_size);
             }
-            if local_profile.is_none() { byte_permit.shrink_to(staged_size); byte_permit.mark_complete(); }
+            byte_permit.shrink_to(staged_size.saturating_add(output_headroom));
+            if local_profile.is_none() { byte_permit.mark_complete(); }
             let staging_elapsed = t_staging.elapsed();
             let staging_timing = transfer_timing(staged_size, staging_elapsed);
             staging.record(staged_size, staging_elapsed);
@@ -4519,8 +4593,6 @@ async fn execute_plan_sync_buffered(
                 let manager = Arc::clone(&producer_operation_manager);
                 let operation = producer_operation_id.clone();
                 let session = Arc::clone(producer_encoding_session.as_ref().expect("preflight captured local encoding work"));
-                let split_chapters = staged_track.add_item.media_role == crate::device::MediaRole::Audiobook
-                    && source_format.extension.as_deref() == Some("m4b");
                 encodings.spawn(async move {
                     encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation).await
                 });
@@ -4667,11 +4739,12 @@ async fn execute_plan_sync_buffered(
             prepared.discard().await;
             continue;
         }
-        if prepared.staged_size > MAX_FILE_BUFFER_BYTES {
+        let largest_file = prepared.chapters.iter().map(|chapter| chapter.size).max().unwrap_or(prepared.staged_size);
+        if largest_file > MAX_FILE_BUFFER_BYTES {
             let staged = &prepared;
             errors.push(SyncFileError {
                 jellyfin_id: staged.add_item.jellyfin_id.clone(), filename: staged.add_item.name.clone(),
-                error_message: format!("Staged file too large ({} bytes > {} byte limit)", staged.staged_size, MAX_FILE_BUFFER_BYTES),
+                error_message: format!("Staged file too large ({largest_file} bytes > {MAX_FILE_BUFFER_BYTES} byte limit)"),
             });
             let _ = operation_manager.request_cancel(&operation_id).await;
             prepared.discard().await;
@@ -5591,6 +5664,7 @@ fn provider_sync_staging_path_component(value: &str) -> String {
 async fn stream_to_staging_file<S>(
     mut stream: S,
     total_size: u64,
+    file_limit: u64,
     on_progress: ProgressCallback,
     path: &Path,
     operation_manager: &SyncOperationManager,
@@ -5600,11 +5674,11 @@ async fn stream_to_staging_file<S>(
 where
     S: futures::Stream<Item = std::result::Result<bytes::Bytes, reqwest::Error>> + Unpin,
 {
-    if total_size > MAX_FILE_BUFFER_BYTES {
+    if total_size > file_limit {
         return Err(anyhow::anyhow!(
             "File too large to stage ({} bytes > {} byte limit)",
             total_size,
-            MAX_FILE_BUFFER_BYTES
+            file_limit
         ));
     }
     let mut file = tokio::fs::File::create(path)
@@ -5619,10 +5693,10 @@ where
     } {
         let chunk = chunk_result.context("Failed to read chunk from stream")?;
         let chunk_len = chunk.len() as u64;
-        if bytes_written.saturating_add(chunk_len) > MAX_FILE_BUFFER_BYTES {
+        if bytes_written.saturating_add(chunk_len) > file_limit {
             return Err(anyhow::anyhow!(
                 "File stream exceeded {} byte staging limit",
-                MAX_FILE_BUFFER_BYTES
+                file_limit
             ));
         }
         byte_permit
@@ -6661,6 +6735,36 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn oversized_audiobook_staging_waits_for_an_empty_queue_and_releases_on_error() {
+        let operations = SyncOperationManager::new();
+        operations.create_operation("large-book".into(), 1).await;
+        let temp_dir = tempfile::tempdir().unwrap();
+        let limiter = Arc::new(StagedByteLimiter::new(12));
+        let (mut normal, _) = limiter.acquire(6, &operations, "large-book").await.unwrap();
+        normal.mark_complete();
+        let path = temp_dir.path().to_path_buf();
+        let large = limiter.acquire_oversized(24, path.clone(), &operations, "large-book");
+        tokio::pin!(large);
+        assert!(futures::poll!(&mut large).is_pending());
+        drop(normal);
+        let (mut oversized, _) = large.await.unwrap();
+        oversized.shrink_to(6);
+        assert!(futures::poll!(Box::pin(limiter.acquire(0, &operations, "large-book"))).is_pending());
+        oversized.reserve_total(24, &operations, "large-book").await.unwrap();
+        assert!(oversized.reserve_total(25, &operations, "large-book").await.is_err());
+        drop(oversized);
+        assert_eq!(limiter.used(), 0);
+
+        let error = limiter.acquire_oversized(24, path.join("missing"), &operations, "large-book")
+            .await.err().expect("the staging volume must be checked");
+        assert!(error.to_string().contains("Cannot check free space"));
+        let (normal, _) = limiter.acquire(12, &operations, "large-book").await.unwrap();
+        assert_eq!(limiter.used(), 12);
+        drop(normal);
+        assert_eq!(limiter.used(), 0);
+    }
+
+    #[tokio::test]
     async fn collective_unknown_staging_sizes_fail_promptly_and_release_capacity() {
         let manager = SyncOperationManager::new();
         manager.create_operation("capacity".into(), 3).await;
@@ -7608,7 +7712,7 @@ pub(crate) mod tests {
         let audio = include_bytes!("../tests/fixtures/audiobookshelf/tags/untagged.mp3");
         std::fs::write(&path, audio).unwrap();
         let size = audio.len() as u64;
-        let reservation = crate::sync_tags::rewrite_reservation(size).unwrap();
+        let reservation = crate::sync_tags::rewrite_reservation(size, "mp3").unwrap();
         let media = crate::providers::SyncMediaRepresentation {
                     source_audio: Default::default(),
             codec: "mp3".into(),
@@ -7642,6 +7746,25 @@ pub(crate) mod tests {
         assert_eq!(limiter.used(), std::fs::metadata(&path).unwrap().len());
         drop(permit);
         assert_eq!(limiter.used(), 0);
+        // The configured budget has room for either phase. Charging both at
+        // once would reject the tag rewrite before encoding even starts.
+        let output_headroom = 24 * 1024 * 1024;
+        let tag_peak = crate::sync_tags::rewrite_reservation(final_size, "mp3").unwrap();
+        let conversion_budget = Arc::new(StagedByteLimiter::new(tag_peak));
+        let (mut permit, _) = conversion_budget
+            .acquire(final_size + output_headroom, &operations, "tags")
+            .await
+            .unwrap();
+        permit.output_headroom = output_headroom;
+        let final_size =
+            apply_staged_book_tags(&path, final_size, Some(&media), &mut permit, &operations, "tags")
+                .await
+                .unwrap();
+        assert_eq!(conversion_budget.used(), tag_peak);
+        permit.shrink_to(final_size + output_headroom);
+        assert_eq!(conversion_budget.used(), final_size + output_headroom);
+        drop(permit);
+        assert_eq!(conversion_budget.used(), 0);
         let before = std::fs::read(&path).unwrap();
         let small = Arc::new(StagedByteLimiter::new(final_size));
         let (mut permit, _) = small
@@ -7689,7 +7812,7 @@ pub(crate) mod tests {
     async fn sync_tags_concurrent_growth_and_cancellation_release_all_reservations() {
         let audio = include_bytes!("../tests/fixtures/audiobookshelf/tags/untagged.mp3");
         let size = audio.len() as u64;
-        let reservation = crate::sync_tags::rewrite_reservation(size).unwrap();
+        let reservation = crate::sync_tags::rewrite_reservation(size, "mp3").unwrap();
         // Three downloads fit, but only one native rewrite workspace fits.
         let limiter = Arc::new(StagedByteLimiter::new(reservation + size * 3));
         let operations = Arc::new(SyncOperationManager::new());

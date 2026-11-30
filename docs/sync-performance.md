@@ -35,7 +35,7 @@ All values are integers; KiB is 1,024 bytes and MiB is 1,048,576 bytes.
 | `copy_buffer_kib` | 1024 | 8–16384 | Size of each bounded read/write chunk when copying a staged file to mass storage, including USB sticks. MTP/WPD keeps its native transfer behavior. |
 | `local_encoding_workers` | 0 | 0–64 | Simultaneous local encoding jobs. `0` automatically selects `max(1, available CPU threads - 1)`; `1`–`64` set an explicit limit. |
 | `staging_max_tracks` | 0 | 0–32 | Maximum tracks admitted to disk staging, including the file being written to the device. `0` automatically selects `max(1, available CPU threads - 1)`; `1`–`32` set an explicit limit. |
-| `staging_max_mib` | 2048 | 2048–32768 | Aggregate temporary-file disk budget. This does **not** allocate that amount of RAM. Each file still has a 2 GiB limit. |
+| `staging_max_mib` | 2048 | 2048–32768 | Temporary-file disk budget for concurrent transfers. This does **not** allocate that amount of RAM. |
 | `checkpoint_track_updates` | 1000 | 1–5000 | Metadata mutations accumulated before a manifest checkpoint. |
 | `checkpoint_interval_seconds` | 600 | 1–900 | Scheduled time between checkpoint attempts (up to 15 minutes); slow device writes may delay completion. |
 
@@ -43,7 +43,9 @@ A checkpoint occurs when either the update count or time threshold is reached. T
 
 A larger copy buffer can reduce calls to the filesystem but consumes more working memory. A larger staging queue can help keep the device writer fed, at the cost of temporary disk usage; it does not add provider download workers or device writers. Values above defaults do not guarantee faster transfers. Transcoding, network bandwidth, the USB stick and its filesystem can each be the bottleneck. Audio quality and playback protection policies are unchanged.
 
-Staging reservations account for expected file sizes, then actual received bytes. If inaccurate or unknown sizes fill the byte budget, staging waits cancellably while ready/writing files or active producers can free capacity. When every partial producer is blocked and no complete file can release bytes, the affected transfer returns a capacity error instead of waiting indefinitely. A file that cannot fit in the total budget also fails immediately. Increase `staging_max_mib` or reduce `staging_max_tracks` if that diagnostic occurs. Cancellation and completion clean up staging files and reservations.
+Staging reservations account for expected file sizes, then actual received bytes. If inaccurate or unknown sizes fill the byte budget, staging waits cancellably while ready/writing files or active producers can free capacity. When every partial producer is blocked and no complete file can release bytes, the affected transfer returns a capacity error instead of waiting indefinitely. Cancellation and completion clean up staging files and reservations.
+
+When a locally encoded M4B audiobook has a known input size and its estimated staging needs exceed the concurrent budget, HifiMule waits for the other staged files to finish. It then checks free space on the computer's temporary volume and reserves the space for that audiobook alone, up to 32 GiB. The 2 GiB device file limit applies to each output chapter individually. The combined chapter sizes still count toward the device's available space.
 
 ## Validation and diagnostics
 
