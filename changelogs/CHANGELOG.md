@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.22.0 - 2026-11-30
+
+You can now **export M4B audiobooks as chapter files** when converting them on your computer for your player. Embedded chapter markers become separate files in the device profile's target format, with ordered filenames that retain chapter titles and existing numbering where possible. Compatible originals stay intact, while books without usable chapter markers convert to a single file.
+
+An automatically maintained **book playlist** lets you play exported chapters and multi-file audiobooks in the right order. The M3U file sits beside the audio in the book folder, and sync keeps it up to date or recreates it if it goes missing. Books from different sources stay separate even when they share a folder, and your unrelated or edited playlists are preserved.
+
+Sync preview now accepts Audiobookshelf books and podcast episodes that need local conversion, with space estimates based on the converted output. Large M4B chapter exports can use additional temporary space when your computer has room, and chapter transfers recover from interruptions on a later sync. Shorter chapter names avoid repeated numbering, and failed device writes get one retry.
+
 ## v0.21.0 - 2026-11-04
 
 You can now **build and maintain your Rockbox database on the computer** as part of sync, avoiding the long database build on the player. Enable **Maintain database after sync** in Device Settings to create or update a Rockbox 3.15 or 4.0 database while keeping existing ratings and playback history. The feature works with mounted mass-storage players using the standard `.rockbox` location, and leaves indexed tracks outside HifiMule's ownership in place.
