@@ -136,6 +136,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         reconcile_before_sync,
         folder_artwork,
         folder_artwork_records,
+        audiobook_exports,
         last_sync_at,
         auto_fill,
         transcoding_profile_id,
@@ -164,6 +165,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         reconcile_before_sync: *reconcile_before_sync,
         folder_artwork: folder_artwork.clone(),
         folder_artwork_records: folder_artwork_records.clone(),
+        audiobook_exports: audiobook_exports.clone(),
         last_sync_at: *last_sync_at,
         auto_fill: auto_fill.clone(),
         transcoding_profile_id: transcoding_profile_id.clone(),
@@ -305,6 +307,42 @@ fn bounded_decoding_accepts_exact_limit_and_rejects_one_byte_over() {
             .to_string()
             .contains("limit")
     );
+}
+
+#[cfg(test)]
+#[test]
+fn audiobook_exports_round_trip_as_sparse_metadata_in_legacy_columns() {
+    let mut manifest: DeviceManifest = serde_json::from_value(serde_json::json!({
+        "device_id": "legacy",
+        "version": "1",
+        "synced_items": [{
+            "providerItemId": "part",
+            "mediaRole": "audiobook",
+            "name": "Book part",
+            "localPath": "Books/Author/Book/01.mp3",
+            "sizeBytes": 1024,
+            "syncedAt": "2026-11-30"
+        }]
+    })).unwrap();
+    let legacy = encode(&manifest).unwrap();
+    assert!(decode(&legacy, true).unwrap().audiobook_exports.is_empty());
+    let first = &manifest.synced_items[0].local_path;
+    manifest.audiobook_exports.parts.insert(first.clone(), vec![
+        super::ChapterMember { path: first.clone(), size_bytes: 512 },
+        super::ChapterMember { path: "Books/Author/Book/02.mp3".into(), size_bytes: 512 },
+    ]);
+    manifest.audiobook_exports.playlists.insert("Books/Author/Book/Book.m3u".into(), "digest".into());
+    manifest.audiobook_exports.pending.insert("Books/Author/Book/03.mp3".into(),
+        super::PendingChapter { size_bytes: 512, hash: "staged digest".into() });
+    let compressed = encode(&manifest).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&zstd::stream::decode_all(compressed.as_slice()).unwrap()).unwrap();
+    let previous: serde_json::Value = serde_json::from_slice(&zstd::stream::decode_all(legacy.as_slice()).unwrap()).unwrap();
+    assert_eq!(stored["storageVersion"], 1);
+    assert_eq!(stored["syncedItems"], previous["syncedItems"]);
+    assert!(previous["manifest"].get("audiobookExports").is_none());
+    let decoded = decode(&compressed, true).unwrap();
+    assert_eq!(decoded.synced_items, manifest.synced_items);
+    assert_eq!(decoded.audiobook_exports, manifest.audiobook_exports);
 }
 
 #[cfg(test)]

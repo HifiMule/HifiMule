@@ -8414,7 +8414,8 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
         Some(sel) => add_servers.iter().any(|s| s != sel),
         None => true,
     };
-    let selected_provider = if needs_provider_routing {
+    let local_book_work = delta.adds.is_empty() && crate::sync::audiobook::needs_metadata_sync(manifest);
+    let selected_provider = if needs_provider_routing || local_book_work {
         None
     } else {
         Some(require_provider(state).await?)
@@ -8609,7 +8610,6 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
         return Ok(serde_json::json!({ "operationId": operation_id }));
     }
 
-    let provider = selected_provider.expect("single-server provider resolved before operation");
     {
         let op_manager = state.sync_operation_manager.clone();
         let op_id = operation_id.clone();
@@ -8646,12 +8646,12 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
             let result = crate::sync::execute_plan_sync_with_protection(
                 &delta,
                 &target,
-                crate::sync::ProviderSyncSource {
+                selected_provider.map(|provider| crate::sync::ProviderSyncSource {
                     local_encoding_servers,
                     provider,
                     transcoding_profile,
                     providers_by_server: artwork_providers,
-                },
+                }),
                 op_manager.clone(),
                 op_id.clone(),
                 device_manager.clone(),
@@ -11809,6 +11809,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -12926,6 +12927,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -13111,6 +13113,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -13235,6 +13238,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -13398,6 +13402,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15042,6 +15047,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15147,6 +15153,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15208,6 +15215,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15256,6 +15264,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15309,6 +15318,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15438,6 +15448,7 @@ mod tests {
                     rockbox: Default::default(),
                     folder_artwork: Default::default(),
                     folder_artwork_records: Default::default(),
+                    audiobook_exports: Default::default(),
                     reconcile_before_sync: false,
                     auto_sync_on_connect: false,
                     auto_fill: crate::device::AutoFillConfig::default(),
@@ -15538,6 +15549,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15831,6 +15843,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -15919,6 +15932,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: true,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -16038,6 +16052,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -16059,6 +16074,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -16126,6 +16142,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),

@@ -244,6 +244,18 @@ impl SyncManifestSession {
         Ok(())
     }
 
+    pub(crate) async fn flush_now(&self) -> Result<()> {
+        let mut buffered = self.inner.buffered.lock().await;
+        if let Some(error) = &buffered.failure {
+            anyhow::bail!("Earlier checkpoint failed: {error}");
+        }
+        if let Err(error) = self.inner.flush(&mut buffered, "before_audiobook_writes").await {
+            buffered.failure = Some(error.to_string());
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(crate) async fn finish(mut self, outcome: &str) -> Result<()> {
 
         let mut lifecycle = crate::sync_logging::Step::new(self.inner.log_run.clone(), "checkpoint_finalization");

@@ -135,8 +135,11 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             ("sony-walkman-aac-flac", false, false),
             ("spoken-word-mp3-96", false, false),
             ("spoken-word-mp3-96", false, true),
+            ("modern-dap-lossless", false, true),
         ] {
-            add.max_bitrate_override_kbps = local_encoding.then_some(512);
+            let lossless = profile_id == "modern-dap-lossless";
+            let converted_extension = if lossless { "flac" } else { "mp3" };
+            add.max_bitrate_override_kbps = (local_encoding && !lossless).then_some(512);
             let profile = presets["profiles"]
                 .as_array()
                 .unwrap()
@@ -172,11 +175,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 .handle_device_detected(root.path().to_path_buf(), manifest, io.clone())
                 .await
                 .unwrap();
-            devices.set_test_sync_io(root.path(), io).await;
-            let target: crate::sync::SyncTarget =
-                devices.get_selected_sync_target().await.unwrap().into();
-            let operations = Arc::new(crate::sync::SyncOperationManager::new());
-            operations.create_operation("m4b-copy".into(), 1).await;
+
             let delta = crate::sync::SyncDelta {
                 adds: vec![add.clone()],
                 provenance_updates: Default::default(),
@@ -187,26 +186,74 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 playlists: vec![],
                 pity_fired_servers: vec![],
             };
-            let (written, errors) = crate::sync::execute_provider_sync(
-                &delta,
-                &target,
-                crate::sync::ProviderSyncSource {
-                    provider: provider.clone(),
-                    transcoding_profile: profile,
-                    providers_by_server: Default::default(),
-                    local_encoding_servers: if local_encoding {
-                        std::collections::HashSet::from([String::new()])
-                    } else {
-                        Default::default()
+            let fail_first_attempt = book && local_encoding;
+            let mut attempt = 0;
+            let written = loop {
+                let inject_failure = fail_first_attempt && attempt == 0;
+                let connection_io = match (inject_failure, lossless) {
+                    (true, true) => {
+                        crate::sync::tests::report_truncated_audio_write_success(io.clone())
+                    }
+                    (true, false) => crate::sync::tests::fail_audio_writes_after(io.clone(), 1),
+                    (false, _) => io.clone(),
+                };
+                devices.set_test_sync_io(root.path(), connection_io).await;
+                let target: crate::sync::SyncTarget =
+                    devices.get_selected_sync_target().await.unwrap().into();
+                let operations = Arc::new(crate::sync::SyncOperationManager::new());
+                operations.create_operation("m4b-copy".into(), 1).await;
+                let (written, errors) = crate::sync::execute_provider_sync(
+                    &delta,
+                    &target,
+                    crate::sync::ProviderSyncSource {
+                        provider: provider.clone(),
+                        transcoding_profile: profile.clone(),
+                        providers_by_server: Default::default(),
+                        local_encoding_servers: if local_encoding {
+                            std::collections::HashSet::from([String::new()])
+                        } else {
+                            Default::default()
+                        },
                     },
-                },
-                operations,
-                "m4b-copy".into(),
-                devices.clone(),
-            )
-            .await
-            .unwrap();
-            assert!(errors.is_empty(), "{errors:?}");
+                    operations,
+                    "m4b-copy".into(),
+                    devices.clone(),
+                )
+                .await
+                .unwrap();
+                if inject_failure {
+                    assert_eq!(errors.len(), 1, "{errors:?}");
+                    if lossless {
+                        assert!(
+                            errors[0]
+                                .error_message
+                                .contains("incomplete after transfer")
+                        );
+                    }
+                    assert!(written.is_empty());
+                    let durable: crate::device::DeviceManifest =
+                        crate::device::manifest_codec::decode_test_manifest(
+                            &std::fs::read(root.path().join(".hifimule.json.zst")).unwrap(),
+                        )
+                        .unwrap();
+                    assert!(durable.synced_items.is_empty());
+                    assert_eq!(durable.audiobook_exports.pending.len(), 2);
+                    assert_eq!(
+                        durable
+                            .audiobook_exports
+                            .pending
+                            .keys()
+                            .filter(|p| root.path().join(p).exists())
+                            .count(),
+                        1
+                    );
+                    assert!(durable.audiobook_exports.playlists.is_empty());
+                    attempt += 1;
+                    continue;
+                }
+                assert!(errors.is_empty(), "{errors:?}");
+                break written;
+            };
             assert_eq!(
                 written.len(),
                 usize::from(allowed || local_encoding),
@@ -215,8 +262,14 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             if allowed || local_encoding {
                 let item = &written[0];
                 assert!(
-                    item.local_path
-                        .ends_with(if local_encoding { ".mp3" } else { ".m4b" }),
+                    item.local_path.ends_with(&format!(
+                        ".{}",
+                        if local_encoding {
+                            converted_extension
+                        } else {
+                            "m4b"
+                        }
+                    )),
                     "{}",
                     item.local_path
                 );
@@ -226,22 +279,69 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                     "Podcasts/"
                 }));
                 let path = root.path().join(&item.local_path);
+                let current = devices.get_current_device().await.unwrap();
                 if local_encoding {
-                    let context = ffmpeg_next::format::input(&path).unwrap();
-                    let stream = context
-                        .streams()
-                        .best(ffmpeg_next::media::Type::Audio)
-                        .unwrap();
-                    assert_eq!(stream.parameters().id(), ffmpeg_next::codec::Id::MP3);
-                    let decoder =
-                        ffmpeg_next::codec::context::Context::from_parameters(stream.parameters())
+                    let members = current.audiobook_exports.parts.get(&item.local_path);
+                    if book {
+                        let members = members.expect("Chapter exports recorded in order");
+                        assert_eq!(members.len(), 2, "{role:?}/{profile_id}");
+                        assert_eq!(members[0].path, item.local_path);
+                        let playlist = path.parent().unwrap().join("Spoken.m3u");
+                        let body = std::fs::read_to_string(playlist).unwrap();
+                        assert_eq!(
+                            body.lines().skip(1).collect::<Vec<_>>(),
+                            members
+                                .iter()
+                                .map(|m| m.path.rsplit('/').next().unwrap())
+                                .collect::<Vec<_>>()
+                        );
+                        assert_eq!(
+                            item.size_bytes,
+                            members.iter().map(|m| m.size_bytes).sum::<u64>()
+                        );
+                    } else {
+                        assert!(members.is_none());
+                    }
+                    let mut decoded_micros = 0;
+                    for part in members
+                        .into_iter()
+                        .flatten()
+                        .map(|m| root.path().join(&m.path))
+                        .chain(members.is_none().then_some(path.clone()))
+                    {
+                        let source =
+                            hifimule_daemon::source_audio::SourceDecoder::open(&part).unwrap();
+                        let decoder = source.decoder();
+                        let codec = if lossless {
+                            ffmpeg_next::codec::Id::FLAC
+                        } else {
+                            ffmpeg_next::codec::Id::MP3
+                        };
+                        assert_eq!(decoder.id(), codec);
+                        if !lossless {
+                            assert!(decoder.bit_rate() <= 100800);
+                        }
+                        assert!(decoder.channels() <= 2);
+                        assert!(decoder.rate() <= if lossless { 192000 } else { 44100 });
+                        decoded_micros += source
+                            .decode(|| Ok(()), |_| Ok(()))
                             .unwrap()
-                            .decoder()
-                            .audio()
-                            .unwrap();
-                    assert!(decoder.bit_rate() <= 100800);
-                    assert!(decoder.channels() <= 2);
-                    assert!(decoder.rate() <= 44100);
+                            .decoded_duration_micros;
+                    }
+                    if book {
+                        let original = root.path().join("original.m4b");
+                        std::fs::write(&original, audio).unwrap();
+                        let decoded = hifimule_daemon::source_audio::SourceDecoder::open(&original)
+                            .unwrap()
+                            .decode(|| Ok(()), |_| Ok(()))
+                            .unwrap()
+                            .decoded_duration_micros;
+                        let tolerance = if lossless { 1 } else { 50000 };
+                        assert!(
+                            decoded.abs_diff(decoded_micros) <= tolerance,
+                            "{profile_id}: original {decoded}µs vs chapters {decoded_micros}µs"
+                        );
+                    }
                 } else if book {
                     let source = root.path().join("source.m4b");
                     std::fs::write(&source, audio).unwrap();
@@ -267,7 +367,10 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 } else {
                     assert_eq!(std::fs::read(&path).unwrap(), audio);
                 }
-                assert_eq!(item.size_bytes, std::fs::metadata(&path).unwrap().len());
+                if !book || !local_encoding {
+                    assert_eq!(item.size_bytes, std::fs::metadata(&path).unwrap().len());
+                    assert!(current.audiobook_exports.playlists.is_empty());
+                }
             }
             assert_eq!(
                 devices.get_current_device().await.unwrap().synced_items,
@@ -279,6 +382,14 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 )
                 .unwrap();
             assert_eq!(durable.synced_items, written);
+            assert_eq!(
+                durable.audiobook_exports,
+                devices
+                    .get_current_device()
+                    .await
+                    .unwrap()
+                    .audiobook_exports
+            );
         }
         _play.remove_async().await;
         _probe.remove_async().await;

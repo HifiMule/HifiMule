@@ -255,6 +255,57 @@ impl SourceDecoder {
         &self.decoder
     }
 
+    /// Chapter starts relative to the audio stream, in microseconds.
+    pub fn chapter_starts(&self) -> Vec<(i64, Option<String>)> {
+        let stream = self.context.stream(self.input_index).unwrap();
+        let micros = |value: i64, base: ff::Rational| {
+            if base.numerator() <= 0 || base.denominator() <= 0 {
+                return None;
+            }
+            i64::try_from(
+                i128::from(value) * i128::from(base.numerator()) * 1_000_000
+                    / i128::from(base.denominator()),
+            )
+            .ok()
+        };
+        let origin = micros(stream.start_time(), stream.time_base())
+            .filter(|_| stream.start_time() != ff::ffi::AV_NOPTS_VALUE)
+            .unwrap_or(0);
+        let mut chapters: Vec<_> = self
+            .context
+            .chapters()
+            .filter_map(|chapter| {
+                let start = micros(chapter.start(), chapter.time_base())?.checked_sub(origin)?;
+                let end = micros(chapter.end(), chapter.time_base())?.checked_sub(origin)?;
+                (chapter.start() != ff::ffi::AV_NOPTS_VALUE
+                    && chapter.end() != ff::ffi::AV_NOPTS_VALUE
+                    && end > start
+                    && end > 0
+                    && (self.source_duration <= 0 || start < self.source_duration))
+                    .then(|| {
+                        let metadata = chapter.metadata();
+                        let title = unsafe {
+                            let entry = ff::ffi::av_dict_get(
+                                metadata.as_ptr(),
+                                c"title".as_ptr(),
+                                std::ptr::null_mut(),
+                                0,
+                            );
+                            (!entry.is_null()).then(|| {
+                                std::ffi::CStr::from_ptr((*entry).value)
+                                    .to_string_lossy()
+                                    .into_owned()
+                            })
+                        };
+                        (start.max(0), title)
+                    })
+            })
+            .collect();
+        chapters.sort_by_key(|(start, _)| *start);
+        chapters.dedup_by_key(|(start, _)| *start);
+        chapters
+    }
+
     /// Decode without converting or encoding. `check` supports cancellation and
     /// caller capacity checks. Callback failures propagate without recovery.
     pub fn decode(
@@ -267,8 +318,17 @@ impl SourceDecoder {
 
     pub fn decode_with_observer(
         mut self,
-        mut check: impl FnMut() -> Result<()>,
+        check: impl FnMut() -> Result<()>,
         mut on_frame: impl FnMut(&mut frame::Audio) -> Result<()>,
+        observe: impl FnMut(SourceEvent<'_>),
+    ) -> Result<SourceReport> {
+        self.decode_with_context(check, |frame, _| on_frame(frame), observe)
+    }
+
+    pub fn decode_with_context(
+        &mut self,
+        mut check: impl FnMut() -> Result<()>,
+        mut on_frame: impl FnMut(&mut frame::Audio, &format::context::Input) -> Result<()>,
         mut observe: impl FnMut(SourceEvent<'_>),
     ) -> Result<SourceReport> {
         let mut recovery = DecodeRecovery::default();
@@ -277,6 +337,7 @@ impl SourceDecoder {
         let input_is_ac3 = self.decoder.id() == codec::Id::AC3;
         let mut receive = |decoder: &mut ff::decoder::Audio,
                            recovery: &mut DecodeRecovery,
+                           input: &format::context::Input,
                            check: &mut dyn FnMut() -> Result<()>|
          -> Result<()> {
             let mut decoded = frame::Audio::empty();
@@ -302,7 +363,7 @@ impl SourceDecoder {
                         );
                         // Count before any target conversion or resampling.
                         decoded_samples += decoded.samples() as u64;
-                        on_frame(&mut decoded)?;
+                        on_frame(&mut decoded, input)?;
                     }
                     Err(error) => match error {
                         ff::Error::Eof => break,
@@ -354,7 +415,7 @@ impl SourceDecoder {
                                     )
                                 })?;
                         }
-                        receive(&mut self.decoder, &mut recovery, &mut check)?;
+                        receive(&mut self.decoder, &mut recovery, &self.context, &mut check)?;
                     }
                 }
                 Err(ff::Error::Eof) => break,
@@ -366,7 +427,7 @@ impl SourceDecoder {
                 .reject_buffered(error)
                 .context("Cannot finish decoding original audio")?;
         }
-        receive(&mut self.decoder, &mut recovery, &mut check)?;
+        receive(&mut self.decoder, &mut recovery, &self.context, &mut check)?;
         recovery.validate()?;
         drop(receive);
         ensure!(decoded_samples > 0, "Original audio decoded no samples");

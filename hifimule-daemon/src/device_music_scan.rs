@@ -492,6 +492,10 @@ async fn reconcile_enabled(
     }));
     for item in &manifest.synced_items {
         progress.check()?;
+        if manifest.audiobook_exports.parts.contains_key(&item.local_path) {
+            // A chapter length cannot replace the source part's aggregate size.
+            continue;
+        }
         if delta
             .adds
             .iter()
@@ -540,7 +544,11 @@ async fn reconcile_enabled(
     let folder = manifest.media_path(MediaRole::Music).unwrap_or("");
     let files = io.list_files(folder).await?;
     let mut found: HashMap<usize, Option<FileEntry>> = HashMap::new();
-    for file in files.into_iter().filter(|f| audio_file(&f.path)) {
+    let chapter_paths: std::collections::HashSet<_> = manifest.audiobook_exports.parts.values()
+        .flatten().map(|member| member.path.as_str())
+        .chain(manifest.audiobook_exports.pending.keys().map(String::as_str))
+        .collect();
+    for file in files.into_iter().filter(|f| audio_file(&f.path) && !chapter_paths.contains(f.path.as_str())) {
         progress.check()?;
         // Already-owned files are eligible only for their own track. Unrelated
         // managed music must not acquire a second owner through matching tags.

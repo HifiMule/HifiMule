@@ -51,6 +51,7 @@ pub fn compact_target(target: &mut SyncTarget) {
     target.manifest.pending_item_ids = Vec::new();
     target.manifest.basket_items = Vec::new();
     target.manifest.playlists = Vec::new();
+    target.manifest.audiobook_exports = Default::default();
 }
 
 #[derive(Clone)]
@@ -216,6 +217,7 @@ pub struct ResidentIdentity {
     pub jellyfin_id: String,
     pub server_id: Option<String>,
     pub local_path: String,
+    pub chapters: Vec<crate::device::ChapterMember>,
     pub is_auto_fill: bool,
 }
 
@@ -391,6 +393,7 @@ impl SyncPlan {
                     jellyfin_id: value.jellyfin_id.clone(),
                     server_id: value.server_id.clone(),
                     local_path: value.local_path.clone(),
+                    chapters: manifest.audiobook_exports.parts.get(&value.local_path).cloned().unwrap_or_default(),
                     is_auto_fill: value.is_auto_fill,
                 },
             )?;

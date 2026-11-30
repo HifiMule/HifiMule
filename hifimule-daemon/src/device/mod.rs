@@ -185,6 +185,44 @@ pub struct FolderArtworkRecord {
     pub native: std::collections::BTreeMap<String, String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterMember {
+    pub path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudiobookExports {
+    /// The first member is the track's existing local_path. All members have
+    /// individual size evidence, while the track row carries the total size.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parts: std::collections::BTreeMap<String, Vec<ChapterMember>>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub playlists: std::collections::BTreeMap<String, String>,
+    /// Expected content hashes for interrupted playlist publication.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pending_playlists: std::collections::BTreeMap<String, String>,
+    /// Pre-write evidence for interrupted chapter transfers, keyed by path.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pending: std::collections::BTreeMap<String, PendingChapter>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingChapter {
+    pub size_bytes: u64,
+    pub hash: String,
+}
+
+impl AudiobookExports {
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty() && self.playlists.is_empty() && self.pending.is_empty()
+            && self.pending_playlists.is_empty()
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct DeviceManifest {
     #[serde(default)]
@@ -193,6 +231,8 @@ pub struct DeviceManifest {
     pub folder_artwork: FolderArtwork,
     #[serde(default, rename = "folderArtworkRecords", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub folder_artwork_records: std::collections::BTreeMap<String, FolderArtworkRecord>,
+    #[serde(default, rename = "audiobookExports", skip_serializing_if = "AudiobookExports::is_empty")]
+    pub audiobook_exports: AudiobookExports,
     pub device_id: String,
     #[serde(default)]
     pub name: Option<String>,
@@ -2573,6 +2613,7 @@ impl DeviceManager {
             rockbox: Default::default(),
             folder_artwork,
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync,
             auto_sync_on_connect: false,
             last_sync_at: None,
@@ -2844,24 +2885,33 @@ impl DeviceManager {
             }
         }
 
-        // Build set of manifest paths
+        // Chapter members and book playlists are managed alongside the source rows.
         let manifest_paths: std::collections::HashSet<&str> = manifest
             .synced_items
             .iter()
             .map(|item| item.local_path.as_str())
+            .chain(manifest.audiobook_exports.parts.values().flatten().map(|member| member.path.as_str()))
+            .chain(manifest.audiobook_exports.playlists.keys().map(String::as_str))
+            .chain(manifest.audiobook_exports.pending_playlists.keys().map(String::as_str))
+            .chain(manifest.audiobook_exports.pending.keys().map(String::as_str))
             .collect();
 
-        // Missing: in manifest but not on disk
+        // A missing chapter makes its source part incomplete.
         let missing: Vec<DiscrepancyItem> = manifest
             .synced_items
             .iter()
-            .filter(|item| !on_disk_files.contains(&item.local_path))
-            .map(|item| DiscrepancyItem {
-                jellyfin_id: item.jellyfin_id.clone(),
-                name: item.name.clone(),
-                local_path: item.local_path.clone(),
-                album: item.album.clone(),
-                artist: item.artist.clone(),
+            .filter_map(|item| {
+                let path = std::iter::once(item.local_path.as_str())
+                    .chain(manifest.audiobook_exports.parts.get(&item.local_path).into_iter().flatten()
+                        .map(|member| member.path.as_str()))
+                    .find(|path| !on_disk_files.contains(*path))?;
+                Some(DiscrepancyItem {
+                    jellyfin_id: item.jellyfin_id.clone(),
+                    name: item.name.clone(),
+                    local_path: path.to_owned(),
+                    album: item.album.clone(),
+                    artist: item.artist.clone(),
+                })
             })
             .collect();
 
@@ -2893,6 +2943,11 @@ impl DeviceManager {
         let id_set: std::collections::HashSet<&str> = item_ids.iter().map(|s| s.as_str()).collect();
         let mut removed = 0usize;
         self.update_manifest(|manifest| {
+            for item in &manifest.synced_items {
+                if id_set.contains(item.jellyfin_id.as_str()) {
+                    manifest.audiobook_exports.parts.remove(&item.local_path);
+                }
+            }
             let before = manifest.synced_items.len();
             manifest
                 .synced_items
@@ -2930,6 +2985,9 @@ impl DeviceManager {
                 .iter_mut()
                 .find(|i| i.jellyfin_id == jellyfin_id)
             {
+                if manifest.audiobook_exports.parts.contains_key(&item.local_path) {
+                    return;
+                }
                 // Store old path as original_name if not already set
                 if item.original_name.is_none() {
                     item.original_name = Some(item.local_path.clone());

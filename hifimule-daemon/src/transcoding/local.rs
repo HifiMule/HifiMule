@@ -567,6 +567,14 @@ use hifimule_daemon::source_audio::{SourceDecoder, SourceEvent};
 pub struct EncodeReport {
     pub output_bytes: u64,
     pub recovery: RecoveryReport,
+    pub chapters: Vec<EncodedChapter>,
+}
+
+#[derive(Debug)]
+pub struct EncodedChapter {
+    pub path: tempfile::TempPath,
+    pub title: Option<String>,
+    pub size: u64,
 }
 
 /// The caller reserves original+output bytes before download. Abort rather than
@@ -579,18 +587,37 @@ pub fn encode(
     cancelled: &AtomicBool,
     max_output: u64,
 ) -> Result<u64> {
-    encode_with_report(input, output, profile, cancelled, max_output)
+    encode_part(input, output, profile, cancelled, max_output, false)
         .map(|report| report.output_bytes)
 }
 
-pub fn encode_with_report(
+#[cfg(test)]
+fn encode_with_report(
     input: &Path,
     output: &Path,
     profile: &TranscodeProfile,
     cancelled: &AtomicBool,
     max_output: u64,
 ) -> Result<EncodeReport> {
-    let result = encode_inner(input, output, profile, cancelled, max_output);
+    encode_part(input, output, profile, cancelled, max_output, false)
+}
+
+pub fn encode_part(
+    input: &Path,
+    output: &Path,
+    profile: &TranscodeProfile,
+    cancelled: &AtomicBool,
+    max_output: u64,
+    split_chapters: bool,
+) -> Result<EncodeReport> {
+    let result = encode_inner(
+        input,
+        output,
+        profile,
+        cancelled,
+        max_output,
+        split_chapters,
+    );
     if result.is_err() {
         let _ = std::fs::remove_file(output);
     }
@@ -608,6 +635,7 @@ fn encode_inner(
     profile: &TranscodeProfile,
     cancelled: &AtomicBool,
     max_output: u64,
+    split_chapters: bool,
 ) -> Result<EncodeReport> {
     let target = resolve(profile)?;
     #[cfg(test)]
@@ -617,14 +645,10 @@ fn encode_inner(
             !cancelled.load(Ordering::Relaxed),
             "Local encoding cancelled"
         );
-        ensure!(
-            std::fs::metadata(output).map(|m| m.len()).unwrap_or(0) <= max_output,
-            "Local encoding exceeds reserved output capacity; increase sync_performance.staging_max_mib or check source duration"
-        );
         Ok(())
     };
     check()?;
-    let source = SourceDecoder::open(input)?;
+    let mut source = SourceDecoder::open(input)?;
     let prefixed_tags = if target.muxer == "mp3" {
         source
             .skipped_id3_bytes()
@@ -634,9 +658,7 @@ fn encode_inner(
     } else {
         None
     };
-    let ictx = source.input_context();
-    let stream = ictx.stream(source.audio_stream_index()).unwrap();
-    let input_metadata = stream.metadata().to_owned();
+    let input_index = source.audio_stream_index();
     let decoder = source.decoder();
     let source_rate = decoder.rate();
     let encoder_codec = ff::encoder::find_by_name(target.encoder).unwrap().audio()?;
@@ -718,125 +740,6 @@ fn encode_inner(
             "Requested PCM codec exceeds bit-depth ceiling"
         );
     }
-    let file = std::fs::File::create(output)?;
-    let io = format::context::StreamIo::from_write_seek(CappedFile {
-        file,
-        position: 0,
-        max: max_output,
-    })?;
-    let mut octx = format::output_to_stream(
-        io,
-        Some(output.to_string_lossy().as_ref()),
-        Some(target.muxer),
-    )?;
-    let global = octx
-        .format()
-        .flags()
-        .contains(format::flag::Flags::GLOBAL_HEADER);
-    let mut context = codec::context::Context::new_with_codec(*encoder_codec);
-    context.set_threading(codec::threading::Config {
-        count: 1,
-        ..Default::default()
-    });
-    let mut encoder = context.encoder().audio()?;
-    encoder.set_rate(rate as i32);
-    encoder.set_channel_layout(layout);
-    encoder.set_format(sample);
-    encoder.set_time_base((1, rate as i32));
-    if global {
-        encoder.set_flags(codec::flag::Flags::GLOBAL_HEADER);
-    }
-    if !profile.is_lossless() {
-        encoder.set_bit_rate(profile.max_bitrate_kbps.unwrap_or(256) as usize * 1000);
-    }
-    // bits_per_raw_sample carries effective lossless precision even for s32 frames.
-    if matches!(target.encoder, "flac" | "alac") {
-        unsafe {
-            (*encoder.as_mut_ptr()).bits_per_raw_sample = if depth < 24 { 16 } else { 24 };
-        }
-    }
-    let mut encoder = encoder.open_as(encoder_codec)?;
-    {
-        let mut stream = octx.add_stream(encoder_codec)?;
-        stream.set_time_base((1, rate as i32));
-        stream.set_parameters(&encoder);
-        stream.set_metadata(input_metadata.clone());
-    }
-    let mut artwork = Vec::new();
-    let mut artwork_bytes = 0usize;
-    let mut metadata = ictx.metadata().to_owned();
-    for (key, value) in input_metadata.iter() {
-        if metadata.get(key).is_none() {
-            metadata.set(key, value);
-        }
-    }
-    if matches!(
-        target.muxer,
-        "mp3" | "flac" | "ipod" | "mp4" | "ogg" | "opus"
-    ) {
-        for stream in ictx.streams() {
-            if !stream
-                .disposition()
-                .contains(format::stream::Disposition::ATTACHED_PIC)
-            {
-                continue;
-            }
-            let mut packet = ff::Packet::empty();
-            let copied = unsafe {
-                ff::ffi::av_packet_ref(packet.as_mut_ptr(), &(*stream.as_ptr()).attached_pic)
-            };
-            ensure!(copied >= 0, "Cannot copy attached artwork");
-            if let Some(bytes) = packet.data() {
-                artwork_bytes = artwork_bytes.saturating_add(bytes.len());
-                ensure!(
-                    artwork_bytes <= 16 * 1024 * 1024,
-                    "Attached artwork exceeds 16 MiB bound"
-                );
-                if matches!(target.muxer, "ogg" | "opus") {
-                    let description = stream.metadata().get("title").unwrap_or("").to_string();
-                    let comment = picture_comment(bytes, &description)?;
-                    // Repeated picture keys are valid Vorbis comments; retain all covers.
-                    let key = std::ffi::CString::new("METADATA_BLOCK_PICTURE")?;
-                    let value = std::ffi::CString::new(comment)?;
-                    unsafe {
-                        let mut raw = metadata.disown();
-                        let result = ff::ffi::av_dict_set(
-                            &mut raw,
-                            key.as_ptr(),
-                            value.as_ptr(),
-                            ff::ffi::AV_DICT_MULTIKEY,
-                        );
-                        metadata = ff::Dictionary::own(raw);
-                        ensure!(result >= 0, "Cannot preserve Ogg artwork metadata");
-                    }
-                    continue;
-                }
-            }
-            let mut out = octx.add_stream(ff::encoder::find(codec::Id::None))?;
-            out.set_parameters(stream.parameters());
-            out.set_metadata(stream.metadata().to_owned());
-            unsafe {
-                (*out.as_mut_ptr()).disposition = ff::ffi::AV_DISPOSITION_ATTACHED_PIC;
-                (*out.parameters().as_mut_ptr()).codec_tag = 0;
-            }
-            if let Some((width, height)) = packet.data().and_then(picture_dimensions) {
-                unsafe {
-                    let mut parameters = out.parameters();
-                    (*parameters.as_mut_ptr()).width = width as i32;
-                    (*parameters.as_mut_ptr()).height = height as i32;
-                }
-            }
-            packet.set_stream(out.index());
-            artwork.push(packet);
-        }
-    }
-    octx.set_metadata(metadata);
-    octx.write_header()
-        .context("Cannot write encoded audio header")?;
-    for packet in &mut artwork {
-        packet.write_interleaved(&mut octx)?;
-    }
-    let output_time_base = octx.stream(0).unwrap().time_base();
     let input_layout = if decoder.channel_layout().is_empty() {
         ChannelLayout::default(decoder.channels() as i32)
     } else {
@@ -852,98 +755,109 @@ fn encode_inner(
     )?;
     let fifo = Fifo(unsafe { ff::ffi::av_audio_fifo_alloc(sample.into(), layout.channels(), 1) });
     ensure!(!fifo.0.is_null(), "Cannot allocate audio FIFO");
-    let frame_size = if encoder.frame_size() == 0 {
-        1024
+    let settings = EncoderSettings {
+        target,
+        encoder_codec,
+        rate,
+        layout,
+        sample,
+        depth,
+        profile,
+    };
+    let chapter_starts = if split_chapters {
+        source.chapter_starts()
     } else {
-        encoder.frame_size() as usize
+        Vec::new()
     };
-    let mut pts = 0i64;
-    let mut samples = 0u64;
-    let drain_packets = |encoder: &mut ff::encoder::audio::Encoder,
-                         octx: &mut format::context::Output|
-     -> Result<()> {
-        let mut packet = ff::Packet::empty();
+    // Round down to output samples. The first title also owns any audio
+    // before its marker, and each later marker opens the following chapter.
+    let mut markers = chapter_starts.into_iter().map(|(start, title)| {
+        (
+            (u128::from(start as u64) * u128::from(rate) / 1_000_000) as u64,
+            title,
+        )
+    });
+    let first_title = markers.next().map(|(_, title)| title);
+    let mut cuts = markers.filter(|(sample, _)| *sample > 0).peekable();
+    let mut chapters = Vec::<EncodedChapter>::new();
+    let mut current_file = first_title
+        .map(|title| new_chapter(output).map(|path| (path, title)))
+        .transpose()?;
+    let mut completed_samples = 0;
+    let mut completed_bytes = 0;
+    let mut writer = Some(
+        settings.open(
+            current_file
+                .as_ref()
+                .map_or(output, |(path, _)| path.as_ref()),
+            max_output,
+            source.input_context(),
+            input_index,
+            current_file
+                .as_ref()
+                .and_then(|(_, title)| title.as_deref()),
+            true,
+        )?,
+    );
+    let mut encode_buffered = |input: &format::context::Input, last: bool| -> Result<()> {
         loop {
-            match encoder.receive_packet(&mut packet) {
-                Ok(()) => {
-                    check()?;
-                    packet.set_stream(0);
-                    packet.rescale_ts((1, rate as i32), output_time_base);
-                    packet
-                        .write_interleaved(octx)
-                        .context("Cannot write encoded audio packet")?;
+            let buffered = unsafe { ff::ffi::av_audio_fifo_size(fifo.0) } as usize;
+            let current = writer.as_mut().expect("encoder open while buffering");
+            let remaining = cuts.peek().map_or(u64::MAX, |(cut, _)| {
+                cut.saturating_sub(completed_samples + current.samples)
+            });
+            // A marker with no narration after it creates no empty output.
+            if remaining == 0 && buffered > 0 {
+                check()?;
+                let (path, title) = current_file.take().expect("chapter stream has a temp file");
+                let (next_cut, next_title) = cuts.next().unwrap();
+                let (size, _) = writer.take().unwrap().finish(
+                    &path,
+                    max_output - completed_bytes,
+                    None,
+                    &check,
+                )?;
+                completed_bytes += size;
+                completed_samples = next_cut;
+                chapters.push(EncodedChapter { path, title, size });
+                while cuts
+                    .peek()
+                    .is_some_and(|(sample, _)| *sample <= completed_samples)
+                {
+                    cuts.next();
                 }
-                Err(error) => {
-                    drained(error).context("Cannot receive encoded audio packet")?;
-                    break;
-                }
+                let path = new_chapter(output)?;
+                writer = Some(settings.open(
+                    &path,
+                    max_output - completed_bytes,
+                    input,
+                    input_index,
+                    next_title.as_deref(),
+                    false,
+                )?);
+                current_file = Some((path, next_title));
+                continue;
             }
-        }
-        Ok(())
-    };
-    let mut process_fifo = |encoder: &mut ff::encoder::audio::Encoder,
-                            octx: &mut format::context::Output,
-                            last: bool|
-     -> Result<()> {
-        loop {
-            let count = unsafe { ff::ffi::av_audio_fifo_size(fifo.0) } as usize;
-            if count == 0 || (!last && count < frame_size) {
+            let count = remaining.min(current.frame_size as u64) as usize;
+            if buffered == 0 || (!last && buffered < count) {
                 break;
             }
             check()?;
-            let count = count.min(frame_size);
-            let mut frame = frame::Audio::new(sample, count, layout);
-            frame.set_rate(rate);
-            frame.set_pts(Some(pts));
-            let read = unsafe {
-                ff::ffi::av_audio_fifo_read(
-                    fifo.0,
-                    (*frame.as_mut_ptr()).extended_data.cast(),
-                    count as i32,
-                )
-            };
-            ensure!(read == count as i32, "Incomplete audio FIFO read");
-            pts += count as i64;
-            samples += count as u64;
-            encoder
-                .send_frame(&frame)
-                .context("Cannot encode converted audio frame")?;
-            drain_packets(encoder, octx)?;
+            current.write(&fifo, buffered.min(count), &check)?;
         }
         Ok(())
     };
-    let mut queue_frame = |converted: &mut frame::Audio,
-                           encoder: &mut ff::encoder::audio::Encoder,
-                           octx: &mut format::context::Output|
-     -> Result<()> {
-        let count = converted.samples();
-        if count == 0 {
-            return Ok(());
-        }
-        ensure!(
-            count <= 1_048_576,
-            "Decoded audio frame exceeds bounded conversion capacity"
-        );
-        let written = unsafe {
-            ff::ffi::av_audio_fifo_write(
-                fifo.0,
-                (*converted.as_mut_ptr()).extended_data.cast(),
-                count as i32,
-            )
-        };
-        ensure!(written == count as i32, "Cannot buffer converted audio");
-        process_fifo(encoder, octx, false)
-    };
-    let source_report = source.decode_with_observer(
+    let source_report = source.decode_with_context(
         &check,
-        |decoded| {
+        |decoded, input| {
             let capacity = ((decoded.samples() as u64 * rate as u64).div_ceil(source_rate as u64)
                 + 256) as usize;
             let mut converted = frame::Audio::new(sample, capacity, layout);
             resampler
                 .run(decoded, &mut converted)
                 .context("resampling decoded audio")?;
-            queue_frame(&mut converted, &mut encoder, &mut octx)
+            fifo.push(&mut converted)?;
+            encode_buffered(input, false)
         },
         |event| match event {
             SourceEvent::Packet(packet) => {
@@ -967,86 +881,386 @@ fn encode_inner(
         let delay = resampler
             .flush(&mut converted)
             .context("flushing resampled audio")?;
-        queue_frame(&mut converted, &mut encoder, &mut octx)?;
+        fifo.push(&mut converted)?;
+        encode_buffered(source.input_context(), false)?;
         if delay.is_none() || converted.samples() == 0 {
             break;
         }
     }
-    drop(queue_frame);
-    process_fifo(&mut encoder, &mut octx, true)?;
-    drop(process_fifo);
-    encoder
-        .send_eof()
-        .context("Cannot finish encoding converted audio")?;
-    drain_packets(&mut encoder, &mut octx)?;
-    ensure!(samples > 0, "Original audio decoded no samples");
-    octx.write_trailer()
-        .context("Cannot finish encoded audio container")?;
-    drop(octx);
-    if let Some(tags) = &prefixed_tags {
-        check()?;
-        restore_prefixed_wave_tags(tags, output, max_output)
-            .context("Cannot restore original ID3 metadata")?;
-    }
-    check()?;
-    // Reopen the completed file before it may enter the serialized device writer.
-    let verify = format::input(output).context("Cannot reopen encoded output")?;
-    let stream = verify
-        .streams()
-        .best(media::Type::Audio)
-        .ok_or_else(|| anyhow!("Encoded output has no audio"))?;
-    let expected_demuxer = match target.muxer {
-        "ipod" | "mp4" => "mov",
-        "opus" => "ogg",
-        "adts" => "aac",
-        other => other,
+    encode_buffered(source.input_context(), true)?;
+    drop(encode_buffered);
+    let writer = writer.expect("encoder open at end of decoded input");
+    let output_bytes = if let Some((path, title)) = current_file {
+        source_report.validate_source()?;
+        let (size, _) = writer.finish(&path, max_output - completed_bytes, None, &check)?;
+        chapters.push(EncodedChapter { path, title, size });
+        completed_bytes + size
+    } else {
+        let (size, duration) = writer.finish(output, max_output, prefixed_tags.as_ref(), &check)?;
+        source_report.validate_output(duration)?;
+        size
     };
-    ensure!(
-        verify
+    Ok(EncodeReport {
+        output_bytes,
+        recovery: source_report.recovery,
+        chapters,
+    })
+}
+
+fn new_chapter(output: &Path) -> Result<tempfile::TempPath> {
+    Ok(tempfile::Builder::new()
+        .prefix("chapter-")
+        .tempfile_in(output.parent().context("Encoded output has no parent")?)?
+        .into_temp_path())
+}
+
+impl Fifo {
+    fn push(&self, converted: &mut frame::Audio) -> Result<()> {
+        let count = converted.samples();
+        if count == 0 {
+            return Ok(());
+        }
+        ensure!(
+            count <= 1_048_576,
+            "Decoded audio frame exceeds bounded conversion capacity"
+        );
+        let written = unsafe {
+            ff::ffi::av_audio_fifo_write(
+                self.0,
+                (*converted.as_mut_ptr()).extended_data.cast(),
+                count as i32,
+            )
+        };
+        ensure!(written == count as i32, "Cannot buffer converted audio");
+        Ok(())
+    }
+}
+
+struct EncoderSettings<'a> {
+    target: Target,
+    encoder_codec: ff::codec::Audio,
+    rate: u32,
+    layout: ChannelLayout,
+    sample: ff::format::Sample,
+    depth: u32,
+    profile: &'a TranscodeProfile,
+}
+
+impl EncoderSettings<'_> {
+    fn open(
+        &self,
+        output: &Path,
+        max_output: u64,
+        ictx: &format::context::Input,
+        input_index: usize,
+        title: Option<&str>,
+        include_artwork: bool,
+    ) -> Result<PieceEncoder<'_>> {
+        let Self {
+            target,
+            encoder_codec,
+            rate,
+            layout,
+            sample,
+            depth,
+            profile,
+        } = self;
+        let (encoder_codec, rate, layout, sample, depth) =
+            (*encoder_codec, *rate, *layout, *sample, *depth);
+        let copy_tag =
+            |key: &str| include_artwork || !key.eq_ignore_ascii_case("METADATA_BLOCK_PICTURE");
+        let stream = ictx.stream(input_index).unwrap();
+        let input_metadata: ff::Dictionary<'_> = stream
+            .metadata()
+            .iter()
+            .filter(|(key, _)| copy_tag(key))
+            .collect();
+        let file = std::fs::File::create(output)?;
+        let io = format::context::StreamIo::from_write_seek(CappedFile {
+            file,
+            position: 0,
+            max: max_output,
+        })?;
+        let mut octx = format::output_to_stream(
+            io,
+            Some(output.to_string_lossy().as_ref()),
+            Some(target.muxer),
+        )?;
+        let global = octx
             .format()
-            .name()
-            .split(',')
-            .any(|name| name == expected_demuxer),
-        "Encoded output container does not match profile"
-    );
-    ensure!(
-        stream.parameters().id() == encoder_codec.id(),
-        "Encoded output codec does not match profile"
-    );
-    let actual = codec::context::Context::from_parameters(stream.parameters())?
-        .decoder()
-        .audio()?;
-    ensure!(
-        actual.rate() <= profile.max_sample_rate_hz.unwrap_or(u32::MAX),
-        "Encoded sample rate exceeds profile"
-    );
-    ensure!(
-        u32::from(actual.channels()) <= profile.max_channels.unwrap_or(u32::MAX),
-        "Encoded channels exceed profile"
-    );
-    if profile.is_lossless() {
-        let parameters = stream.parameters();
-        let bits = unsafe {
-            let p = parameters.as_ptr();
-            (*p).bits_per_raw_sample
-                .max((*p).bits_per_coded_sample)
-                .max(ff::ffi::av_get_bits_per_sample((*p).codec_id))
+            .flags()
+            .contains(format::flag::Flags::GLOBAL_HEADER);
+        let mut context = codec::context::Context::new_with_codec(*encoder_codec);
+        context.set_threading(codec::threading::Config {
+            count: 1,
+            ..Default::default()
+        });
+        let mut encoder = context.encoder().audio()?;
+        encoder.set_rate(rate as i32);
+        encoder.set_channel_layout(layout);
+        encoder.set_format(sample);
+        encoder.set_time_base((1, rate as i32));
+        if global {
+            encoder.set_flags(codec::flag::Flags::GLOBAL_HEADER);
+        }
+        if !profile.is_lossless() {
+            encoder.set_bit_rate(profile.max_bitrate_kbps.unwrap_or(256) as usize * 1000);
+        }
+        // bits_per_raw_sample carries effective lossless precision even for s32 frames.
+        if matches!(target.encoder, "flac" | "alac") {
+            unsafe {
+                (*encoder.as_mut_ptr()).bits_per_raw_sample = if depth < 24 { 16 } else { 24 };
+            }
+        }
+        let encoder = encoder.open_as(encoder_codec)?;
+        {
+            let mut stream = octx.add_stream(encoder_codec)?;
+            stream.set_time_base((1, rate as i32));
+            stream.set_parameters(&encoder);
+            stream.set_metadata(input_metadata.clone());
+        }
+        let mut artwork = Vec::new();
+        let mut artwork_bytes = 0usize;
+        let mut metadata: ff::Dictionary<'_> = ictx
+            .metadata()
+            .iter()
+            .filter(|(key, _)| copy_tag(key))
+            .collect();
+        for (key, value) in input_metadata.iter() {
+            if metadata.get(key).is_none() {
+                metadata.set(key, value);
+            }
+        }
+        if include_artwork
+            && matches!(
+                target.muxer,
+                "mp3" | "flac" | "ipod" | "mp4" | "ogg" | "opus"
+            )
+        {
+            for stream in ictx.streams() {
+                if !stream
+                    .disposition()
+                    .contains(format::stream::Disposition::ATTACHED_PIC)
+                {
+                    continue;
+                }
+                let mut packet = ff::Packet::empty();
+                let copied = unsafe {
+                    ff::ffi::av_packet_ref(packet.as_mut_ptr(), &(*stream.as_ptr()).attached_pic)
+                };
+                ensure!(copied >= 0, "Cannot copy attached artwork");
+                if let Some(bytes) = packet.data() {
+                    artwork_bytes = artwork_bytes.saturating_add(bytes.len());
+                    ensure!(
+                        artwork_bytes <= 16 * 1024 * 1024,
+                        "Attached artwork exceeds 16 MiB bound"
+                    );
+                    if matches!(target.muxer, "ogg" | "opus") {
+                        let description = stream.metadata().get("title").unwrap_or("").to_string();
+                        let comment = picture_comment(bytes, &description)?;
+                        // Repeated picture keys are valid Vorbis comments; retain all covers.
+                        let key = std::ffi::CString::new("METADATA_BLOCK_PICTURE")?;
+                        let value = std::ffi::CString::new(comment)?;
+                        unsafe {
+                            let mut raw = metadata.disown();
+                            let result = ff::ffi::av_dict_set(
+                                &mut raw,
+                                key.as_ptr(),
+                                value.as_ptr(),
+                                ff::ffi::AV_DICT_MULTIKEY,
+                            );
+                            metadata = ff::Dictionary::own(raw);
+                            ensure!(result >= 0, "Cannot preserve Ogg artwork metadata");
+                        }
+                        continue;
+                    }
+                }
+                let mut out = octx.add_stream(ff::encoder::find(codec::Id::None))?;
+                out.set_parameters(stream.parameters());
+                out.set_metadata(stream.metadata().to_owned());
+                unsafe {
+                    (*out.as_mut_ptr()).disposition = ff::ffi::AV_DISPOSITION_ATTACHED_PIC;
+                    (*out.parameters().as_mut_ptr()).codec_tag = 0;
+                }
+                if let Some((width, height)) = packet.data().and_then(picture_dimensions) {
+                    unsafe {
+                        let mut parameters = out.parameters();
+                        (*parameters.as_mut_ptr()).width = width as i32;
+                        (*parameters.as_mut_ptr()).height = height as i32;
+                    }
+                }
+                packet.set_stream(out.index());
+                artwork.push(packet);
+            }
+        }
+        if let Some(title) = title {
+            metadata.set("title", title);
+        }
+        octx.set_metadata(metadata);
+        octx.write_header()
+            .context("Cannot write encoded audio header")?;
+        for packet in &mut artwork {
+            packet.write_interleaved(&mut octx)?;
+        }
+        let output_time_base = octx.stream(0).unwrap().time_base();
+        let frame_size = match encoder.frame_size() {
+            0 => 1024,
+            size => size as usize,
+        };
+        Ok(PieceEncoder {
+            encoder,
+            octx,
+            output_time_base,
+            frame_size,
+            samples: 0,
+            settings: self,
+        })
+    }
+}
+
+struct PieceEncoder<'a> {
+    encoder: ff::encoder::audio::Encoder,
+    octx: format::context::Output,
+    output_time_base: ff::Rational,
+    frame_size: usize,
+    samples: u64,
+    settings: &'a EncoderSettings<'a>,
+}
+
+impl PieceEncoder<'_> {
+    fn drain(&mut self, check: &impl Fn() -> Result<()>) -> Result<()> {
+        let mut packet = ff::Packet::empty();
+        loop {
+            match self.encoder.receive_packet(&mut packet) {
+                Ok(()) => {
+                    check()?;
+                    packet.set_stream(0);
+                    packet.rescale_ts((1, self.settings.rate as i32), self.output_time_base);
+                    packet
+                        .write_interleaved(&mut self.octx)
+                        .context("Cannot write encoded audio packet")?;
+                }
+                Err(error) => return drained(error).context("Cannot receive encoded audio packet"),
+            }
+        }
+    }
+
+    fn write(&mut self, fifo: &Fifo, count: usize, check: &impl Fn() -> Result<()>) -> Result<()> {
+        let mut frame = frame::Audio::new(self.settings.sample, count, self.settings.layout);
+        frame.set_rate(self.settings.rate);
+        frame.set_pts(Some(self.samples as i64));
+        let read = unsafe {
+            ff::ffi::av_audio_fifo_read(
+                fifo.0,
+                (*frame.as_mut_ptr()).extended_data.cast(),
+                count as i32,
+            )
+        };
+        ensure!(read == count as i32, "Incomplete audio FIFO read");
+        self.samples += count as u64;
+        self.encoder
+            .send_frame(&frame)
+            .context("Cannot encode converted audio frame")?;
+        self.drain(check)
+    }
+
+    fn finish(
+        mut self,
+        output: &Path,
+        max_output: u64,
+        prefixed_tags: Option<&id3::Tag>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<(u64, i64)> {
+        self.encoder
+            .send_eof()
+            .context("Cannot finish encoding converted audio")?;
+        self.drain(check)?;
+        ensure!(self.samples > 0, "Original audio decoded no samples");
+        self.octx
+            .write_trailer()
+            .context("Cannot finish encoded audio container")?;
+        // Flush any remaining native I/O before reopening the encoded file.
+        unsafe {
+            let io = (*self.octx.as_mut_ptr()).pb;
+            ff::ffi::avio_flush(io);
+            let error = (*io).error;
+            if error < 0 {
+                return Err(ff::Error::from(error)).context("Cannot flush encoded audio");
+            }
+        }
+        drop(self.octx);
+        if let Some(tags) = prefixed_tags {
+            check()?;
+            restore_prefixed_wave_tags(tags, output, max_output)
+                .context("Cannot restore original ID3 metadata")?;
+        }
+        check()?;
+        let EncoderSettings {
+            target,
+            encoder_codec,
+            profile,
+            ..
+        } = self.settings;
+        // Reopen the completed file before it may enter the serialized device writer.
+        let verify = format::input(output).context("Cannot reopen encoded output")?;
+        let stream = verify
+            .streams()
+            .best(media::Type::Audio)
+            .ok_or_else(|| anyhow!("Encoded output has no audio"))?;
+        let expected_demuxer = match target.muxer {
+            "ipod" | "mp4" => "mov",
+            "opus" => "ogg",
+            "adts" => "aac",
+            other => other,
         };
         ensure!(
-            bits > 0 && bits as u32 <= profile.max_bit_depth.unwrap_or(u32::MAX),
-            "Encoded precision exceeds profile bit-depth ceiling"
+            verify
+                .format()
+                .name()
+                .split(',')
+                .any(|name| name == expected_demuxer),
+            "Encoded output container does not match profile"
         );
-    } else if let Some(bitrate) = profile.max_bitrate_kbps {
         ensure!(
-            actual.bit_rate() == 0 || actual.bit_rate() as u64 <= u64::from(bitrate) * 1100,
-            "Encoded audio bitrate exceeds profile ceiling"
+            stream.parameters().id() == encoder_codec.id(),
+            "Encoded output codec does not match profile"
         );
+        let actual = codec::context::Context::from_parameters(stream.parameters())?
+            .decoder()
+            .audio()?;
+        ensure!(
+            actual.rate() <= profile.max_sample_rate_hz.unwrap_or(u32::MAX),
+            "Encoded sample rate exceeds profile"
+        );
+        ensure!(
+            u32::from(actual.channels()) <= profile.max_channels.unwrap_or(u32::MAX),
+            "Encoded channels exceed profile"
+        );
+        if profile.is_lossless() {
+            let parameters = stream.parameters();
+            let bits = unsafe {
+                let p = parameters.as_ptr();
+                (*p).bits_per_raw_sample
+                    .max((*p).bits_per_coded_sample)
+                    .max(ff::ffi::av_get_bits_per_sample((*p).codec_id))
+            };
+            ensure!(
+                bits > 0 && bits as u32 <= profile.max_bit_depth.unwrap_or(u32::MAX),
+                "Encoded precision exceeds profile bit-depth ceiling"
+            );
+        } else if let Some(bitrate) = profile.max_bitrate_kbps {
+            ensure!(
+                actual.bit_rate() == 0 || actual.bit_rate() as u64 <= u64::from(bitrate) * 1100,
+                "Encoded audio bitrate exceeds profile ceiling"
+            );
+        }
+        let bytes = std::fs::metadata(output)?.len();
+        ensure!(
+            bytes <= max_output,
+            "Local encoding exceeds reserved output capacity"
+        );
+        Ok((bytes, verify.duration()))
     }
-    source_report.validate_output(verify.duration())?;
-    Ok(EncodeReport {
-        output_bytes: std::fs::metadata(output)?.len(),
-        recovery: source_report.recovery,
-    })
 }
 
 #[cfg(test)]
@@ -1153,6 +1367,81 @@ pub(crate) mod tests {
         let bytes = std::fs::read(path).unwrap();
         let start = bytes.windows(4).position(|b| b == b"data").unwrap();
         bytes[start + 8..].to_vec()
+    }
+
+    #[test]
+    fn m4b_chapterless_fallback_preserves_narration_and_chapters_share_output_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("book.m4b");
+        let output = dir.path().join("book.flac");
+        let fixture =
+            include_bytes!("../../tests/fixtures/audiobookshelf/tags/chapters-faststart.m4a");
+        std::fs::write(&input, fixture).unwrap();
+        let mut tags = mp4ameta::Tag::read_from_path(&input).unwrap();
+        let mut cover = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut cover, image::ImageFormat::Png)
+            .unwrap();
+        tags.set_artwork(mp4ameta::Img::png(cover.into_inner()));
+        tags.write_to_path(&input).unwrap();
+        let profile = TranscodeProfile {
+            container: Some("flac".into()),
+            audio_codec: Some("flac".into()),
+            max_bit_depth: Some(16),
+            ..Default::default()
+        };
+        let cancelled = AtomicBool::new(false);
+        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true).unwrap();
+        assert_eq!(report.chapters.len(), 2);
+        let covers = |path: &Path| {
+            format::input(path)
+                .unwrap()
+                .streams()
+                .filter(|stream| {
+                    stream
+                        .disposition()
+                        .contains(format::stream::Disposition::ATTACHED_PIC)
+                })
+                .count()
+        };
+        assert_eq!(covers(&report.chapters[0].path), 1);
+        assert_eq!(covers(&report.chapters[1].path), 0);
+
+        let cap = report
+            .chapters
+            .iter()
+            .map(|chapter| chapter.size)
+            .max()
+            .unwrap();
+        assert!(encode_part(&input, &output, &profile, &cancelled, cap, true).is_err());
+        drop(report);
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "failed outputs were removed"
+        );
+
+        let mut tags = mp4ameta::Tag::read_from_path(&input).unwrap();
+        tags.take_chapter_list();
+        tags.take_chapter_track();
+        tags.write_to_path(&input).unwrap();
+        assert!(
+            SourceDecoder::open(&input)
+                .unwrap()
+                .chapter_starts()
+                .is_empty()
+        );
+        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true).unwrap();
+        assert!(report.chapters.is_empty());
+        assert_eq!(covers(&output), 1);
+        let duration = |path| {
+            SourceDecoder::open(path)
+                .unwrap()
+                .decode(|| Ok(()), |_| Ok(()))
+                .unwrap()
+                .decoded_duration_micros
+        };
+        assert_eq!(duration(&input), duration(&output));
     }
 
     #[test]

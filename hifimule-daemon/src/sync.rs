@@ -1,4 +1,5 @@
 pub(crate) mod artwork;
+pub(crate) mod audiobook;
 use anyhow::{Context, Result};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -1751,7 +1752,7 @@ pub async fn capacity_manifest_with_existing_files(manifest: &DeviceManifest, io
     let mut verified = manifest.clone();
     let mut present = Vec::with_capacity(manifest.synced_items.len());
     for item in &manifest.synced_items {
-        if io.file_length(&item.local_path).await?.is_some() { present.push(item.clone()); }
+        if audiobook::resident_exists(manifest, &item.local_path, io).await? { present.push(item.clone()); }
     }
     verified.synced_items = present;
     Ok(verified)
@@ -2964,6 +2965,27 @@ impl MusicDestinations {
     }
 }
 
+async fn write_staged_audio(
+    device_io: &dyn crate::device_io::DeviceIO,
+    path: &str,
+    staged: &Path,
+    buffer: usize,
+) -> Result<()> {
+    match device_io.write_with_verify_from_path_with_buffer(path, staged, buffer).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            crate::daemon_log!("[Sync] Retrying device write for '{}': {}", path, error);
+            device_io.write_with_verify_from_path_with_buffer(path, staged, buffer).await
+        }
+    }
+}
+
+fn validate_book_member(primary: &str, member: &str, device: &Path, is_mtp: bool) -> Result<()> {
+    anyhow::ensure!(Path::new(primary).parent() == Path::new(member).parent(),
+        "Chapter path leaves its book folder");
+    validate_owned_manifest_delete_path(device, member, is_mtp).map_err(anyhow::Error::msg)
+}
+
 async fn delete_scheduled_managed_item(
     item: &SyncDeleteItem,
     device_path: &Path,
@@ -2975,7 +2997,7 @@ async fn delete_scheduled_managed_item(
     checkpoint: &crate::device::SyncManifestSession,
     operation_manager: &Arc<SyncOperationManager>,
     operation_id: &str,
-    _device_id: &str,
+    chapters: Option<&Vec<crate::device::ChapterMember>>,
     retained_music: &HashMap<String, String>,
 ) -> Option<SyncFileError> {
     let error = |message| SyncFileError {
@@ -2994,9 +3016,16 @@ async fn delete_scheduled_managed_item(
         return Some(error(message));
     }
     let retained_owner = retained_music.get(&normalized_device_folder(&item.local_path));
-    if retained_owner.is_none() && let Err(e) = device_io.delete_file(&item.local_path).await {
-        if !is_missing_delete_error(&e) {
-            return Some(error(format!("Failed to delete file: {e}")));
+    if retained_owner.is_none() {
+        let paths = chapters.into_iter().flatten().map(|member| member.path.as_str())
+            .chain(chapters.is_none().then_some(item.local_path.as_str()));
+        for path in paths {
+            if chapters.is_some() && let Err(e) = validate_book_member(&item.local_path, path, device_path, is_mtp) {
+                return Some(error(e.to_string()));
+            }
+            if let Err(e) = device_io.delete_file(path).await && !is_missing_delete_error(&e) {
+                return Some(error(format!("Failed to delete file: {e}")));
+            }
         }
     }
     operation_manager
@@ -3006,6 +3035,15 @@ async fn delete_scheduled_managed_item(
         .await;
     if let Err(e) = checkpoint
         .stage(1, |m| {
+            if retained_owner.is_none() {
+                let exports = &mut m.audiobook_exports;
+                audiobook::clear_pending_chapter(exports, &item.local_path);
+                if let Some(chapters) = exports.parts.remove(&item.local_path) {
+                    for chapter in chapters {
+                        audiobook::clear_pending_chapter(exports, &chapter.path);
+                    }
+                }
+            }
             m.synced_items.retain(|i| i.jellyfin_id != item.jellyfin_id
                 || retained_owner.is_some_and(|owner| owner == &i.jellyfin_id));
         })
@@ -3029,6 +3067,7 @@ fn plan_read_error(error:anyhow::Error) -> SyncFileError {
 struct StagedTrack {
     add_item: SyncAddItem,
     staged_path: std::path::PathBuf,
+    chapters: Vec<crate::transcoding::local::EncodedChapter>,
     rel_path: String,
     staged_size: u64,
     staging_timing: TransferTiming,
@@ -3047,6 +3086,7 @@ enum EncodingOutcome {
 async fn encode_and_enqueue(
     mut track: StagedTrack,
     profile: TranscodeProfile,
+    split_chapters: bool,
     max_output: u64,
     session: Arc<crate::transcoding::local::Session>,
     tx: mpsc::Sender<StagedTrack>,
@@ -3066,7 +3106,7 @@ async fn encode_and_enqueue(
         let input = original.clone(); let destination = output.clone(); let cancel = Arc::clone(&cancelled);
         let mut worker = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crate::transcoding::local::encode_with_report(&input, &destination, &profile, &cancel, max_output)
+            crate::transcoding::local::encode_part(&input, &destination, &profile, &cancel, max_output, split_chapters)
         });
         // Never delete a worker's files or release its reservation before joining it.
         let report = tokio::select! {
@@ -3080,6 +3120,7 @@ async fn encode_and_enqueue(
         let size = report.output_bytes;
         tokio::fs::remove_file(&original).await.context("Cannot release downloaded original")?;
         track.staged_path = output.clone(); track.staged_size = size;
+        track.chapters = report.chapters;
         track._byte_permit.output_headroom = 0;
         track._byte_permit.shrink_to(size); track._byte_permit.mark_complete();
         let seconds = planned_duration_seconds(&track.add_item);
@@ -3257,7 +3298,7 @@ pub(crate) async fn execute_provider_sync_with_protection(
 pub(crate) async fn execute_plan_sync_with_protection(
     delta: &crate::sync_plan::SyncPlan,
     target: &SyncTarget,
-    source: ProviderSyncSource,
+    source: impl Into<Option<ProviderSyncSource>>,
     operation_manager: Arc<SyncOperationManager>,
     operation_id: String,
     device_manager: Arc<crate::device::DeviceManager>,
@@ -3281,7 +3322,7 @@ pub(crate) async fn execute_plan_sync_with_protection(
 async fn execute_plan_sync_with_settings(
     delta: &crate::sync_plan::SyncPlan,
     target: &SyncTarget,
-    source: ProviderSyncSource,
+    source: impl Into<Option<ProviderSyncSource>>,
     operation_manager: Arc<SyncOperationManager>,
     operation_id: String,
     device_manager: Arc<crate::device::DeviceManager>,
@@ -3357,7 +3398,7 @@ async fn execute_plan_sync_with_settings(
 async fn execute_plan_sync_buffered(
     delta: &crate::sync_plan::SyncPlan,
     target: &SyncTarget,
-    source: ProviderSyncSource,
+    source: impl Into<Option<ProviderSyncSource>>,
     operation_manager: Arc<SyncOperationManager>,
     operation_id: String,
     device_manager: Arc<crate::device::DeviceManager>,
@@ -3376,12 +3417,10 @@ async fn execute_plan_sync_buffered(
     delta.validate()?;
     let device_path = target.path.as_path();
     let device_io = Arc::clone(&target.io);
-    let ProviderSyncSource {
-        local_encoding_servers,
-        provider,
-        transcoding_profile,
-        providers_by_server,
-    } = source;
+    let (local_encoding_servers, provider, transcoding_profile, providers_by_server) = source.into()
+        .map(|source| (source.local_encoding_servers, Some(source.provider), source.transcoding_profile, source.providers_by_server))
+        .unwrap_or_default();
+    anyhow::ensure!(provider.is_some() || delta.adds.is_empty(), "A provider is required for audio transfers");
     let mut synced_count = 0;
     let mut errors = Vec::new();
     let warning_journal = operation_manager.warning_journal(&operation_id)?;
@@ -3417,7 +3456,10 @@ async fn execute_plan_sync_buffered(
 
     let manifest_snapshot = Some(Arc::new(target.manifest.clone()));
     let operation_device_id = target.manifest.device_id.clone();
-    let owned_manifest_paths: HashSet<String> = delta.residents.iter()?.map(|item| item.map(|item| normalized_device_folder(&item.local_path))).collect::<Result<_>>()?;
+    let mut owned_manifest_paths = HashSet::new();
+    let mut audiobook_destinations = HashMap::new();
+    let mut split_parts = HashMap::new();
+    let mut split_primary_by_id = HashMap::new();
 
     let managed_path = {
         let subfolder = manifest_snapshot
@@ -3446,8 +3488,10 @@ async fn execute_plan_sync_buffered(
         audio_compatibility_profile(transcoding_profile.as_ref(), preferred_audio_container);
     let local_participates = delta.provider_groups()?.iter().any(|(id,_,_)| local_encoding_servers.contains(id.as_deref().unwrap_or("")));
     if local_participates && let Some(profile) = transcoding_profile.as_ref() { crate::transcoding::local::validate_constraints(profile)?; }
+    let mut adds_audiobooks = false;
     for item in delta.adds.iter()? {
         let item = item?;
+        adds_audiobooks |= item.media_role == crate::device::MediaRole::Audiobook;
         if !local_encoding_servers.contains(item.server_id.as_deref().unwrap_or("")) { continue; }
         let format = provider_audio_format(item.provider_suffix.as_deref(), item.provider_content_type.as_deref());
         if compatibility.is_constrained() && !direct_for_bitrate(&compatibility, &format, item.original_bitrate, item.max_bitrate_override_kbps, item.source_audio) {
@@ -3474,6 +3518,19 @@ async fn execute_plan_sync_buffered(
     let mut music_destinations = MusicDestinations::default();
     for resident in delta.residents.iter()? {
         let resident = resident?;
+        owned_manifest_paths.insert(normalized_device_folder(&resident.local_path));
+        if adds_audiobooks {
+            audiobook_destinations.insert(MusicDestinations::key(&resident.local_path), resident.jellyfin_id.clone());
+        }
+        for member in &resident.chapters {
+            owned_manifest_paths.insert(normalized_device_folder(&member.path));
+            audiobook_destinations.insert(MusicDestinations::key(&member.path), resident.jellyfin_id.clone());
+            music_destinations.reserve((resident.server_id.clone(), resident.jellyfin_id.clone()), member.path.clone());
+        }
+        if !resident.chapters.is_empty() {
+            split_primary_by_id.insert(resident.jellyfin_id.clone(), resident.local_path.clone());
+            split_parts.insert(resident.local_path.clone(), resident.chapters);
+        }
         music_destinations.reserve((resident.server_id.clone(), resident.jellyfin_id.clone()), resident.local_path.clone());
         if resident.media_role != crate::device::MediaRole::Music
             || (!readd_ids.contains(&resident.jellyfin_id)
@@ -4387,6 +4444,7 @@ async fn execute_plan_sync_buffered(
             let staged_track = StagedTrack {
                 add_item,
                 staged_path,
+                chapters: Vec::new(),
                 rel_path,
                 staged_size,
                 staging_timing,
@@ -4400,8 +4458,10 @@ async fn execute_plan_sync_buffered(
                 let manager = Arc::clone(&producer_operation_manager);
                 let operation = producer_operation_id.clone();
                 let session = Arc::clone(producer_encoding_session.as_ref().expect("preflight captured local encoding work"));
+                let split_chapters = staged_track.add_item.media_role == crate::device::MediaRole::Audiobook
+                    && source_format.extension.as_deref() == Some("m4b");
                 encodings.spawn(async move {
-                    encode_and_enqueue(staged_track, profile, output_headroom, session, tx, manager, operation).await
+                    encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation).await
                 });
                 continue;
             }
@@ -4484,6 +4544,13 @@ async fn execute_plan_sync_buffered(
             error_message: format!("Failed to begin device sync job: {}", e),
         });
     }
+    if errors.is_empty()
+        && let Some(snapshot) = device_manager.get_manifest_for_device(&operation_device_id).await
+        && let Err(error) = audiobook::recover_chapter_writes(&snapshot, device_io.as_ref(), device_path, is_mtp, checkpoint).await
+    {
+        errors.push(SyncFileError { jellyfin_id: String::new(), filename: "audiobook chapters".into(), error_message: format!("{error:#}") });
+        let _ = operation_manager.request_cancel(&operation_id).await;
+    }
     setup_log.finish(crate::sync_logging::outcome(!errors.is_empty(), operation_manager.is_cancelled(&operation_id).await), delta.adds.len());
     transfer_log.next("transfer");
     deletion_log.next("managed_deletions");
@@ -4494,7 +4561,7 @@ async fn execute_plan_sync_buffered(
             .as_ref()
             .and_then(|id| providers_by_server.get(id))
             .cloned()
-            .unwrap_or_else(|| Arc::clone(&provider));
+            .or_else(|| provider.clone()).expect("audio transfers have a provider");
         producers.push(spawn_provider!(server_id, adds, group_provider, count, manual));
     }
     drop(staged_tx);
@@ -4534,7 +4601,7 @@ async fn execute_plan_sync_buffered(
                 byte_limiter.used()
             );
         }
-        let Some(prepared) = next else { break; };
+        let Some(mut prepared) = next else { break; };
         if writer_failed || operation_manager.is_cancelled(&operation_id).await {
             prepared.discard().await;
             continue;
@@ -4550,6 +4617,25 @@ async fn execute_plan_sync_buffered(
             writer_failed = true;
             continue;
         }
+        let replacement_id = force_id_changes.get(&prepared.add_item.jellyfin_id).unwrap_or(&prepared.add_item.jellyfin_id).clone();
+        let old_split_primary = split_primary_by_id.get(&replacement_id);
+        let members = if prepared.chapters.is_empty() {
+            Vec::new()
+        } else {
+            match audiobook::chapter_destinations(&prepared, device_path, device_io.as_ref(), &audiobook_destinations, &replacement_id).await {
+                Ok(members) => {
+                    prepared.rel_path.clone_from(&members[0].path);
+                    members
+                }
+                Err(error) => {
+                    errors.push(SyncFileError { jellyfin_id: prepared.add_item.jellyfin_id.clone(), filename: prepared.rel_path.clone(), error_message: format!("{error:#}") });
+                    let _ = operation_manager.request_cancel(&operation_id).await;
+                    prepared.discard().await;
+                    writer_failed = true;
+                    continue;
+                }
+            }
+        };
         let (add_item, rel_path, _) = prepared.details();
         let destination_key = normalized_device_folder(rel_path);
         match inspect_sync_destination(
@@ -4590,7 +4676,7 @@ async fn execute_plan_sync_buffered(
             continue;
         }
         let staged = prepared;
-        let local_tags = if target.manifest.rockbox.enabled {
+        let local_tags = if target.manifest.rockbox.enabled && members.is_empty() {
             let probe_started = std::time::Instant::now();
             let path = staged.staged_path.clone();
             let progress = Arc::new(crate::device_music_scan::Progress::default());
@@ -4628,33 +4714,39 @@ async fn execute_plan_sync_buffered(
             }
         }
         crate::daemon_log!("[Sync] Writing '{}'", staged.add_item.name);
-        let write_result = match device_io
-            .write_with_verify_from_path_with_buffer(
-                &staged.rel_path,
-                &staged.staged_path,
-                settings.copy_buffer_bytes,
-            )
-            .await
-        {
-            Ok(result) => Ok(result),
-            Err(first_error) => {
-                crate::daemon_log!(
-                    "[Sync] Retrying device write for '{}': {}",
-                    staged.add_item.name,
-                    first_error
-                );
-                device_io
-                    .write_with_verify_from_path_with_buffer(
-                        &staged.rel_path,
-                        &staged.staged_path,
-                        settings.copy_buffer_bytes,
-                    )
-                    .await
+        let write_result = async {
+            if members.is_empty() {
+                if staged.add_item.media_role == crate::device::MediaRole::Audiobook {
+                    anyhow::ensure!(audiobook_destinations.get(&MusicDestinations::key(&staged.rel_path))
+                        .is_none_or(|owner| owner == &staged.add_item.jellyfin_id || owner == &replacement_id),
+                        "Destination is owned by another track; file preserved");
+                }
+                if old_split_primary.is_some() {
+                    audiobook::remember_chapter_writes(&staged, &members, checkpoint).await?;
+                }
+                write_staged_audio(device_io.as_ref(), &staged.rel_path, &staged.staged_path, settings.copy_buffer_bytes).await?;
+                if old_split_primary.is_some() {
+                    anyhow::ensure!(device_io.file_length(&staged.rel_path).await? == Some(staged.staged_size),
+                        "Replacement for chapter group is missing or incomplete after transfer");
+                }
+            } else {
+                audiobook::remember_chapter_writes(&staged, &members, checkpoint).await?;
+                for (chapter, member) in staged.chapters.iter().zip(&members) {
+                    anyhow::ensure!(!operation_manager.is_cancelled(&operation_id).await, "Chapter transfer cancelled");
+                    validate_owned_manifest_delete_path(device_path, &member.path, is_mtp).map_err(anyhow::Error::msg)?;
+                    inspect_sync_destination(device_io.as_ref(), device_path,
+                        target.manifest.media_path(crate::device::MediaRole::Music),
+                        staged.add_item.media_role, &member.path, is_mtp, &owned_manifest_paths).await?;
+                    write_staged_audio(device_io.as_ref(), &member.path, &chapter.path, settings.copy_buffer_bytes).await?;
+                    anyhow::ensure!(device_io.file_length(&member.path).await? == Some(member.size_bytes),
+                        "Chapter '{}' is missing or incomplete after transfer", member.path);
+                }
             }
-        };
+            Ok::<(), anyhow::Error>(())
+        }.await;
         match write_result {
             Ok(_) => {
-                if !device_io.write_verifies_internally()
+                if members.is_empty() && !device_io.write_verifies_internally()
                     && !device_file_exists(device_io.as_ref(), &staged.rel_path).await
                 {
                     errors.push(SyncFileError {
@@ -4671,9 +4763,13 @@ async fn execute_plan_sync_buffered(
                 let write_timing = transfer_timing(staged.staged_size, write_elapsed);
                 writer_timing.record(staged.staged_size, write_elapsed);
                 let average_write_timing = writer_timing.timing();
-                let staged_cleanup = match tokio::fs::remove_file(&staged.staged_path).await {
-                    Ok(()) => "ok".to_string(),
-                    Err(e) => format!("error: {e}"),
+                let staged_cleanup = if members.is_empty() {
+                    match tokio::fs::remove_file(&staged.staged_path).await {
+                        Ok(()) => "ok".to_string(),
+                        Err(e) => format!("error: {e}"),
+                    }
+                } else {
+                    "deferred".to_string()
                 };
                 crate::daemon_log!(
                     "[Sync] '{}' staged_size={}B staging={:.2}ms({:.1}MB/s) write={:.2}ms({:.1}MB/s) staged_cleanup={} queue_depth={} staged_bytes={}",
@@ -4721,7 +4817,7 @@ async fn execute_plan_sync_buffered(
                 let mut replacement_cleanup_failed = false;
                 let replacement_deletes_file = replacement_delete.as_ref()
                     .is_some_and(|item| item.local_path != staged.rel_path);
-                if let Some(delete_item) =
+                if old_split_primary.is_none() && let Some(delete_item) =
                     replacement_delete.as_ref()
                     && retained_music.get(&normalized_device_folder(&delete_item.local_path))
                         .is_none_or(|owner| owner == &staged.add_item.jellyfin_id)
@@ -4743,6 +4839,40 @@ async fn execute_plan_sync_buffered(
                     deletion_errors += 1;
                     errors.push(error);
                 }
+                if let Some(primary) = old_split_primary {
+                    let cleanup = async {
+                        for member in &split_parts[primary] {
+                            if member.path == staged.rel_path || members.iter().any(|new| new.path == member.path) {
+                                continue;
+                            }
+                            validate_book_member(primary, &member.path, device_path, is_mtp)?;
+                            if let Err(error) = device_io.delete_file(&member.path).await
+                                && !is_missing_delete_error(&error)
+                            {
+                                return Err(error);
+                            }
+                        }
+                        Ok::<(), anyhow::Error>(())
+                    }.await;
+                    if let Err(error) = cleanup {
+                        errors.push(SyncFileError {
+                            jellyfin_id: staged.add_item.jellyfin_id.clone(),
+                            filename: staged.rel_path.clone(),
+                            error_message: format!("Failed to remove replaced chapter: {error:#}"),
+                        });
+                        let _ = operation_manager.request_cancel(&operation_id).await;
+                        writer_failed = true;
+                        continue;
+                    }
+                    if replacement_delete.is_some() {
+                        operation_manager.modify_operation(&operation_id, |operation| operation.files_completed += 1).await;
+                    }
+                }
+                if replacement_cleanup_failed && !members.is_empty() {
+                    let _ = operation_manager.request_cancel(&operation_id).await;
+                    writer_failed = true;
+                    continue;
+                }
                 let id_to_replace = staged.add_item.jellyfin_id.clone();
                 if let Err(e) = checkpoint
                     .stage(1, |m| {
@@ -4754,6 +4884,26 @@ async fn execute_plan_sync_buffered(
                                         replacement_cleanup_failed || item.jellyfin_id != *old
                                     })
                         });
+                        let exports = &mut m.audiobook_exports;
+                        audiobook::clear_pending_chapter(exports, &staged.rel_path);
+                        if let Some(delete) = &replacement_delete
+                            && !replacement_cleanup_failed
+                        {
+                            audiobook::clear_pending_chapter(exports, &delete.local_path);
+                        }
+                        if let Some(primary) = old_split_primary
+                            && let Some(old_members) = exports.parts.remove(primary)
+                        {
+                            for member in old_members {
+                                audiobook::clear_pending_chapter(exports, &member.path);
+                            }
+                        }
+                        if !members.is_empty() {
+                            for member in &members {
+                                audiobook::clear_pending_chapter(exports, &member.path);
+                            }
+                            m.audiobook_exports.parts.insert(staged.rel_path.clone(), members.clone());
+                        }
                         m.synced_items.push(synced_item.clone());
                     })
                     .await
@@ -4775,7 +4925,7 @@ async fn execute_plan_sync_buffered(
                         }
                     }
                     let warnings = folder_artwork.touch(
-                        &synced_item, staged.add_item.artwork.clone(), &device_io, &provider,
+                        &synced_item, staged.add_item.artwork.clone(), &device_io, provider.as_ref().expect("audio transfer has a provider"),
                         &providers_by_server, &operation_manager, &operation_id, checkpoint,
                     ).await;
                     for warning in warnings {
@@ -4796,6 +4946,13 @@ async fn execute_plan_sync_buffered(
                                 Some(average_write_timing.speed_mb_s);
                         })
                         .await;
+                    for member in &members {
+                        owned_manifest_paths.insert(normalized_device_folder(&member.path));
+                        audiobook_destinations.insert(MusicDestinations::key(&member.path), staged.add_item.jellyfin_id.clone());
+                    }
+                    if adds_audiobooks {
+                        audiobook_destinations.insert(MusicDestinations::key(&staged.rel_path), staged.add_item.jellyfin_id.clone());
+                    }
                     selected_destinations.insert(destination_key.clone(), (staged.add_item.jellyfin_id.clone(), staged.add_item.media_role));
                     if staged.add_item.media_role == crate::device::MediaRole::Music {
                         if let Some(paths) = retained_owner_paths.remove(&staged.add_item.jellyfin_id) {
@@ -4822,7 +4979,7 @@ async fn execute_plan_sync_buffered(
                                         checkpoint,
                                         &operation_manager,
                                         &operation_id,
-                                        &operation_device_id,
+                                        split_parts.get(&delete_item.local_path),
                                         &retained_music,
                                     )
                                     .await
@@ -4946,7 +5103,7 @@ async fn execute_plan_sync_buffered(
             checkpoint,
             &operation_manager,
             &operation_id,
-            &operation_device_id,
+            split_parts.get(&delete_item.local_path),
             &retained_music,
         )
         .await
@@ -4984,14 +5141,30 @@ async fn execute_plan_sync_buffered(
                 _ => { errors.push(SyncFileError {jellyfin_id:id_change.new_jellyfin_id.clone(),filename:id_change.old_local_path.clone(),error_message:"Existing device file changed after preparation; prepare sync again".into()});continue; }
             }
         }
-        let old_origin = match delta.get::<crate::sync_plan::ResidentIdentity>("resident", &id_change.old_jellyfin_id) {
-            Ok(item) => item.is_some_and(|item|item.is_auto_fill),
+        let old_resident = match delta.get::<crate::sync_plan::ResidentIdentity>("resident", &id_change.old_jellyfin_id) {
+            Ok(item) => item,
             Err(error) => {errors.push(plan_read_error(error)); let _ = operation_manager.request_cancel(&operation_id).await; break},
         };
+        if let Some(old) = &old_resident
+            && !old.chapters.is_empty()
+        {
+            let verification = async {
+                for member in &old.chapters {
+                    validate_book_member(&old.local_path, &member.path, device_path, is_mtp)?;
+                    anyhow::ensure!(device_io.file_length(&member.path).await? == Some(member.size_bytes),
+                        "Existing chapter changed after preparation; prepare sync again");
+                }
+                Ok::<(), anyhow::Error>(())
+            }.await;
+            if let Err(error) = verification {
+                errors.push(SyncFileError { jellyfin_id: id_change.new_jellyfin_id.clone(), filename: old.local_path.clone(), error_message: format!("{error:#}") });
+                continue;
+            }
+        }
         let synced_at = now_iso8601();
         let synced_item = crate::device::SyncedItem {
             media_role: id_change.media_role,
-            is_auto_fill: id_change.is_auto_fill.unwrap_or(old_origin),
+            is_auto_fill: id_change.is_auto_fill.unwrap_or_else(|| old_resident.as_ref().is_some_and(|item| item.is_auto_fill)),
             jellyfin_id: id_change.new_jellyfin_id.clone(),
             name: id_change.name.clone(),
             album: id_change.album.clone(),
@@ -5012,6 +5185,12 @@ async fn execute_plan_sync_buffered(
         let id_to_remove = id_change.old_jellyfin_id.clone();
         if let Err(e) = checkpoint
             .stage(1, |m| {
+                let mut synced_item = synced_item;
+                if synced_item.media_role == crate::device::MediaRole::Audiobook {
+                    synced_item.track_number = m.synced_items.iter()
+                        .find(|item| item.jellyfin_id == id_to_remove)
+                        .and_then(|item| item.track_number);
+                }
                 m.synced_items.retain(|i| i.jellyfin_id != id_to_remove);
                 m.synced_items.push(synced_item);
             })
@@ -5124,33 +5303,46 @@ async fn execute_plan_sync_buffered(
         && let Some(mut manifest_snapshot) = device_manager
             .get_manifest_for_device(&operation_device_id)
             .await
-        && (!delta.playlists.is_empty() || !manifest_snapshot.playlists.is_empty())
     {
-        let paths: HashMap<String,String> = std::mem::take(&mut manifest_snapshot.synced_items).into_iter().map(|item|(item.jellyfin_id,item.local_path)).collect();
-        let warnings = match generate_plan_m3u_files(delta, device_path, &managed_path, &paths, &mut manifest_snapshot, Arc::clone(&device_io), Arc::clone(&warning_journal)).await {
-            Ok(warnings) => warnings,
-            Err(error) => {
-                errors.push(SyncFileError { jellyfin_id:String::new(), filename:"sync-plan-playlists".into(), error_message:error.to_string() });
-                let _ = operation_manager.request_cancel(&operation_id).await;
-                Vec::new()
-            }
-        };
-        for warning in &warnings {
-            eprintln!("{}", warning);
-        }
-        let updated_playlists = manifest_snapshot.playlists;
-        if let Err(e) = checkpoint
-            .stage(0, |m| {
-                m.playlists = updated_playlists;
-            })
-            .await
+        if audiobook::needs_metadata_sync(&manifest_snapshot)
+            && let Err(error) = audiobook::reconcile_playlists(&manifest_snapshot, device_io.as_ref(), device_path,
+                is_mtp, &operation_manager, &operation_id, checkpoint).await
         {
             errors.push(SyncFileError {
                 jellyfin_id: String::new(),
-                filename: "playlists".into(),
-                error_message: format!("Failed to persist manifest after M3U update: {e}"),
+                filename: "book playlists".into(),
+                error_message: format!("Book playlist reconciliation failed: {error:#}"),
             });
-            let _ = operation_manager.request_cancel(&operation_id).await;
+        }
+        if (!delta.playlists.is_empty() || !manifest_snapshot.playlists.is_empty())
+            && !operation_manager.is_cancelled(&operation_id).await
+        {
+            let paths: HashMap<String,String> = std::mem::take(&mut manifest_snapshot.synced_items).into_iter().map(|item|(item.jellyfin_id,item.local_path)).collect();
+            let warnings = match generate_plan_m3u_files(delta, device_path, &managed_path, &paths, &mut manifest_snapshot, Arc::clone(&device_io), Arc::clone(&warning_journal)).await {
+                Ok(warnings) => warnings,
+                Err(error) => {
+                    errors.push(SyncFileError { jellyfin_id:String::new(), filename:"sync-plan-playlists".into(), error_message:error.to_string() });
+                    let _ = operation_manager.request_cancel(&operation_id).await;
+                    Vec::new()
+                }
+            };
+            for warning in &warnings {
+                eprintln!("{}", warning);
+            }
+            let updated_playlists = manifest_snapshot.playlists;
+            if let Err(e) = checkpoint
+                .stage(0, |m| {
+                    m.playlists = updated_playlists;
+                })
+                .await
+            {
+                errors.push(SyncFileError {
+                    jellyfin_id: String::new(),
+                    filename: "playlists".into(),
+                    error_message: format!("Failed to persist manifest after M3U update: {e}"),
+                });
+                let _ = operation_manager.request_cancel(&operation_id).await;
+            }
         }
     }
 
@@ -5440,14 +5632,14 @@ pub async fn augment_delta_with_existence_check(
         let Some(desired) = desired_by_id.get(item.jellyfin_id.as_str()).copied() else {
             continue;
         };
-        if device_io.file_length(&item.local_path).await?.is_none() {
+        if !audiobook::resident_exists(manifest, &item.local_path, device_io).await? {
             to_add.push(annotate_add(add_from_desired(desired), "device-file-missing"));
         }
     }
     let recovered = to_add.len();
     for change in &delta.id_changes {
         if delta.adds.iter().any(|add| add.jellyfin_id == change.new_jellyfin_id) { continue; }
-        if device_io.file_length(&change.old_local_path).await?.is_none()
+        if !audiobook::resident_exists(manifest, &change.old_local_path, device_io).await?
             && let Some(desired) = desired_by_id.get(change.new_jellyfin_id.as_str()) {
             // Keep old/new linkage so replacement cleanup stays safe, just as
             // Force Sync does for an ID reassignment with a new audio output.
@@ -5866,7 +6058,7 @@ pub fn calculate_delta(desired_items: &[DesiredItem], manifest: &DeviceManifest)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[tokio::test]
     async fn album_artist_groups_provider_music_and_survives_plan_serialization() {
         use crate::providers::{CredentialKind, MediaProvider, ProviderCredentials};
@@ -6267,6 +6459,7 @@ mod tests {
             rockbox: Default::default(),
             folder_artwork: Default::default(),
             folder_artwork_records: Default::default(),
+            audiobook_exports: Default::default(),
             reconcile_before_sync: false,
             auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
@@ -8938,12 +9131,33 @@ mod tests {
         block_at_write: std::sync::atomic::AtomicUsize,
         fail_first: AtomicBool,
         fail_all: AtomicBool,
+        fail_writes_after: std::sync::atomic::AtomicUsize,
+        reports_truncated_audio_success: AtomicBool,
         refused_delete: std::sync::Mutex<Option<String>>,
         first_write_started: Notify,
         release_first_write: Notify,
         block_artwork: AtomicBool,
+        fail_after_artwork_publication: AtomicBool,
         artwork_started: Notify,
         release_artwork: Notify,
+    }
+
+    pub(crate) fn fail_audio_writes_after(
+        inner: Arc<dyn crate::device_io::DeviceIO>,
+        completed: usize,
+    ) -> Arc<dyn crate::device_io::DeviceIO> {
+        let io = BlockingFirstWriteDeviceIo::new(inner);
+        io.block_at_write.store(usize::MAX, Ordering::SeqCst);
+        io.fail_writes_after.store(completed, Ordering::SeqCst);
+        io
+    }
+
+    pub(crate) fn report_truncated_audio_write_success(
+        inner: Arc<dyn crate::device_io::DeviceIO>,
+    ) -> Arc<dyn crate::device_io::DeviceIO> {
+        let io = BlockingFirstWriteDeviceIo::new(inner);
+        io.reports_truncated_audio_success.store(true, Ordering::SeqCst);
+        io
     }
 
     impl std::fmt::Debug for BlockingFirstWriteDeviceIo {
@@ -8963,10 +9177,13 @@ mod tests {
                 block_at_write: std::sync::atomic::AtomicUsize::new(0),
                 fail_first: AtomicBool::new(false),
                 fail_all: AtomicBool::new(false),
+                fail_writes_after: std::sync::atomic::AtomicUsize::new(usize::MAX),
+                reports_truncated_audio_success: AtomicBool::new(false),
                 refused_delete: std::sync::Mutex::new(None),
                 first_write_started: Notify::new(),
                 release_first_write: Notify::new(),
                 block_artwork: AtomicBool::new(false),
+                fail_after_artwork_publication: AtomicBool::new(false),
                 artwork_started: Notify::new(),
                 release_artwork: Notify::new(),
             })
@@ -9287,7 +9504,12 @@ mod tests {
                 self.artwork_started.notify_one();
                 self.release_artwork.notified().await;
             }
-            self.inner.publish_artwork(path, bytes).await
+            self.inner.publish_artwork(path, bytes).await?;
+            anyhow::ensure!(
+                !self.fail_after_artwork_publication.load(Ordering::SeqCst),
+                "injected interruption after sidecar publication"
+            );
+            Ok(())
         }
 
         async fn begin_sync_job(&self) -> anyhow::Result<()> {
@@ -9326,13 +9548,14 @@ mod tests {
             path: &str,
             source: &std::path::Path,
         ) -> anyhow::Result<()> {
-            if self.fail_all.load(Ordering::SeqCst) {
+            if self.reports_truncated_audio_success.load(Ordering::SeqCst) {
+                return self.inner.write_with_verify(path, b"truncated audio").await;
+            }
+            let index = self.writes.fetch_add(1, Ordering::SeqCst);
+            if self.fail_all.load(Ordering::SeqCst) || index >= self.fail_writes_after.load(Ordering::SeqCst) {
                 anyhow::bail!("injected persistent path write failure");
             }
-            if self
-                .writes
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                == self.block_at_write.load(Ordering::SeqCst)
+            if index == self.block_at_write.load(Ordering::SeqCst)
             {
                 if self.fail_first.swap(false, Ordering::SeqCst) {
                     anyhow::bail!("injected path write failure");
@@ -9396,6 +9619,11 @@ mod tests {
 
         async fn end_sync_job(&self) -> anyhow::Result<()> {
             self.inner.end_sync_job().await
+        }
+
+        fn write_verifies_internally(&self) -> bool {
+            self.reports_truncated_audio_success.load(Ordering::SeqCst)
+                || self.inner.write_verifies_internally()
         }
 
         fn preferred_audio_container(&self) -> Option<&'static str> {
@@ -11782,6 +12010,245 @@ mod tests {
             original_container: None,
             track_number: None,
             server_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn audiobook_playlists_order_mixed_parts_and_repair_without_audio() {
+        use crate::device::{ChapterMember, MediaRole};
+        let root = tempfile::tempdir().unwrap();
+        let folder = "Books/Author/Book";
+        let path = |name: &str| format!("{folder}/{name}");
+        let playlist = path("Book.m3u");
+        let first = path("02 - 01 - Opening.flac");
+        let second = path("02 - 02 - Ending.flac");
+        let last = path("10 - Final.m4b");
+        std::fs::create_dir_all(root.path().join(folder)).unwrap();
+        for file in [&first, &second, &last] {
+            std::fs::write(root.path().join(file), b"audio").unwrap();
+        }
+        let mut manifest = empty_manifest();
+        manifest.audiobook_path = Some("Books".into());
+        manifest.playlist_path = Some("Playlists".into());
+        manifest.synced_items = [(10, &last), (2, &first)].into_iter().map(|(number, file)| {
+            let mut item = make_playlist_synced_item(&number.to_string(), file);
+            item.media_role = MediaRole::Audiobook;
+            item.album = Some("Book".into());
+            item.track_number = Some(number);
+            item.size_bytes = if number == 2 { 10 } else { 5 };
+            item
+        }).collect();
+        manifest.audiobook_exports.parts.insert(first.clone(), vec![
+            ChapterMember { path: first.clone(), size_bytes: 5 },
+            ChapterMember { path: second.clone(), size_bytes: 5 },
+        ]);
+        let devices = Arc::new(crate::device::DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap())));
+        let io: Arc<dyn crate::device_io::DeviceIO> = Arc::new(crate::device_io::MscBackend::new(root.path().into()));
+        crate::device::write_manifest(io.clone(), &manifest).await.unwrap();
+        devices.handle_device_detected(root.path().into(), manifest, io.clone()).await.unwrap();
+        devices.set_test_sync_io(root.path(), io.clone()).await;
+        let run = |deletes| {
+            let devices = devices.clone();
+            async move {
+                let target: SyncTarget = devices.get_selected_sync_target().await.unwrap().into();
+                let plan = crate::sync_plan::SyncPlan::from_delta(SyncDelta { deletes,
+                    adds: vec![], id_changes: vec![], unchanged: 2, playlists: vec![],
+                    provenance_updates: Default::default(), blocked: vec![], pity_fired_servers: vec![],
+                }, &target.manifest).unwrap();
+                assert!(plan.adds.is_empty());
+                let operations = Arc::new(SyncOperationManager::new());
+                operations.create_operation("book-playlist".into(), plan.deletes.len()).await;
+                let (_, errors) = execute_plan_sync_with_protection(&plan, &target, None,
+                    operations, "book-playlist".into(), devices, None).await.unwrap();
+                assert!(errors.is_empty(), "{errors:?}");
+            }
+        };
+
+        // Recreate it while all audio is unchanged, including on the second run.
+        let expected = "#EXTM3U
+02 - 01 - Opening.flac
+02 - 02 - Ending.flac
+10 - Final.m4b
+";
+        for _ in 0..2 {
+            run(vec![]).await;
+            assert_eq!(std::fs::read_to_string(root.path().join(&playlist)).unwrap(), expected);
+            std::fs::remove_file(root.path().join(&playlist)).unwrap();
+        }
+        let mut current = devices.get_current_device().await.unwrap();
+        current.transcoding_profile_dirty = false;
+        std::fs::remove_file(root.path().join(&second)).unwrap();
+        assert!(!audiobook::resident_exists(&current, &first, io.as_ref()).await.unwrap());
+        assert_eq!(capacity_manifest_with_existing_files(&current, io.as_ref()).await.unwrap().synced_items.len(), 1);
+        let mut desired = make_desired("2", "Part two", Some("Book"), Some("Author"));
+        desired.media_role = MediaRole::Audiobook;
+        desired.track_number = Some(2);
+        let desired = [desired];
+        let mut repair = calculate_delta(&desired, &current);
+        augment_delta_with_existence_check(&mut repair, &desired, &current, io.as_ref()).await.unwrap();
+        assert_eq!(repair.adds.len(), 1);
+        assert_eq!(repair.adds[0].reason_code.as_deref(), Some("device-file-missing"));
+        std::fs::write(root.path().join(&second), b"audio").unwrap();
+
+        // A user edit ends playlist ownership. Removing the split part retires all
+        // of its members and keeps both the user's playlist and direct copy.
+        run(vec![]).await;
+        std::fs::write(root.path().join(&playlist), "# user playlist
+").unwrap();
+        devices.update_manifest(|manifest| {
+            // A matching size cannot prove that a failed replacement was published.
+            manifest.audiobook_exports.pending.insert(second.clone(), crate::device::PendingChapter {
+                size_bytes: 5, hash: blake3::hash(b"audio").to_hex().to_string(),
+            });
+        }).await.unwrap();
+        for _ in 0..2 {
+            // A second interruption occurs before any replacement reaches the writer.
+            run(vec![]).await;
+            let durable = read_persisted_manifest(root.path());
+            assert!(durable.audiobook_exports.pending.contains_key(&second));
+            assert!(!audiobook::resident_exists(&durable, &first, io.as_ref()).await.unwrap());
+        }
+        run(vec![SyncDeleteItem { jellyfin_id: "2".into(), local_path: first.clone(), name: "Part two".into(),
+            reason_code: None, reason: None }]).await;
+        assert_eq!(std::fs::read_to_string(root.path().join(playlist)).unwrap(), "# user playlist
+");
+        assert!(!root.path().join(first).exists());
+        assert!(!root.path().join(second).exists());
+        assert!(root.path().join(last).exists());
+        assert!(devices.get_current_device().await.unwrap().audiobook_exports.is_empty());
+    }
+
+    #[tokio::test]
+    async fn audiobook_playlist_for_legacy_direct_copies_is_retired_when_one_remains() {
+        use crate::device::MediaRole;
+        let root = tempfile::tempdir().unwrap();
+        let folder = "Books/Author/Book";
+        let early = format!("{folder}/2 - Early.m4b");
+        let late = format!("{folder}/10 - Late.m4b");
+        let playlist = root.path().join(folder).join("Book.m3u");
+        let io: Arc<dyn crate::device_io::DeviceIO> = Arc::new(crate::device_io::MscBackend::new(root.path().into()));
+        io.ensure_dir(folder).await.unwrap();
+        let fixture = include_bytes!("../tests/fixtures/audiobookshelf/tags/chapters-faststart.m4a");
+        for path in [&early, &late] {
+            io.write_with_verify(path, fixture).await.unwrap();
+        }
+        let mut manifest = empty_manifest();
+        manifest.audiobook_path = Some("Books".into());
+        manifest.synced_items = [("late", &late), ("early", &early)].into_iter().map(|(id, path)| {
+            let mut row = make_playlist_synced_item(id, path);
+            row.album = Some("Book".into());
+            row.media_role = MediaRole::Audiobook;
+            row.size_bytes = fixture.len() as u64;
+            row
+        }).collect();
+        let devices = Arc::new(crate::device::DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap())));
+        crate::device::write_manifest(io.clone(), &manifest).await.unwrap();
+        devices.handle_device_detected(root.path().into(), manifest, io.clone()).await.unwrap();
+        let temp_sibling = playlist.with_extension("m3u.tmp");
+        for phase in 0..4 {
+            let connection: Arc<dyn crate::device_io::DeviceIO> = if phase == 0 {
+                let fault = BlockingFirstWriteDeviceIo::new(io.clone());
+                fault.fail_after_artwork_publication.store(true, Ordering::SeqCst);
+                fault
+            } else {
+                io.clone()
+            };
+            devices.set_test_sync_io(root.path(), connection).await;
+            if phase == 2 {
+                std::fs::write(&temp_sibling, b"user file").unwrap();
+                devices.update_manifest(|manifest| {
+                    manifest.synced_items.iter_mut().find(|item| item.jellyfin_id == "early").unwrap().track_number = Some(11);
+                }).await.unwrap();
+            }
+            let remove = phase == 3;
+            let target: SyncTarget = devices.get_selected_sync_target().await.unwrap().into();
+            let deletes = remove.then(|| SyncDeleteItem {
+                jellyfin_id: "early".into(), local_path: early.clone(), name: "Early".into(),
+                reason_code: None, reason: None,
+            }).into_iter().collect();
+            let plan = crate::sync_plan::SyncPlan::from_delta(SyncDelta {
+                deletes, adds: vec![], id_changes: vec![], unchanged: 2, playlists: vec![],
+                provenance_updates: Default::default(), blocked: vec![], pity_fired_servers: vec![],
+            }, &target.manifest).unwrap();
+            let operations = Arc::new(SyncOperationManager::new());
+            operations.create_operation("direct-book-playlist".into(), plan.deletes.len()).await;
+            let (_, errors) = execute_plan_sync_with_protection(&plan, &target, None,
+                operations, "direct-book-playlist".into(), devices.clone(), None).await.unwrap();
+            let durable = read_persisted_manifest(root.path());
+            let path = format!("{folder}/Book.m3u");
+            if phase == 0 {
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                assert!(errors[0].error_message.contains("injected interruption"));
+                assert!(durable.audiobook_exports.pending_playlists.contains_key(&path));
+                assert!(!durable.audiobook_exports.playlists.contains_key(&path));
+                assert!(playlist.exists());
+                continue;
+            }
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(durable.audiobook_exports.pending_playlists.is_empty());
+            if phase == 1 {
+                assert_eq!(std::fs::read_to_string(&playlist).unwrap(), "#EXTM3U\n2 - Early.m4b\n10 - Late.m4b\n");
+                assert!(durable.audiobook_exports.playlists.contains_key(&path));
+            }
+            if phase == 2 {
+                assert_eq!(std::fs::read_to_string(&playlist).unwrap(), "#EXTM3U\n10 - Late.m4b\n2 - Early.m4b\n");
+                assert_eq!(std::fs::read(&temp_sibling).unwrap(), b"user file");
+            }
+        }
+        assert!(!playlist.exists());
+        assert_eq!(std::fs::read(root.path().join(late)).unwrap(), fixture);
+        assert!(devices.get_current_device().await.unwrap().audiobook_exports.is_empty());
+    }
+
+    #[tokio::test]
+    async fn audiobook_playlist_collisions_keep_provider_books_separate() {
+        use crate::device::MediaRole;
+        let root = tempfile::tempdir().unwrap();
+        let folder = "Books/Author/Shared title";
+        let io: Arc<dyn crate::device_io::DeviceIO> = Arc::new(crate::device_io::MscBackend::new(root.path().into()));
+        io.ensure_dir(folder).await.unwrap();
+        let mut manifest = empty_manifest();
+        manifest.audiobook_path = Some("Books".into());
+        for server in ["first", "second"] {
+            for number in [2, 10] {
+                let name = format!("{number:02} - {server}.m4b");
+                let path = format!("{folder}/{name}");
+                io.write_with_verify(&path, b"audio").await.unwrap();
+                let mut row = make_playlist_synced_item(&name, &path);
+                row.media_role = MediaRole::Audiobook;
+                row.album = Some("Shared title".into());
+                row.provider_album_id = Some("same-source-id".into());
+                row.server_id = Some(server.into());
+                row.track_number = Some(number);
+                manifest.synced_items.push(row);
+            }
+        }
+        let devices = Arc::new(crate::device::DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap())));
+        crate::device::write_manifest(io.clone(), &manifest).await.unwrap();
+        devices.handle_device_detected(root.path().into(), manifest, io.clone()).await.unwrap();
+        devices.set_test_sync_io(root.path(), io.clone()).await;
+        let mut last_paths = Vec::new();
+        for _ in 0..2 {
+            let target: SyncTarget = devices.get_selected_sync_target().await.unwrap().into();
+            let plan = crate::sync_plan::SyncPlan::from_delta(SyncDelta {
+                deletes: vec![], adds: vec![], id_changes: vec![], unchanged: 4, playlists: vec![],
+                provenance_updates: Default::default(), blocked: vec![], pity_fired_servers: vec![],
+            }, &target.manifest).unwrap();
+            let operations = Arc::new(SyncOperationManager::new());
+            operations.create_operation("colliding-book-playlists".into(), 0).await;
+            let (_, errors) = execute_plan_sync_with_protection(&plan, &target, None,
+                operations, "colliding-book-playlists".into(), devices.clone(), None).await.unwrap();
+            assert!(errors.is_empty(), "{errors:?}");
+            let current = devices.get_current_device().await.unwrap();
+            let paths: Vec<_> = current.audiobook_exports.playlists.keys().cloned().collect();
+            assert_eq!(paths.len(), 2);
+            assert!(paths.iter().all(|path| path.contains("/Shared title [")));
+            let bodies: HashSet<_> = paths.iter().map(|path| std::fs::read_to_string(root.path().join(path)).unwrap()).collect();
+            for server in ["first", "second"] {
+                assert!(bodies.contains(&format!("#EXTM3U\n02 - {server}.m4b\n10 - {server}.m4b\n")));
+            }
+            if !last_paths.is_empty() { assert_eq!(paths, last_paths); }
+            last_paths = paths;
         }
     }
 

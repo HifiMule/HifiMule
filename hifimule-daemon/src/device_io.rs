@@ -59,6 +59,10 @@ pub trait DeviceIO: Send + Sync + std::fmt::Debug {
     async fn read_file(&self, path: &str) -> Result<Vec<u8>>;
     async fn write_file(&self, path: &str, data: &[u8]) -> Result<()>;
     async fn write_with_verify(&self, path: &str, data: &[u8]) -> Result<()>;
+    async fn replace_sidecar(&self, path: &str, data: &[u8]) -> Result<()> {
+        self.write_with_verify(path, data).await
+    }
+
     /// Durability fence for manifest publication and legacy retirement only.
     /// Object transports have no filesystem directory to sync.
     async fn sync_manifest_parent(&self, _path: &str) -> Result<()> {
@@ -484,6 +488,24 @@ impl DeviceIO for MscBackend {
         Ok(())
     }
 
+    async fn replace_sidecar(&self, path: &str, data: &[u8]) -> Result<()> {
+        use std::io::Write;
+
+        check_relative(path)?;
+        let full = self.root.join(path);
+        let parent = full.parent().context("Sidecar parent missing")?;
+        let data = data.to_vec();
+        let parent = parent.to_path_buf();
+        let staged = tokio::task::spawn_blocking(move || -> Result<tempfile::TempPath> {
+            let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+            staged.write_all(&data)?;
+            staged.as_file().sync_all()?;
+            Ok(staged.into_temp_path())
+        }).await??;
+        replace_verified_file(staged.as_ref(), &full).await?;
+        Ok(())
+    }
+
     async fn write_with_verify(&self, path: &str, data: &[u8]) -> Result<()> {
         use tokio::io::AsyncWriteExt;
 
@@ -790,14 +812,15 @@ impl DeviceIO for MtpBackend {
 
     async fn file_length(&self, path: &str) -> Result<Option<u64>> {
         check_relative(path)?;
-        let parent=path.rsplit_once('/').map(|(p,_)|p).unwrap_or("");
+        let normalized = path.replace('\\', "/");
+        let parent=normalized.rsplit_once('/').map(|(p,_)|p).unwrap_or("");
         match self.list_files(parent).await {
-            Ok(files)=>Ok(files.into_iter().find(|f|f.path==path).map(|f|f.size)),
+            Ok(files)=>Ok(files.into_iter().find(|f|f.path.eq_ignore_ascii_case(&normalized)).map(|f|f.size)),
             Err(parent_error)=>{
                 // A missing parent is normal before the first write. A complete
                 // strict root walk can prove absence without masking access errors.
                 let files=self.list_files("").await?;
-                if files.iter().any(|f|f.path==path) {return Err(parent_error);}
+                if files.iter().any(|f|f.path.eq_ignore_ascii_case(&normalized)) {return Err(parent_error);}
                 Ok(None)
             }
         }
@@ -1587,11 +1610,11 @@ pub mod tests {
         fn list_files(&self, _path: &str) -> Result<Vec<FileEntry>> {
             let files = self.files.lock().unwrap();
             Ok(files
-                .keys()
-                .map(|k| FileEntry {
+                .iter()
+                .map(|(k, data)| FileEntry {
                     path: k.clone(),
                     name: k.split('/').last().unwrap_or(k).to_string(),
-                    size: 0,
+                    size: data.len() as u64,
                 })
                 .collect())
         }
@@ -1956,6 +1979,15 @@ mod scan_transport_regressions {
         let error=tokio::time::timeout(std::time::Duration::from_secs(1),read).await.unwrap().unwrap().unwrap_err();
         assert!(error.to_string().contains("cancelled"));
     }
+    #[tokio::test]
+    async fn mtp_file_length_matches_writer_case_rules_and_returns_size() {
+        let handle = Arc::new(super::tests::MockMtpHandle::new());
+        handle.write_file("Books/Author/Book/Opening.flac", b"chapter").unwrap();
+        let io = MtpBackend::new(handle);
+        assert_eq!(io.file_length("books/author/book/opening.FLAC").await.unwrap(), Some(7));
+        assert_eq!(io.file_length("books/author/book/ending.flac").await.unwrap(), None);
+    }
+
     #[tokio::test]
     async fn artwork_folder_identity_follows_transport_case_rules() {
         let root=tempfile::tempdir().unwrap();std::fs::create_dir(root.path().join("Artist")).unwrap();

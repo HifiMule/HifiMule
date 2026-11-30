@@ -517,7 +517,7 @@ pub fn start_daemon_core(
                             let auto_fill_enabled = manifest
                                 .auto_fill
                                 .enabled_for(selected_server_id.as_deref());
-                            let has_synced_items = !manifest.synced_items.is_empty();
+                            let has_synced_items = !manifest.synced_items.is_empty() || sync::audiobook::needs_metadata_sync(&manifest);
                             let manifest_device_id = manifest.device_id.clone();
                             let scrobble_manifest = Arc::new(manifest.clone());
                             let scrobble_device_io = Arc::clone(&device_io);
@@ -1937,7 +1937,7 @@ async fn run_auto_sync_logged(
     let mut playlist_sync_items: Vec<sync::PlaylistSyncItem> = Vec::new();
 
     if manifest.basket_items.is_empty() && !manifest.auto_fill.enabled_for(server_id.as_deref()) {
-        if manifest.synced_items.is_empty() {
+        if manifest.synced_items.is_empty() && !sync::audiobook::needs_metadata_sync(manifest) {
             daemon_log!("[AutoSync] No basket items and no synced items, skipping");
             let _ = state_tx.send(DaemonState::Idle);
             return Ok(());
@@ -2062,7 +2062,11 @@ async fn run_auto_sync_logged(
     delta.playlists = playlist_sync_items;
     let total_files = delta.adds.len() + delta.deletes.len();
 
-    if !auto_sync_delta_has_work(&delta, total_files) && manifest.folder_artwork_records.is_empty() && !manifest.rockbox.active() {
+    if !auto_sync_delta_has_work(&delta, total_files)
+        && manifest.folder_artwork_records.is_empty()
+        && !manifest.rockbox.active()
+        && !sync::audiobook::needs_metadata_sync(manifest)
+    {
         terminal = "noop";
         daemon_log!("[AutoSync] Device already in sync, nothing to do");
         let _ = state_tx.send(DaemonState::Idle);
