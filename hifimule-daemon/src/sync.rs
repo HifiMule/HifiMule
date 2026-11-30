@@ -1649,23 +1649,30 @@ impl OutputSizeEstimate {
 /// Converted output reserves one percent of payload plus 64 KiB per track.
 /// Lossless expected bytes use effective PCM (a conservative upper bound, not a
 /// compression prediction). Missing resolution uses the configured maximum or
-/// 24/192 stereo. Direct copies and nonmusic retain exact bytes without reserve.
+/// 24/192 stereo. Direct copies retain exact bytes without reserve.
 pub fn planned_audio_size(item: &SyncAddItem, profile: Option<&serde_json::Value>, preferred: Option<&str>) -> OutputSizeEstimate {
-    if item.media_role != crate::device::MediaRole::Music { return OutputSizeEstimate::exact(item.size_bytes); }
+    let local_media_conversion = item.reason_code.as_deref() == Some(LOCAL_MEDIA_ENCODING_REASON);
+    if item.media_role != crate::device::MediaRole::Music && !local_media_conversion {
+        return OutputSizeEstimate::exact(item.size_bytes);
+    }
     let compatibility = audio_compatibility_profile(profile, preferred);
     let format = provider_audio_format(item.provider_suffix.as_deref(), item.provider_content_type.as_deref());
-    if direct_for_bitrate(&compatibility, &format, item.original_bitrate, item.max_bitrate_override_kbps, item.source_audio) {
+    if !local_media_conversion && direct_for_bitrate(&compatibility, &format, item.original_bitrate, item.max_bitrate_override_kbps, item.source_audio) {
         return OutputSizeEstimate::exact(item.source_audio.original_size_bytes.unwrap_or(item.size_bytes));
     }
     let duration = planned_duration_seconds(item);
     let mut target = compatibility.transcode_profile.clone().unwrap_or_default();
     target.max_bitrate_kbps = lower_bitrate_ceiling(target.max_bitrate_kbps, item.max_bitrate_override_kbps);
-    let target = target.normalized_for_source(item.source_audio);
+    let target = if local_media_conversion {
+        crate::transcoding::local::normalized_for_source(&target, item.source_audio)
+    } else {
+        target.normalized_for_source(item.source_audio)
+    };
     let payload = if target.is_lossless() {
         // A legacy Subsonic server may preserve the original resolution even
         // when the device profile asks for a lower maximum. Never reserve only
         // that maximum unless the provider can actually request it.
-        let (rate, depth, channels) = if item.source_audio.transcode_limits_supported {
+        let (rate, depth, channels) = if local_media_conversion || item.source_audio.transcode_limits_supported {
             (target.max_sample_rate_hz, target.max_bit_depth, target.max_channels)
         } else { (item.source_audio.sample_rate_hz, item.source_audio.bit_depth.filter(|depth| *depth >= 4), item.source_audio.channels) };
         u128::from(duration).saturating_mul(u128::from(rate.unwrap_or(192_000)))
@@ -1901,6 +1908,43 @@ pub fn sync_direct_media_compatible(
         &sync_media_audio_format(media), media.source_audio.audio_bitrate_bps,
         max_bitrate_override_kbps, media.source_audio,
     )
+}
+
+pub(crate) const LOCAL_MEDIA_ENCODING_REASON: &str = "local-encoding";
+
+pub(crate) fn sync_local_media_compatible(
+    device_profile: Option<&serde_json::Value>,
+    preferred_audio_container: Option<&str>,
+    media: &crate::providers::SyncMediaRepresentation,
+    max_bitrate_override_kbps: Option<u32>,
+) -> bool {
+    validate_local_conversion(
+        &audio_compatibility_profile(device_profile, preferred_audio_container),
+        device_profile,
+        media.source_audio,
+        max_bitrate_override_kbps,
+    )
+    .is_ok()
+}
+
+fn validate_local_conversion(
+    compatibility: &AudioCompatibilityProfile,
+    device_profile: Option<&serde_json::Value>,
+    source_audio: crate::domain::models::SourceAudioProperties,
+    max_bitrate_override_kbps: Option<u32>,
+) -> Result<TranscodeProfile> {
+    let mut profile = compatibility
+        .transcode_profile
+        .clone()
+        .context("Local conversion requires an audio target")?;
+    if let Some(device_profile) = device_profile {
+        crate::transcoding::local::validate_profile(device_profile)?;
+    }
+    profile.max_bitrate_kbps = lower_bitrate_ceiling(profile.max_bitrate_kbps, max_bitrate_override_kbps);
+    let normalized = crate::transcoding::local::normalized_for_source(&profile, source_audio);
+    anyhow::ensure!(profile.max_bitrate_kbps.is_none_or(|ceiling| normalized.max_bitrate_kbps.is_none_or(|rate| rate <= ceiling)), "No local encoder bitrate meets the requested ceiling");
+    crate::transcoding::local::resolve(&normalized)?;
+    Ok(normalized)
 }
 
 fn audio_requirement(
@@ -3492,15 +3536,13 @@ async fn execute_plan_sync_buffered(
     for item in delta.adds.iter()? {
         let item = item?;
         adds_audiobooks |= item.media_role == crate::device::MediaRole::Audiobook;
+        // Spoken-word catalog rows lack verified format evidence. The producer
+        // validates conversion after resolving the original representation.
+        if item.media_role != crate::device::MediaRole::Music { continue; }
         if !local_encoding_servers.contains(item.server_id.as_deref().unwrap_or("")) { continue; }
         let format = provider_audio_format(item.provider_suffix.as_deref(), item.provider_content_type.as_deref());
         if compatibility.is_constrained() && !direct_for_bitrate(&compatibility, &format, item.original_bitrate, item.max_bitrate_override_kbps, item.source_audio) {
-            if let Some(profile) = transcoding_profile.as_ref() { crate::transcoding::local::validate_profile(profile)?; }
-            let mut profile = compatibility.transcode_profile.clone().context("Local conversion requires an audio target")?;
-            profile.max_bitrate_kbps = lower_bitrate_ceiling(profile.max_bitrate_kbps, item.max_bitrate_override_kbps);
-            let normalized = crate::transcoding::local::normalized_for_source(&profile, item.source_audio);
-            anyhow::ensure!(profile.max_bitrate_kbps.is_none_or(|ceiling| normalized.max_bitrate_kbps.is_none_or(|rate| rate <= ceiling)), "No local encoder bitrate meets the requested ceiling");
-            crate::transcoding::local::resolve(&normalized)?;
+            validate_local_conversion(&compatibility, transcoding_profile.as_ref(), item.source_audio, item.max_bitrate_override_kbps)?;
         }
     }
     let encoding_session = local_participates.then(|| crate::transcoding::local::Session::new(settings.local_encoding_workers));
@@ -3619,6 +3661,7 @@ async fn execute_plan_sync_buffered(
         let producer_manifest = manifest_snapshot.clone();
         let producer_device_path = device_path.to_path_buf();
         let producer_compatibility = compatibility.clone();
+        let producer_device_profile = transcoding_profile.clone();
         let producer_music_destinations = Arc::clone(&music_destinations);
         let producer_byte_limiter = Arc::clone(&byte_limiter);
         let producer_count_limiter = Arc::clone(&count_limiter);
@@ -3755,7 +3798,25 @@ async fn execute_plan_sync_buffered(
                 mark_operation_item_handled(&producer_operation_manager, &producer_operation_id, add_item.size_bytes).await;
                 continue;
             }
-            let profile = if producer_compatibility.is_constrained() && !source_direct_compatible {
+            let profile = if direct_media.is_some() && !source_direct_compatible {
+                match validate_local_conversion(&producer_compatibility, producer_device_profile.as_ref(), add_item.source_audio, add_item.max_bitrate_override_kbps) {
+                    Ok(profile) => Some(profile),
+                    Err(error) => {
+                        if add_item.is_auto_fill {
+                            warnings.push(format!("[Sync] Skipped '{}' ({}): {error}", add_item.name, add_item.jellyfin_id));
+                            mark_operation_item_handled(&producer_operation_manager, &producer_operation_id, add_item.size_bytes).await;
+                            continue;
+                        }
+                        errors.push(SyncFileError {
+                            jellyfin_id: add_item.jellyfin_id.clone(),
+                            filename: add_item.name.clone(),
+                            error_message: error.to_string(),
+                        });
+                        let _ = producer_operation_manager.request_cancel(&producer_operation_id).await;
+                        break;
+                    }
+                }
+            } else if producer_compatibility.is_constrained() && !source_direct_compatible {
                 match producer_compatibility.transcode_profile.clone() {
                     Some(mut profile) => {
                         profile.max_bitrate_kbps = lower_bitrate_ceiling(profile.max_bitrate_kbps, add_item.max_bitrate_override_kbps);

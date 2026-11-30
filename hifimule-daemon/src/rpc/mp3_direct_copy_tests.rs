@@ -102,7 +102,8 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
             }}).to_string()).create_async().await;
         add.max_bitrate_override_kbps = override_kbps;
         let blocked =
-            blocked_provider_media_add(&add, provider.as_ref(), Some(&profile), None).await;
+            blocked_provider_media_add(&mut add, provider.as_ref(), Some(&profile), None, false)
+                .await;
         assert_eq!(
             blocked.is_none(),
             allowed,
@@ -155,11 +156,22 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
             playlists: vec![],
             pity_fired_servers: vec![],
         };
+        let mut device_profile = profile.clone();
+        if allowed {
+            device_profile
+                .as_object_mut()
+                .unwrap()
+                .remove("TranscodingProfiles");
+        }
         let source = crate::sync::ProviderSyncSource {
             provider: provider.clone(),
-            transcoding_profile: Some(profile.clone()),
+            transcoding_profile: Some(device_profile),
             providers_by_server: Default::default(),
-            local_encoding_servers: Default::default(),
+            local_encoding_servers: if allowed {
+                HashSet::from([String::new()])
+            } else {
+                HashSet::new()
+            },
         };
         let (written, errors) = crate::sync::execute_provider_sync(
             &delta,

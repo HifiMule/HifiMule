@@ -5027,10 +5027,11 @@ fn provider_media_role(provider: &dyn MediaProvider) -> crate::device::MediaRole
 }
 
 async fn blocked_provider_media_add(
-    add: &crate::sync::SyncAddItem,
+    add: &mut crate::sync::SyncAddItem,
     provider: &dyn MediaProvider,
     profile: Option<&Value>,
     preferred_container: Option<&str>,
+    local_encoding: bool,
 ) -> Option<crate::sync::SyncBlockedItem> {
     if add.media_role == crate::device::MediaRole::Music {
         return None;
@@ -5039,6 +5040,16 @@ async fn blocked_provider_media_add(
         Ok(media)
             if crate::sync::sync_direct_media_compatible(profile, preferred_container, &media, add.max_bitrate_override_kbps) =>
         {
+            add.reason_code = Some("verified-direct-format".into());
+            add.reason = Some("Verified direct audio representation is compatible with this device".into());
+            return None;
+        }
+        Ok(media)
+            if local_encoding && crate::sync::sync_local_media_compatible(profile, preferred_container, &media, add.max_bitrate_override_kbps) =>
+        {
+            add.source_audio = media.source_audio;
+            add.reason_code = Some(crate::sync::LOCAL_MEDIA_ENCODING_REASON.into());
+            add.reason = Some("Verified original audio will be encoded on this computer".into());
             return None;
         }
         Ok(_) => (
@@ -5094,20 +5105,16 @@ async fn preflight_provider_media_adds(
     provider: Arc<dyn MediaProvider>,
     profile: Option<&Value>,
     preferred_container: Option<&str>,
+    local_encoding_servers: &HashSet<String>,
 ) {
     let mut blocked = Vec::new();
     for add in &mut delta.adds {
         if add.media_role == crate::device::MediaRole::Music {
             continue;
         }
-        if let Some(item) =
-            blocked_provider_media_add(add, provider.as_ref(), profile, preferred_container).await
-        {
+        let local = local_encoding_servers.contains(add.server_id.as_deref().unwrap_or(""));
+        if let Some(item) = blocked_provider_media_add(add, provider.as_ref(), profile, preferred_container, local).await {
             blocked.push(item);
-        } else {
-            add.reason_code = Some("verified-direct-format".into());
-            add.reason =
-                Some("Verified direct audio representation is compatible with this device".into());
         }
     }
     apply_blocked_media_adds(delta, blocked);
@@ -5135,6 +5142,18 @@ async fn preview_media_profile(
     Ok((profile, preferred))
 }
 
+fn sync_local_encoding_servers(
+    db: &crate::db::Database,
+    selected_portable: Option<&str>,
+) -> Result<HashSet<String>, JsonRpcError> {
+    let mut servers = db.local_encoding_servers().map_err(storage_error_to_rpc)?;
+    servers.remove("");
+    if selected_portable.is_some_and(|id| servers.contains(id)) {
+        servers.insert(String::new());
+    }
+    Ok(servers)
+}
+
 async fn preflight_state_media_adds(
     state: &AppState,
     manifest: &crate::device::DeviceManifest,
@@ -5153,8 +5172,10 @@ async fn preflight_state_media_adds(
         return Ok(());
     }
     let (profile, preferred) = preview_media_profile(state, manifest).await?;
+    let selected_portable = current_server_portable_id(state)?;
+    let local_encoding_servers = sync_local_encoding_servers(&state.db, selected_portable.as_deref())?;
     if let Some(provider) = default_provider {
-        preflight_provider_media_adds(delta, provider, profile.as_ref(), preferred).await;
+        preflight_provider_media_adds(delta, provider, profile.as_ref(), preferred, &local_encoding_servers).await;
         return Ok(());
     }
     let mut providers: HashMap<String, Arc<dyn MediaProvider>> = HashMap::new();
@@ -5196,13 +5217,9 @@ async fn preflight_state_media_adds(
             }
         };
         if let Some(item) =
-            blocked_provider_media_add(add, provider.as_ref(), profile.as_ref(), preferred).await
+            blocked_provider_media_add(add, provider.as_ref(), profile.as_ref(), preferred, local_encoding_servers.contains(server_id)).await
         {
             blocked.push(item);
-        } else {
-            add.reason_code = Some("verified-direct-format".into());
-            add.reason =
-                Some("Verified direct audio representation is compatible with this device".into());
         }
     }
     apply_blocked_media_adds(delta, blocked);
@@ -6054,13 +6071,14 @@ async fn publish_sync_delta(state: &AppState, mut delta: crate::sync::SyncDelta,
             crate::device_music_scan::reconcile(&mut delta,manifest,io.as_ref(),profile.as_ref(),Some(&state.sync_operation_manager)).await.map_err(sync_plan_error)?;
         }
     }
-    crate::sync::estimate_delta_outputs(&mut delta,profile.as_ref(),preferred);
     if params.get("prepared").and_then(Value::as_bool) != Some(true) {
+        crate::sync::estimate_delta_outputs(&mut delta,profile.as_ref(),preferred);
         return Ok(delta_value_with_cleanup_metadata(&delta, manifest));
     }
     let force = params.get("force").and_then(Value::as_bool).unwrap_or(false);
-    if force { apply_force_sync(&mut delta, manifest); crate::sync::estimate_delta_outputs(&mut delta,profile.as_ref(),preferred); }
+    if force { apply_force_sync(&mut delta, manifest); }
     preflight_state_media_adds(state, manifest, &mut delta, None).await?;
+    crate::sync::estimate_delta_outputs(&mut delta,profile.as_ref(),preferred);
     let target: crate::sync::SyncTarget = state.device_manager.get_selected_sync_target().await.ok_or_else(|| stale_plan_error("Sync destination disconnected during preparation"))?.into();
     if serde_json::to_string(&target.manifest).map_err(|e|sync_plan_error(e.into()))? != serde_json::to_string(manifest).map_err(|e|sync_plan_error(e.into()))? { return Err(stale_plan_error("Sync destination changed during preparation")); }
     let fingerprint = sync_target_fingerprint(state, &target).await?;
@@ -8404,11 +8422,7 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
     // Adds carry the portable serverId (Story 2.13); compare/route against the
     // selected server's portable id.
     let selected_for_exec = current_server_portable_id(state)?;
-    let mut local_encoding_servers = state.db.local_encoding_servers().map_err(storage_error_to_rpc)?;
-    local_encoding_servers.remove("");
-    if selected_for_exec.as_ref().is_some_and(|id| local_encoding_servers.contains(id)) {
-        local_encoding_servers.insert(String::new());
-    }
+    let local_encoding_servers = sync_local_encoding_servers(&state.db, selected_for_exec.as_deref())?;
     let needs_provider_routing = match selected_for_exec.as_deref() {
         _ if add_servers.is_empty() => false,
         Some(sel) => add_servers.iter().any(|s| s != sel),
@@ -17621,6 +17635,7 @@ mod tests {
             provider as Arc<dyn MediaProvider>,
             Some(&flac_only),
             None,
+            &HashSet::new(),
         )
         .await;
         assert!(delta.adds.is_empty());
@@ -17655,6 +17670,7 @@ mod tests {
             provider as Arc<dyn MediaProvider>,
             Some(&mp3),
             None,
+            &HashSet::new(),
         )
         .await;
         assert!(delta.blocked.is_empty());

@@ -123,6 +123,36 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
         add.artist = Some("Author".into());
         add.size_bytes = audio.len() as u64;
         add.duration_seconds = 1;
+        let db = Arc::new(crate::db::Database::memory().unwrap());
+        let other_server = db
+            .upsert_server(
+                "http://other.invalid",
+                "subsonic",
+                "fixture",
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        let source_server = db
+            .upsert_audiobookshelf_server(
+                &server.url(),
+                "fixture",
+                "l",
+                if book {
+                    crate::db::AudiobookshelfLibraryRole::Audiobook
+                } else {
+                    crate::db::AudiobookshelfLibraryRole::Podcast
+                },
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        add.server_id = db.get_server(&source_server).unwrap().unwrap().server_id;
+        let selected = db.get_server_config().unwrap().unwrap();
+        assert_eq!(selected.id, other_server);
         for (profile_id, allowed, local_encoding) in [
             ("modern-dap-lossless-m4b", true, false),
             ("rockbox-audiobooks-m4b", true, false),
@@ -135,6 +165,8 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             ("sony-walkman-aac-flac", false, false),
             ("spoken-word-mp3-96", false, false),
             ("spoken-word-mp3-96", false, true),
+            ("generic-mp3-player", false, false),
+            ("generic-mp3-player", false, true),
             ("modern-dap-lossless", false, true),
         ] {
             let lossless = profile_id == "modern-dap-lossless";
@@ -148,13 +180,61 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 .unwrap()["deviceProfile"]
                 .clone();
             let profile = (!profile.is_null()).then_some(profile);
-            let blocked =
-                blocked_provider_media_add(&add, provider.as_ref(), profile.as_ref(), None).await;
+            use crate::db::TranscodingLocation::{Local, Server};
+            // The selected server has the opposite setting from the book's source.
+            db.update_server_settings(
+                &other_server,
+                None,
+                None,
+                Some(if local_encoding { Server } else { Local }),
+            )
+            .unwrap();
+            db.update_server_settings(
+                &source_server,
+                None,
+                None,
+                Some(if local_encoding { Local } else { Server }),
+            )
+            .unwrap();
+            let local_encoding_servers =
+                sync_local_encoding_servers(&db, selected.server_id.as_deref()).unwrap();
+            let mut delta = crate::sync::SyncDelta {
+                adds: vec![add.clone()],
+                provenance_updates: Default::default(),
+                blocked: vec![],
+                deletes: vec![],
+                id_changes: vec![],
+                unchanged: 0,
+                playlists: vec![],
+                pity_fired_servers: vec![],
+            };
+            preflight_provider_media_adds(
+                &mut delta,
+                provider.clone(),
+                profile.as_ref(),
+                None,
+                &local_encoding_servers,
+            )
+            .await;
             assert_eq!(
-                blocked.is_none(),
-                allowed,
-                "preview {role:?}/{profile_id}: {blocked:?}"
+                delta.blocked.is_empty(),
+                allowed || local_encoding,
+                "preview {role:?}/{profile_id}: {:?}",
+                delta.blocked
             );
+            assert_eq!(delta.adds.len(), usize::from(allowed || local_encoding));
+            if let Some(add) = delta.adds.first() {
+                let expected = if allowed {
+                    "verified-direct-format"
+                } else {
+                    crate::sync::LOCAL_MEDIA_ENCODING_REASON
+                };
+                assert_eq!(add.reason_code.as_deref(), Some(expected));
+            }
+            crate::sync::estimate_delta_outputs(&mut delta, profile.as_ref(), None);
+            if local_encoding && profile_id == "generic-mp3-player" {
+                assert!(delta.adds[0].size_bytes >= 32_000);
+            }
             let root = tempfile::tempdir().unwrap();
             let manifest = crate::device::DeviceManifest {
                 device_id: "m4b-device".into(),
@@ -168,25 +248,13 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             crate::device::write_manifest(io.clone(), &manifest)
                 .await
                 .unwrap();
-            let devices = Arc::new(crate::device::DeviceManager::new(Arc::new(
-                crate::db::Database::memory().unwrap(),
-            )));
+            let devices = Arc::new(crate::device::DeviceManager::new(db.clone()));
             devices
                 .handle_device_detected(root.path().to_path_buf(), manifest, io.clone())
                 .await
                 .unwrap();
 
-            let delta = crate::sync::SyncDelta {
-                adds: vec![add.clone()],
-                provenance_updates: Default::default(),
-                blocked: vec![],
-                deletes: vec![],
-                id_changes: vec![],
-                unchanged: 0,
-                playlists: vec![],
-                pity_fired_servers: vec![],
-            };
-            let fail_first_attempt = book && local_encoding;
+            let fail_first_attempt = book && local_encoding && profile_id != "generic-mp3-player";
             let mut attempt = 0;
             let written = loop {
                 let inject_failure = fail_first_attempt && attempt == 0;
@@ -209,11 +277,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                         provider: provider.clone(),
                         transcoding_profile: profile.clone(),
                         providers_by_server: Default::default(),
-                        local_encoding_servers: if local_encoding {
-                            std::collections::HashSet::from([String::new()])
-                        } else {
-                            Default::default()
-                        },
+                        local_encoding_servers: local_encoding_servers.clone(),
                     },
                     operations,
                     "m4b-copy".into(),
@@ -319,7 +383,12 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                         };
                         assert_eq!(decoder.id(), codec);
                         if !lossless {
-                            assert!(decoder.bit_rate() <= 100800);
+                            let ceiling = if profile_id == "generic-mp3-player" {
+                                268800
+                            } else {
+                                100800
+                            };
+                            assert!(decoder.bit_rate() <= ceiling);
                         }
                         assert!(decoder.channels() <= 2);
                         assert!(decoder.rate() <= if lossless { 192000 } else { 44100 });
