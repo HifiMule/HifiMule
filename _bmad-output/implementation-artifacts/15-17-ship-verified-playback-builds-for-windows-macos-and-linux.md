@@ -99,7 +99,7 @@ so that listening works without a development environment or manually installed 
 | Windows x64 | `windows-latest`, host `x86_64-pc-windows-msvc` | Tauri Windows installers; inventory MSI and NSIS and declare which ship | No Windows ARM claim; API-injected controls are not physical keys |
 | Linux x64 | `ubuntu-22.04`, host x86_64 GNU | deb and AppImage only; restrict Tauri `all` so RPM is not emitted unverified | Xvfb/lifecycle smoke is not physical Pulse/output/media-key evidence |
 | macOS x64 | `macos-15-intel`, `x86_64-apple-darwin` | x64 app/DMG | Separate from ARM64; ad-hoc signing is not notarization |
-| macOS ARM64 | `macos-15`, `aarch64-apple-darwin` | ARM64 app/DMG | Does not certify macOS x64 or another OS architecture |
+| macOS ARM64 | `macos-26`, `aarch64-apple-darwin` | ARM64 app/DMG | Does not certify macOS x64 or another OS architecture |
 
 The evidence tool already names these four targets. Align the release guide, release workflow, smoke workflow and evidence manifest to one matrix source or add a parity test so they cannot drift. Evidence aggregates by artifact, not merely by target: no package format may inherit another format's clean-install result.
 

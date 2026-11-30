@@ -59,7 +59,7 @@ jobs:
             row: macos-x64
             args: --target x86_64-apple-darwin
             rust-targets: x86_64-apple-darwin
-          - platform: macos-15
+          - platform: macos-26
             row: macos-arm64
             args: --target aarch64-apple-darwin
             rust-targets: aarch64-apple-darwin

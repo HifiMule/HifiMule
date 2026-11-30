@@ -33,14 +33,14 @@ test("named workflow steps are extracted with LF, CRLF, and CR line endings", ()
   }
 });
 
-test("controlled runtime is the signed FFmpeg 9.0.2 source on shipping targets only", () => {
-  assert.equal(manifest.ffmpegRelease, "9.0.2");
-  assert.equal(manifest.sourceSha256, "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e");
+test("controlled runtime is the signed FFmpeg 9.1 source on shipping targets only", () => {
+  assert.equal(manifest.ffmpegRelease, "9.1");
+  assert.equal(manifest.sourceSha256, "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433");
   assert.deepEqual(manifest.abiVersions, {
-    avcodec: "63.1.102",
-    avformat: "63.1.102",
-    avutil: "61.1.102",
-    swresample: "7.1.102",
+    avcodec: "63.24.100",
+    avformat: "63.16.100",
+    avutil: "61.19.100",
+    swresample: "7.6.100",
   });
   assert.deepEqual(Object.keys(manifest.verification).sort(), ["linuxX64", "macosArm64", "macosX64", "windowsX64"]);
   assert.ok(Object.values(manifest.verification).every((value) => value === "candidate-required"));
@@ -48,7 +48,7 @@ test("controlled runtime is the signed FFmpeg 9.0.2 source on shipping targets o
 
 test("audio notices match the locked bindings and official source offer", () => {
   const notices = read("hifimule-daemon/THIRD_PARTY_AUDIO_NOTICES.md");
-  for (const phrase of ["FFmpeg 9.0.2", "CPAL 0.18.2", "ffmpeg-next` 9.0.0", manifest.sourceSha256]) {
+  for (const phrase of ["FFmpeg 9.1", "CPAL 0.18.2", "ffmpeg-next` 9.1.0", manifest.sourceSha256]) {
     assert.ok(notices.includes(phrase), `notice must include ${phrase}`);
   }
   assert.doesNotMatch(notices, /CPAL 0\.16\.0|Homebrew-derived FFmpeg/);

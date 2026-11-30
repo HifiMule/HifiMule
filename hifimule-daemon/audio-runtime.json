@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "ffmpegRelease": "9.0.2",
-  "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
-  "signatureUrl": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz.asc",
+  "ffmpegRelease": "9.1",
+  "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+  "signatureUrl": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc",
   "signingKeyUrl": "https://ffmpeg.org/ffmpeg-devel.asc",
   "signingKey": "FCF986EA15E6E293A5644F10B4322F04D67658D8",
   "configureFlags": [
@@ -18,8 +18,8 @@
   ],
   "windowsConfigureFlags": ["--disable-x86asm", "--extra-cflags=-MD", "--extra-cxxflags=-MD", "--enable-decoder=eac3"],
   "requiredLibraries": ["avcodec", "avformat", "avutil", "swresample"],
-  "abiVersions": { "avcodec": "63.1.102", "avformat": "63.1.102", "avutil": "61.1.102", "swresample": "7.1.102" },
-  "bindingVersions": { "ffmpeg-next": "9.0.0", "ffmpeg-sys-next": "9.0.1", "cpal": "0.18.2", "libpulse-binding": "2.30.1" },
+  "abiVersions": { "avcodec": "63.24.100", "avformat": "63.16.100", "avutil": "61.19.100", "swresample": "7.6.100" },
+  "bindingVersions": { "ffmpeg-next": "9.1.0", "ffmpeg-sys-next": "9.1.1", "cpal": "0.18.2", "libpulse-binding": "2.30.1" },
   "encodingDependencies": [
     {
       "name": "lame",
@@ -95,6 +95,6 @@
     "startupFillMilliseconds": 100
   },
   "licenses": ["LGPL-2.1-or-later", "LGPL-2.0-or-later", "BSD-3-Clause"],
-  "sourceSha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+  "sourceSha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
   "verification": { "macosArm64": "candidate-required", "macosX64": "candidate-required", "linuxX64": "candidate-required", "windowsX64": "candidate-required" }
 }

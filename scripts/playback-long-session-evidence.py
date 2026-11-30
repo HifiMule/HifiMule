@@ -42,7 +42,7 @@ def template(target: str, package_format: str) -> dict:
         "target": target, "packageFormat": package_format,
         "artifact": {"sha256": "", "sourceRevision": "", "immutableUri": ""},
         "environment": {"physicalOrVm": "", "osVersion": "", "architecture": ""},
-        "runtime": {"application": "", "daemon": "", "rust": "", "ffmpegBindings": "9.0.0",
+        "runtime": {"application": "", "daemon": "", "rust": "", "ffmpegBindings": "9.1.0",
                     "loadedFfmpeg": {}, "manifestMatch": "NOT RUN"},
         "profiles": {name: {"outcome": "NOT RUN", "rawEvidenceUri": "", "samples": []}
                      for name in sorted(PROFILES)},

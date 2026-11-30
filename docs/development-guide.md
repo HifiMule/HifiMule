@@ -453,6 +453,11 @@ normal builds download its checksum-verified SDK/runtime instead of compiling
 FFmpeg. Local prefixes are cached by dependency release and target. Existing
 `FFMPEG_DIR` (Windows) and `HIFIMULE_FFMPEG_PREFIX` (Unix) overrides still validate.
 
+Normal builds use the published `ffmpeg-9.1-r1` prebuilt runtime for all four
+shipping targets. The committed lock pins the producer commit, build identity
+and archive checksums. See the
+[release guide](release-guide.md#updating-the-ffmpeg-dependency) for future updates.
+
 For an intentional native source rebuild:
 
 ```bash

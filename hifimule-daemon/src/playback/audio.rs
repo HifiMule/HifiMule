@@ -2820,7 +2820,7 @@ pub fn runtime_identity() -> serde_json::Value {
         })
         .unwrap_or((None, 0, 0, 0));
     serde_json::json!({
-        "binding": "ffmpeg-next-9.0.0",
+        "binding": "ffmpeg-next-9.1.0",
         "sharedBackend": if cfg!(target_os="linux") {"pulse"} else if cfg!(target_os="macos") {"coreaudio"} else {"wasapi"},
         "cpalVersion": "0.18.2",
         "pulseVersion": pulse_runtime_version(),

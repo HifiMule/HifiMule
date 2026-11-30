@@ -136,7 +136,7 @@ def album_observation(cause):
 def continuity_row():
     return {
         "backend": "wasapi", "architecture": "x86_64",
-        "runtime": "cpal-0.18.2/ffmpeg-9.0.2", "endpointFormat": "48000Hz/stereo/f32",
+        "runtime": "cpal-0.18.2/ffmpeg-9.1", "endpointFormat": "48000Hz/stereo/f32",
         "captureMethod": "loopback-capture", "measurementKind": "physical-capture",
         "fixtureSha256": "d" * 64, "captureSha256": "e" * 64,
         "rawCapturePath": "captures/windows-x64/album-boundaries.wav",
@@ -169,8 +169,8 @@ class InstalledEvidenceTests(unittest.TestCase):
             },
             "runtime": {
                 "manifestSha256": "c" * 64,
-                "loadedVersions": {"avcodec": "63.1.102", "avformat": "63.1.102",
-                                   "avutil": "61.1.102", "swresample": "7.1.102"},
+                "loadedVersions": {"avcodec": "63.24.100", "avformat": "63.16.100",
+                                   "avutil": "61.19.100", "swresample": "7.6.100"},
                 "loadedPaths": ["%LOCALAPPDATA%/HifiMule/avcodec-63.dll"],
             },
             "providers": [
@@ -327,7 +327,7 @@ class InstalledEvidenceTests(unittest.TestCase):
 
     def test_runtime_projection_drops_urls_and_unknown_fields(self):
         projected = evidence.safe_audio_runtime({
-            "avcodec": "63.1.102", "sharedEndpoint": "Speakers",
+            "avcodec": "63.24.100", "sharedEndpoint": "Speakers",
             "unexpected": "private", "manifest": {
                 "sourceUrl": "https://ffmpeg.org/source.tar.xz",
                 "sourceSha256": "a" * 64,
@@ -377,8 +377,8 @@ class InstalledEvidenceTests(unittest.TestCase):
             "provider": {"kind": "jellyfin", "version": "10.10.7"},
             "audioRuntime": {
                 "sharedBackend": "wasapi", "cpalVersion": "0.18.2",
-                "avcodec": "63.1.102", "avformat": "63.1.102",
-                "avutil": "61.1.102", "swresample": "7.1.102",
+                "avcodec": "63.24.100", "avformat": "63.16.100",
+                "avutil": "61.19.100", "swresample": "7.6.100",
                 "sharedEndpoint": "Speakers", "compressedHighWaterBytes": 100,
                 "compressedAggregateHighWaterBytes": 200,
                 "pcmHighWaterSamples": 100,

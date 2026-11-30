@@ -127,7 +127,7 @@ jobs:
             row: macos-x64
             pattern: '*x64*.dmg'
             log-suffix: macos-intel
-          - platform: macos-15
+          - platform: macos-26
             row: macos-arm64
             pattern: '*aarch64*.dmg'
             log-suffix: macos-arm
