@@ -129,6 +129,7 @@ impl PlaybackSession {
         if self.fenced.load(Ordering::Acquire) {
             return None;
         }
+        retry::dispatch_due(&mut i, Instant::now(), false);
         let generation = i.outputs.as_mut()?.effect.take()?;
         (generation == i.generation_id)
             .then(|| snapshot(&i).ok())

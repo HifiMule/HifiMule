@@ -5,6 +5,7 @@ pub(crate) use album_admission::{AlbumAdmission, AlbumReservation};
 mod export;
 mod feedback;
 mod output_selection;
+mod retry;
 use crate::db::Database;
 use output_selection::*;
 use std::collections::{HashMap, VecDeque};
@@ -192,6 +193,7 @@ enum OwnerControl {
 
 struct Inner {
     album: album_admission::AlbumAdmissionState,
+    retry: Option<retry::Recovery>,
     pending_terminal: Option<PendingTerminal>,
     output: OutputState,
     outputs: Option<OutputRuntime>,
@@ -681,6 +683,7 @@ impl PlaybackSession {
         let sync_protection = crate::sync::protection::Publisher::default();
         let inner = Arc::new(Mutex::new(Inner {
             album: Default::default(),
+            retry: None,
             pending_terminal: None,
             output: OutputState::default(),
             outputs: None,
@@ -1339,6 +1342,7 @@ fn owner_loop(
         {
             let mut i = inner.lock().unwrap_or_else(|e| e.into_inner());
             album_admission::prune(&mut i, fenced.load(Ordering::Acquire));
+            retry::dispatch_due(&mut i, Instant::now(), fenced.load(Ordering::Acquire));
             reconcile_outputs(
                 &mut i,
                 &ingress,
@@ -1366,7 +1370,8 @@ fn owner_loop(
         if !pending.is_empty() {
             let mut i = inner.lock().unwrap_or_else(|error| error.into_inner());
             for (_, epoch, generation_id, event) in pending {
-                if matches!(event_kind(&event), 1 | 3 | 4 | 5 | 7)
+                if (matches!(event_kind(&event), 1 | 3 | 4 | 5 | 7)
+                    || matches!(&event, PlaybackEvent::Failed { .. }))
                     && epoch != i.control_epoch.load(Ordering::Acquire)
                 {
                     continue;
@@ -1429,6 +1434,21 @@ fn owner_loop(
                         if i.playback.pending_seek.as_ref().is_some_and(|p| &p.operation_id == operation_id));
                     let output_lost = matches!(&event, PlaybackEvent::Failed { code, .. } if code == "OUTPUT_LOST");
                     if i.pending_terminal.is_some() {
+                        continue;
+                    }
+                    if let PlaybackEvent::Failed { code, retryable } = &event
+                        && *retryable
+                        && epoch == i.control_epoch.load(Ordering::Acquire)
+                        && retry::schedule(
+                            &mut i,
+                            &ingress,
+                            &generation_serial,
+                            code,
+                            Instant::now(),
+                        )
+                    {
+                        reset_ingress(&i, &ingress);
+                        publish_health(&i, &health);
                         continue;
                     }
                     if let PlaybackEvent::HandoffPresented {
@@ -2951,6 +2971,7 @@ fn retry_restore_inner(
     };
     let candidate = Inner {
         album: Default::default(),
+        retry: None,
         pending_terminal: None,
         output: inner.output.clone(),
         outputs: None,
@@ -6087,6 +6108,271 @@ mod tests {
         .unwrap();
         let s = p.snapshot().unwrap();
         (db, p, s)
+    }
+
+    fn enable_retry_output(p: &PlaybackSession, dir: &std::path::Path) {
+        let preference = super::super::config::OutputPreference {
+            backend: "coreaudio".into(),
+            stable_id: "retry-test".into(),
+            display_name: "Retry output".into(),
+            identity_properties: Default::default(),
+        };
+        let endpoint = super::super::devices::OutputDescriptor {
+            output_id: super::super::devices::output_id(&preference),
+            display_name: preference.display_name.clone(),
+            detail: String::new(),
+            backend: preference.backend.clone(),
+            available: true,
+            is_default: false,
+            identity_confidence: "verified".into(),
+            is_virtual: false,
+            preference: Some(preference),
+        };
+        let discovered = endpoint.clone();
+        p.enable_outputs_with(dir.join("playback.json"), move || {
+            super::super::devices::Discovery {
+                outputs: vec![discovered.clone()],
+                error: None,
+            }
+        });
+        let mut i = p.inner.lock().unwrap();
+        i.output.selected = Some(endpoint);
+        i.session.state = TransportState::Playing;
+        i.playback.status = PlaybackStatus::Active;
+        i.output_gate.store(true, Ordering::Release);
+    }
+
+    #[test]
+    fn playback_decode_failure_emits_fresh_source_effect_at_latest_position() {
+        let (_, p, original) = queued();
+        let _cleanup = OwnerThreadCleanup(p.clone());
+        let dir = tempfile::tempdir().unwrap();
+        enable_retry_output(&p, dir.path());
+        let occurrence = original.current.as_ref().unwrap().occurrence_id.clone();
+        p.report_progress(&original.generation_id, &occurrence, 1, 23_456)
+            .unwrap();
+        p.publish_event(
+            original.generation_id.clone(),
+            PlaybackEvent::Failed {
+                code: "DECODE_FAILED".into(),
+                retryable: true,
+            },
+        );
+        let recovering = p.snapshot().unwrap();
+        assert_eq!(recovering.playback.status, PlaybackStatus::Loading);
+        assert_eq!(recovering.position_ms, 23_456);
+        assert_ne!(recovering.generation_id, original.generation_id);
+        let effect = p
+            .take_output_effect()
+            .expect("retry must reopen the source");
+        assert_eq!(effect.position_ms, 23_456);
+        assert_eq!(effect.current, original.current);
+        assert_eq!(effect.generation_id, recovering.generation_id);
+        // A late event from the retired decoder cannot interrupt recovery.
+        p.publish_event(
+            original.generation_id,
+            PlaybackEvent::Failed {
+                code: "DECODE_FAILED".into(),
+                retryable: true,
+            },
+        );
+        p.publish_event(recovering.generation_id, PlaybackEvent::Active);
+        assert_eq!(
+            p.snapshot().unwrap().playback.status,
+            PlaybackStatus::Active
+        );
+    }
+
+    #[test]
+    fn playback_retry_delays_preserve_position_and_exhaust_budget() {
+        let (_db, p, original) = queued();
+        let _cleanup = OwnerThreadCleanup(p.clone());
+        let dir = tempfile::tempdir().unwrap();
+        enable_retry_output(&p, dir.path());
+        let mut now = Instant::now();
+        let generation;
+        {
+            let mut i = p.inner.lock().unwrap();
+            // Progress has arrived since the owner's last periodic sample.
+            p.ingress.lock().unwrap().pending = Some((1, 12_345));
+            for delay in [0, 100, 200, 500, 1_000, 2_000, 4_000] {
+                let old_generation = i.generation_id.clone();
+                assert!(retry::schedule(
+                    &mut i,
+                    &p.ingress,
+                    &p.generation_serial,
+                    "DECODE_FAILED",
+                    now
+                ));
+                assert_ne!(i.generation_id, old_generation);
+                assert_eq!(i.session.position_ms, 12_345);
+                assert_eq!(
+                    i.session.current_occurrence_id.as_deref(),
+                    Some(original.current.as_ref().unwrap().occurrence_id.as_str())
+                );
+                assert_eq!(i.playback.status, PlaybackStatus::Loading);
+                assert!(i.playback.error.is_none());
+                if delay > 0 {
+                    retry::dispatch_due(&mut i, now + Duration::from_millis(delay - 1), false);
+                    assert!(i.outputs.as_ref().unwrap().effect.is_none());
+                    assert!(!i.output_gate.load(Ordering::Acquire));
+                }
+                now += Duration::from_millis(delay);
+                retry::dispatch_due(&mut i, now, false);
+                assert_eq!(
+                    i.outputs.as_mut().unwrap().effect.take(),
+                    Some(i.generation_id.clone())
+                );
+                assert!(i.output_gate.load(Ordering::Acquire));
+                reset_ingress(&i, &p.ingress);
+                // Briefly becoming active must not replenish the retry budget.
+                apply_playback_event(&mut i, PlaybackEvent::Active);
+            }
+            assert!(!retry::schedule(
+                &mut i,
+                &p.ingress,
+                &p.generation_serial,
+                "DECODE_FAILED",
+                now
+            ));
+            generation = i.generation_id.clone();
+        }
+        p.publish_event(
+            generation,
+            PlaybackEvent::Failed {
+                code: "DECODE_FAILED".into(),
+                retryable: true,
+            },
+        );
+        let failed = p.snapshot().unwrap();
+        assert_eq!(failed.playback.status, PlaybackStatus::Error);
+        assert_eq!(failed.playback.error.unwrap().code, "DECODE_FAILED");
+        assert_eq!(failed.position_ms, 12_345);
+    }
+
+    #[test]
+    fn playback_retry_is_cancelled_by_pause_stop_replacement_and_shutdown() {
+        for delayed in [false, true] {
+            for action in ["pause", "stop", "replace", "shutdown"] {
+                let (_, p, _) = queued();
+                let _cleanup = OwnerThreadCleanup(p.clone());
+                let dir = tempfile::tempdir().unwrap();
+                enable_retry_output(&p, dir.path());
+                {
+                    let mut i = p.inner.lock().unwrap();
+                    // Cover both queued immediate effects and pending backoff timers.
+                    assert!(retry::schedule(
+                        &mut i,
+                        &p.ingress,
+                        &p.generation_serial,
+                        "DECODE_FAILED",
+                        Instant::now()
+                    ));
+                    if delayed {
+                        assert!(retry::schedule(
+                            &mut i,
+                            &p.ingress,
+                            &p.generation_serial,
+                            "DECODE_FAILED",
+                            Instant::now()
+                        ));
+                    }
+                }
+                let before = p.snapshot().unwrap();
+                match action {
+                    "pause" | "stop" => {
+                        p.control_with_guard(
+                            transport(
+                                &before,
+                                if action == "pause" {
+                                    ControlAction::Pause
+                                } else {
+                                    ControlAction::Stop
+                                },
+                            ),
+                            None,
+                        )
+                        .unwrap();
+                    }
+                    "replace" => {
+                        p.apply(params(
+                            &before,
+                            SessionOperation::ReplaceQueue {
+                                sources: vec![TrackSource {
+                                    server_id: "offline".into(),
+                                    track_id: "other".into(),
+                                }],
+                            },
+                        ))
+                        .unwrap();
+                    }
+                    _ => {
+                        p.shutdown_checkpoint().unwrap();
+                    }
+                }
+                assert!(
+                    p.take_output_effect().is_none(),
+                    "{action} left a retry effect"
+                );
+                let mut i = p.inner.lock().unwrap();
+                retry::dispatch_due(
+                    &mut i,
+                    Instant::now() + Duration::from_secs(10),
+                    p.is_fenced(),
+                );
+                assert!(i.retry.is_none(), "{action} left a retry timer");
+            }
+        }
+    }
+
+    #[test]
+    fn playback_retry_budget_recovers_only_after_forward_progress() {
+        let (_, p, _) = queued();
+        let _cleanup = OwnerThreadCleanup(p.clone());
+        let dir = tempfile::tempdir().unwrap();
+        enable_retry_output(&p, dir.path());
+        let mut i = p.inner.lock().unwrap();
+        let now = Instant::now();
+        for _ in 0..7 {
+            assert!(retry::schedule(
+                &mut i,
+                &p.ingress,
+                &p.generation_serial,
+                "SOURCE_UNAVAILABLE",
+                now
+            ));
+        }
+        assert!(!retry::schedule(
+            &mut i,
+            &p.ingress,
+            &p.generation_serial,
+            "SOURCE_UNAVAILABLE",
+            now
+        ));
+        i.session.position_ms += 10_000;
+        assert!(retry::schedule(
+            &mut i,
+            &p.ingress,
+            &p.generation_serial,
+            "DECODE_FAILED",
+            now
+        ));
+        // A replenished budget starts with an immediate retry.
+        assert!(i.outputs.as_ref().unwrap().effect.is_some());
+        assert!(!retry::schedule(
+            &mut i,
+            &p.ingress,
+            &p.generation_serial,
+            "OUTPUT_LOST",
+            now
+        ));
+        assert!(!retry::schedule(
+            &mut i,
+            &p.ingress,
+            &p.generation_serial,
+            "PLAYBACK_UNSUPPORTED",
+            now
+        ));
     }
 
     #[test]

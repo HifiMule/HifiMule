@@ -407,7 +407,9 @@ pub async fn run_server(
                     let resolved = tokio::select! {
                         result = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), resolve) => Some(result),
                         _ = async {
-                            while playback.generation_guard(&generation).is_some() {
+                            while playback.generation_guard(&generation).is_some()
+                                && playback.control_epoch() == resume_epoch
+                            {
                                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
                             }
                         } => None,
@@ -457,12 +459,13 @@ pub async fn run_server(
                             ),
                         ),
                         Some(Err(_)) => {
-                            playback.publish_event(
+                            playback.publish_event_at_epoch(
                                 generation.clone(),
                                 crate::playback::model::PlaybackEvent::Failed {
                                     code: "PLAYBACK_TIMEOUT".into(),
                                     retryable: true,
                                 },
+                                resume_epoch,
                             );
                             continue;
                         }
@@ -474,7 +477,16 @@ pub async fn run_server(
                         .await
                 };
                 if let Err(error) = result {
-                    crate::playback::audio::publish_pipeline_failure(&playback, generation, error);
+                    if crate::playback::audio::log_pipeline_failure(&playback, &generation, &error) {
+                        playback.publish_event_at_epoch(
+                            generation,
+                            crate::playback::model::PlaybackEvent::Failed {
+                                code: error.code().into(),
+                                retryable: error.retryable(),
+                            },
+                            resume_epoch,
+                        );
+                    }
                 } else {
                     crate::playback::commands::spawn_successor_preparation(
                         playback,
