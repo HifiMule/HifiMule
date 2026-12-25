@@ -1,0 +1,32 @@
+name: Retry failed jobs
+
+# The macos-26 (macos-arm64) hosted runner has low availability, so jobs
+# sometimes fail while still queued with "The job was not acquired by Runner
+# of type hosted even after multiple attempts". timeout-minutes only applies
+# after a runner acquires the job, so it cannot cover queue wait time; this
+# workflow re-runs the failed jobs once instead.
+on:
+  workflow_run:
+    workflows: [Build, Release, Smoke Test]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry-failed-jobs:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run failed jobs once
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          attempt=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}" --jq '.run_attempt')
+          echo "Workflow run ${RUN_ID} is on attempt ${attempt}"
+          if [ "${attempt}" -ge 2 ]; then
+            echo 'Already retried once; leaving the run failed.'
+            exit 0
+          fi
+          gh run rerun "${RUN_ID}" --failed
