@@ -629,6 +629,42 @@ pub fn encode_part(
     })
 }
 
+/// libvorbis managed mode rejects a nominal bitrate above a rate- and
+/// channel-dependent ceiling with EINVAL. Probe the runtime encoder for the
+/// largest encodable bitrate instead of assuming a fixed default is valid.
+fn vorbis_supported_bitrate_kbps(
+    rate: u32,
+    layout: ChannelLayout,
+    sample: ff::format::Sample,
+    requested: u32,
+) -> u32 {
+    let opens = |kbps: u32| {
+        let Some(codec) = ff::encoder::find_by_name("libvorbis").and_then(|c| c.audio().ok())
+        else {
+            return true;
+        };
+        let mut context = codec::context::Context::new_with_codec(*codec);
+        let Ok(mut encoder) = context.encoder().audio() else {
+            return true;
+        };
+        encoder.set_rate(rate as i32);
+        encoder.set_channel_layout(layout);
+        encoder.set_format(sample);
+        encoder.set_time_base((1, rate as i32));
+        encoder.set_bit_rate(kbps as usize * 1000);
+        encoder.open_as(codec).is_ok()
+    };
+    if requested <= 1 || opens(requested) {
+        return requested.max(1);
+    }
+    let (mut lo, mut hi) = (1u32, requested);
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if opens(mid) { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
 fn encode_inner(
     input: &Path,
     output: &Path,
@@ -755,6 +791,24 @@ fn encode_inner(
     )?;
     let fifo = Fifo(unsafe { ff::ffi::av_audio_fifo_alloc(sample.into(), layout.channels(), 1) });
     ensure!(!fifo.0.is_null(), "Cannot allocate audio FIFO");
+    // A bitrate ceiling above libvorbis's rate-dependent managed ceiling fails
+    // encoder open with EINVAL; clamp the effective profile to what opens.
+    let clamped_profile;
+    let profile = if target.encoder == "libvorbis" && !profile.is_lossless() {
+        let requested = profile.max_bitrate_kbps.unwrap_or(256);
+        let supported = vorbis_supported_bitrate_kbps(rate, layout, sample, requested);
+        if supported < requested {
+            clamped_profile = TranscodeProfile {
+                max_bitrate_kbps: Some(supported),
+                ..profile.clone()
+            };
+            &clamped_profile
+        } else {
+            profile
+        }
+    } else {
+        profile
+    };
     let settings = EncoderSettings {
         target,
         encoder_codec,
@@ -1341,7 +1395,11 @@ pub(crate) mod tests {
     }
 
     pub fn wav(path: &Path, seconds: u32) {
-        let samples = 48000 * seconds;
+        wav_at_rate(path, seconds, 48000);
+    }
+
+    pub fn wav_at_rate(path: &Path, seconds: u32, rate: u32) {
+        let samples = rate * seconds;
         let mut file = std::fs::File::create(path).unwrap();
         file.write_all(b"RIFF").unwrap();
         file.write_all(&(36 + samples * 4).to_le_bytes()).unwrap();
@@ -1349,15 +1407,15 @@ pub(crate) mod tests {
         file.write_all(&16u32.to_le_bytes()).unwrap();
         file.write_all(&1u16.to_le_bytes()).unwrap();
         file.write_all(&2u16.to_le_bytes()).unwrap();
-        file.write_all(&48000u32.to_le_bytes()).unwrap();
-        file.write_all(&192000u32.to_le_bytes()).unwrap();
+        file.write_all(&rate.to_le_bytes()).unwrap();
+        file.write_all(&(rate * 4).to_le_bytes()).unwrap();
         file.write_all(&4u16.to_le_bytes()).unwrap();
         file.write_all(&16u16.to_le_bytes()).unwrap();
         file.write_all(b"data").unwrap();
         file.write_all(&(samples * 4).to_le_bytes()).unwrap();
         for i in 0..samples {
             let sample =
-                ((i as f32 * 440.0 * std::f32::consts::TAU / 48000.0).sin() * 12000.0) as i16;
+                ((i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 12000.0) as i16;
             file.write_all(&sample.to_le_bytes()).unwrap();
             file.write_all(&sample.to_le_bytes()).unwrap();
         }
@@ -2133,6 +2191,38 @@ pub(crate) mod tests {
             "mp3",
             "mp3",
         );
+    }
+
+    #[test]
+    fn vorbis_low_sample_rate_clamps_bitrate_below_libvorbis_ceiling() {
+        // libvorbis managed mode rejects 192 kbps at 24 kHz stereo with EINVAL;
+        // the encoder must clamp to the largest supported bitrate instead.
+        let temp = tempfile::tempdir().unwrap();
+        let input = temp.path().join("source-24k.wav");
+        wav_at_rate(&input, 2, 24_000);
+        for requested in [192, 256] {
+            let output = temp.path().join(format!("output-{requested}.ogg"));
+            let profile = TranscodeProfile {
+                container: Some("ogg".into()),
+                audio_codec: Some("vorbis".into()),
+                max_bitrate_kbps: Some(requested),
+                max_channels: Some(2),
+                max_sample_rate_hz: Some(48_000),
+                max_bit_depth: Some(24),
+            };
+            let report = encode_with_report(
+                &input,
+                &output,
+                &profile,
+                &AtomicBool::new(false),
+                8 * 1024 * 1024,
+            )
+            .unwrap();
+            assert!(report.output_bytes > 0);
+            let encoded = SourceDecoder::open(&output).unwrap();
+            assert_eq!(encoded.decoder().rate(), 24_000);
+            assert_eq!(encoded.decoder().channels(), 2);
+        }
     }
 
     #[test]
