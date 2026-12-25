@@ -609,6 +609,94 @@ fn compressed_codec_rejects_bad_version_count_types_checksum_truncation_and_extr
 }
 
 #[test]
+fn device_mode_defaults_when_absent_in_codec_roundtrip() {
+    let mut manifest = make_manifest("mode-default", "Default Mode");
+    manifest.mode = DeviceMode::Default;
+    let bytes = manifest_codec::encode(&manifest).unwrap();
+    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    assert_eq!(decoded.mode, DeviceMode::Default);
+}
+
+#[test]
+fn device_mode_legacy_rockbox_migration_in_compressed_codec() {
+    // Legacy manifest: rockbox.enabled == true, no mode field.
+    let legacy_json = serde_json::json!({
+        "device_id": "legacy-rb",
+        "version": "1.0",
+        "rockbox": { "enabled": true, "importRatings": false, "format": "4.0", "pathPrefix": "/Music" }
+    });
+    let bytes = {
+        let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 9).unwrap();
+        encoder.include_checksum(true).unwrap();
+        serde_json::to_writer(&mut encoder, &serde_json::json!({
+            "format": "hifimule-column-json",
+            "storageVersion": 1,
+            "manifest": legacy_json,
+            "syncedItems": { "count": 0, "columns": {
+                "isAutoFill": [], "mediaRole": [], "providerItemId": [], "name": [],
+                "album": [], "artist": [], "localPath": [], "sizeBytes": [], "syncedAt": [],
+                "originalName": [], "etag": [], "providerAlbumId": [], "providerContentType": [],
+                "providerSuffix": [], "originalBitrate": [], "originalContainer": [],
+                "trackNumber": [], "serverId": []
+            } }
+        })).unwrap();
+        encoder.finish().unwrap()
+    };
+    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    assert_eq!(decoded.mode, DeviceMode::Rockbox);
+    assert!(decoded.rockbox.enabled);
+    assert_eq!(decoded.rockbox.format, "4.0");
+    assert_eq!(decoded.rockbox.path_prefix, "/Music");
+}
+
+#[test]
+fn device_mode_legacy_rockbox_migration_in_uncompressed_codec() {
+    let legacy_json = serde_json::json!({
+        "device_id": "legacy-rb-plain",
+        "version": "1.0",
+        "rockbox": { "enabled": true, "importRatings": false, "format": "3.15", "pathPrefix": "/" }
+    });
+    let bytes = serde_json::to_vec(&legacy_json).unwrap();
+    let decoded = manifest_codec::decode(&bytes, false).unwrap();
+    assert_eq!(decoded.mode, DeviceMode::Rockbox);
+    assert!(decoded.rockbox.enabled);
+    assert_eq!(decoded.rockbox.format, "3.15");
+}
+
+#[test]
+fn device_mode_explicit_mode_not_overridden_by_legacy_rockbox() {
+    // When mode is explicitly set, the legacy rockbox.enabled must not override it.
+    let mut manifest = make_manifest("explicit-mode", "Explicit");
+    manifest.mode = DeviceMode::Apple;
+    manifest.rockbox.enabled = true;
+    let bytes = manifest_codec::encode(&manifest).unwrap();
+    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    assert_eq!(decoded.mode, DeviceMode::Apple);
+}
+
+#[test]
+fn device_mode_roundtrips_all_variants_through_compressed_codec() {
+    for mode in [DeviceMode::Default, DeviceMode::Rockbox, DeviceMode::Apple] {
+        let mut manifest = make_manifest("mode-rt", "Roundtrip");
+        manifest.mode = mode;
+        let bytes = manifest_codec::encode(&manifest).unwrap();
+        let decoded = manifest_codec::decode(&bytes, true).unwrap();
+        assert_eq!(decoded.mode, mode, "mode {mode:?} must round-trip");
+    }
+}
+
+#[test]
+fn device_mode_apple_rejection_path_stub() {
+    // Story 18.1 AC4: stub only — full gating lands in Story 18.3.
+    // For now, apple mode is accepted at the schema level (no rejection yet).
+    let mut manifest = make_manifest("apple-stub", "Apple Stub");
+    manifest.mode = DeviceMode::Apple;
+    let bytes = manifest_codec::encode(&manifest).unwrap();
+    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    assert_eq!(decoded.mode, DeviceMode::Apple);
+}
+
+#[test]
 #[ignore = "Explicit release-mode benchmark and regeneration of inspector fixtures"]
 fn manifest_codec_benchmark_and_rust_fixtures() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

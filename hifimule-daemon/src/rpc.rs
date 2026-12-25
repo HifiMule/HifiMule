@@ -11811,6 +11811,7 @@ mod tests {
     }
     fn manifest_for_update() -> crate::device::DeviceManifest {
         crate::device::DeviceManifest {
+            mode: Default::default(),
             device_id: "dev-1".to_string(),
             name: Some("Device".to_string()),
             icon: Some("usb-drive".to_string()),

@@ -51,6 +51,17 @@ pub enum MediaRole {
     Podcast,
 }
 
+/// Device operating mode recorded in the manifest (Story 18.1). Legacy manifests
+/// with `rockbox.enabled == true` migrate to `Rockbox` at decode time.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceMode {
+    #[default]
+    Default,
+    Rockbox,
+    Apple,
+}
+
 impl MediaRole {
     pub fn from_library_role(role: Option<crate::providers::ProviderLibraryRole>) -> Self {
         match role {
@@ -225,6 +236,8 @@ impl AudiobookExports {
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct DeviceManifest {
+    #[serde(default)]
+    pub mode: DeviceMode,
     #[serde(default)]
     pub rockbox: crate::rockbox::Settings,
     #[serde(default, rename = "folderArtwork")]
@@ -2598,6 +2611,7 @@ impl DeviceManager {
         }
 
         let manifest = DeviceManifest {
+            mode: Default::default(),
             device_id,
             name: Some(name).filter(|s| !s.is_empty()),
             icon,

@@ -90,7 +90,7 @@ struct RowsView<'a> {
 struct Stored {
     format: String,
     storage_version: u32,
-    manifest: DeviceManifest,
+    manifest: serde_json::Value,
     synced_items: Rows,
 }
 #[derive(Deserialize)]
@@ -119,6 +119,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
     // Exhaustive destructuring makes adding a model field a compile-time prompt
     // to preserve it in storage, instead of silently omitting future metadata.
     let DeviceManifest {
+        mode,
         rockbox,
         device_id,
         name,
@@ -148,6 +149,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         folder_ids,
     } = manifest;
     let metadata = DeviceManifest {
+        mode: *mode,
         rockbox: rockbox.clone(),
         device_id: device_id.clone(),
         name: name.clone(),
@@ -241,7 +243,22 @@ fn decode_with_limit(bytes: &[u8], compressed: bool, limit: usize) -> Result<Dev
             !bytes.starts_with(MAGIC),
             "Compressed manifest requires .json.zst filename"
         );
-        return serde_json::from_slice(bytes).context("Invalid legacy manifest JSON");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(bytes).context("Invalid legacy manifest JSON")?;
+        // Story 18.1: same legacy rockbox.enabled → mode migration for uncompressed manifests.
+        if value.get("mode").is_none()
+            && value
+                .get("rockbox")
+                .and_then(|r| r.get("enabled"))
+                .and_then(|e| e.as_bool())
+                == Some(true)
+        {
+            value
+                .as_object_mut()
+                .expect("manifest is a JSON object")
+                .insert("mode".to_string(), serde_json::json!("rockbox"));
+        }
+        return serde_json::from_value(value).context("Invalid legacy manifest JSON");
     }
     ensure!(bytes.starts_with(MAGIC), "Invalid Zstd manifest magic");
     ensure!(
@@ -275,15 +292,33 @@ fn decode_with_limit(bytes: &[u8], compressed: bool, limit: usize) -> Result<Dev
     if stored.format != FORMAT || stored.storage_version != STORAGE_VERSION {
         bail!("Unsupported manifest storage format/version");
     }
+    // Story 18.1: legacy manifests with rockbox.enabled == true and no explicit
+    // mode field decode as mode: "rockbox".
+    if stored.manifest.get("mode").is_none()
+        && stored
+            .manifest
+            .get("rockbox")
+            .and_then(|r| r.get("enabled"))
+            .and_then(|e| e.as_bool())
+            == Some(true)
+    {
+        stored
+            .manifest
+            .as_object_mut()
+            .expect("manifest is a JSON object")
+            .insert("mode".to_string(), serde_json::json!("rockbox"));
+    }
+    let mut manifest: DeviceManifest = serde_json::from_value(stored.manifest)
+        .context("Invalid manifest metadata")?;
     ensure!(
-        stored.manifest.synced_items.is_empty(),
+        manifest.synced_items.is_empty(),
         "Manifest metadata cannot contain track records"
     );
-    stored.manifest.synced_items = stored
+    manifest.synced_items = stored
         .synced_items
         .columns
         .into_items(stored.synced_items.count)?;
-    Ok(stored.manifest)
+    Ok(manifest)
 }
 
 #[cfg(test)]
