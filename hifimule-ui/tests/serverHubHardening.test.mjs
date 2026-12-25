@@ -103,3 +103,56 @@ for (const staleFails of [false, true]) {
         assert.equal(hub.refreshFailed, false);
     });
 }
+
+function addHarness() {
+    const exports = {};
+    const selected = [], refreshed = [], changed = [];
+    let loginCallback = null, loginOptions = null;
+    const source = readFileSync(new URL('../src/components/ServerHub.ts', import.meta.url), 'utf8');
+    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+        exports, console: { error() {}, warn() {} },
+        document: { createElement: () => ({}), body: { appendChild() {} } },
+        customElements: { whenDefined: async () => {} },
+        window: { dispatchEvent() {} }, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options?.detail; } },
+        require: name => name === '../html' ? html
+            : name === '../rpc' ? {
+                serverSelect: async id => { selected.push(id); },
+                serverList: async () => { refreshed.push(1); return [{ id: 'existing', selected: false }, { id: 'new-server', selected: true }]; },
+                rpcCall: async () => { throw new Error('offline'); },
+            }
+            : name === '../state/basket' ? { basketStore: { reconcileServerIds() {}, setActiveServerId() {} } }
+            : name === '../login' ? { initLoginView: (cb, opts) => { loginCallback = cb; loginOptions = opts; } }
+            : name === '../i18n' ? { t: key => key }
+            : name === '../serverIdentity' ? { formatServerIdentity: s => ({ label: s.name ?? s.id }) }
+            : {},
+    });
+    const hub = Object.create(exports.ServerHub.prototype);
+    Object.assign(hub, {
+        servers: [{ id: 'existing', serverId: 'p-existing', selected: true }],
+        selectedId: 'existing', switchInFlight: false, refreshGeneration: 0, refreshFailed: false,
+        onServerChanged: () => { changed.push(1); }, render() {},
+    });
+    return { hub, selected, refreshed, changed, get loginCallback() { return loginCallback; }, get loginOptions() { return loginOptions; } };
+}
+
+test('adding a server switches the active selection to the new server', async () => {
+    const h = addHarness();
+    h.hub.handleAdd();
+    assert.equal(h.loginOptions?.mode, 'add');
+    h.loginCallback({ ok: true, localId: 'new-server', serverId: 'p-new' });
+    await new Promise(r => setTimeout(r, 0));
+    assert.deepEqual(h.selected, ['new-server']);
+    assert.equal(h.hub.selectedId, 'new-server');
+    assert.ok(h.refreshed.length >= 1);
+    assert.ok(h.changed.length >= 1);
+});
+
+test('add without a localId falls back to a plain refresh', async () => {
+    const h = addHarness();
+    h.hub.handleAdd();
+    h.loginCallback(undefined);
+    await new Promise(r => setTimeout(r, 0));
+    assert.deepEqual(h.selected, []);
+    assert.ok(h.refreshed.length >= 1);
+    assert.ok(h.changed.length >= 1);
+});

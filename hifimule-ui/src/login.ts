@@ -6,6 +6,7 @@ import {
     rpcCall,
     serverReauthenticate,
     type AudiobookshelfSetup,
+    type ServerConnectResult,
 } from './rpc';
 import { t } from './i18n';
 import { SERVER_ICON_OPTIONS, defaultServerIcon, serverTypeLabel } from './serverIdentity';
@@ -99,7 +100,10 @@ function loginFormHtml(options: LoginViewOptions, showIdentity = true): string {
     `;
 }
 
-export function initLoginView(onLoginSuccess: () => void, options: LoginViewOptions = {}) {
+export function initLoginView(
+    onLoginSuccess: (result?: ServerConnectResult) => void,
+    options: LoginViewOptions = {},
+) {
     const mode = options.mode ?? 'first-run';
     console.log(`Initializing Login View (mode=${mode})`);
 
@@ -125,9 +129,9 @@ export function initLoginView(onLoginSuccess: () => void, options: LoginViewOpti
             }
         });
         customElements.whenDefined('sl-dialog').then(() => dialog.show());
-        bindLoginForm(dialog, mode, options, () => {
+        bindLoginForm(dialog, mode, options, (result) => {
             dialog.hide();
-            onLoginSuccess();
+            onLoginSuccess(result);
         });
         return;
     }
@@ -152,7 +156,7 @@ function bindLoginForm(
     root: HTMLElement,
     mode: NonNullable<LoginViewOptions['mode']>,
     options: LoginViewOptions,
-    onLoginSuccess: () => void,
+    onLoginSuccess: (result?: ServerConnectResult) => void,
 ) {
     const form = root.querySelector('#login-form') as HTMLFormElement;
     const indicator = root.querySelector('#server-type-indicator') as HTMLElement | null;
@@ -315,9 +319,9 @@ function bindLoginForm(
                 payload.name = name;
                 payload.icon = selectedIcon;
             }
-            await rpcCall('server.connect', payload);
+            const result = await rpcCall('server.connect', payload) as ServerConnectResult;
             console.log('Server connection successful');
-            onLoginSuccess();
+            onLoginSuccess(result);
         } catch (err: any) {
             console.error('Login failed', err);
             if (errorEl) {
@@ -336,7 +340,7 @@ function renderAudiobookshelfPicker(
     root: HTMLElement,
     setup: AudiobookshelfSetup,
     identity: { name?: string; icon?: string },
-    onLoginSuccess: () => void,
+    onLoginSuccess: (result?: ServerConnectResult) => void,
 ): void {
     const form = root.querySelector('#login-form') as HTMLElement | null;
     const picker = root.querySelector('#audiobookshelf-picker') as HTMLElement | null;
@@ -400,9 +404,9 @@ function renderAudiobookshelfPicker(
             commit.loading = true;
             if (back) back.disabled = true;
             if (error) error.style.display = 'none';
-            await audiobookshelfCommit({ setupId: setup.setupId, choiceId, ...identity });
+            const committed = await audiobookshelfCommit({ setupId: setup.setupId, choiceId, ...identity });
             delete picker.dataset.setupId;
-            onLoginSuccess();
+            onLoginSuccess(committed);
         } catch (caught) {
             delete picker.dataset.setupId;
             picker.hidden = true;

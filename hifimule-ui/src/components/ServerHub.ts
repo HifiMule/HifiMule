@@ -259,9 +259,13 @@ export class ServerHub {
 
     private handleAdd(): void {
         // Inline add: present the Story 2.5 connection form without a full-screen
-        // takeover, then refresh the hub on success (AC4).
-        initLoginView(() => {
-            this.refresh().then(() => this.onServerChanged());
+        // takeover, then switch to the newly added server on success (AC4).
+        initLoginView((result) => {
+            if (result?.localId) {
+                void this.handleSelect(result.localId);
+            } else {
+                this.refresh().then(() => this.onServerChanged());
+            }
         }, { mode: 'add' });
     }
 

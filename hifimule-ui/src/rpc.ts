@@ -179,6 +179,18 @@ export interface AudiobookshelfSetup {
     libraries: AudiobookshelfLibraryChoice[];
 }
 
+/** Result of `server.connect` / `server.audiobookshelf.commit`. `localId` keys
+ * `server.select`, so the UI can switch to a freshly added server. */
+export interface ServerConnectResult {
+    ok: boolean;
+    localId: string;
+    /** Portable, machine-independent id (Story 2.13). */
+    serverId?: string | null;
+    serverType?: string;
+    serverVersion?: string | null;
+    libraryRole?: 'audiobook' | 'podcast' | null;
+}
+
 export async function audiobookshelfDiscover(params: {
     url: string;
     username: string;
@@ -192,8 +204,8 @@ export async function audiobookshelfCommit(params: {
     choiceId: string;
     name?: string;
     icon?: string;
-}): Promise<void> {
-    await rpcCall('server.audiobookshelf.commit', params);
+}): Promise<ServerConnectResult> {
+    return await rpcCall('server.audiobookshelf.commit', params) as ServerConnectResult;
 }
 
 export async function audiobookshelfCancelSetup(setupId: string): Promise<void> {
