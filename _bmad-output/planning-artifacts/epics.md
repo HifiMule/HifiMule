@@ -3,8 +3,8 @@ stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step
 inputDocuments: ['prd.md', 'architecture.md', 'ux-design-specification.md', 'product-brief-bmad-2026-01-26.md', 'project-context.md']
 status: 'complete'
 completedAt: '2026-01-27'
-lastAmended: '2026-09-19'
-amendments: ['epic-11-selection-as-playlist', 'story-9-7-virtualized-list-view', 'multi-server-management', 'server-identity-name-and-icon', 'desktop-playback-release-radio-split']
+lastAmended: '2026-12-25'
+amendments: ['epic-11-selection-as-playlist', 'story-9-7-virtualized-list-view', 'multi-server-management', 'server-identity-name-and-icon', 'desktop-playback-release-radio-split', 'epic-18-ipod-support']
 
 playbackExtension:
   stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step-03-create-stories']
@@ -137,6 +137,10 @@ FR51: Epic 12 - Per-Server Auto-Fill / Multi-Slot (Stories 12.2, 12.3, 12.6)
 FR52: Epic 12 - Auto-Fill Budget System (Story 12.5)
 FR53: Epic 13 - Auto-Fill Memory / Rotation Strategies (Story 13.1)
 FR54: Epic 13 - Auto-Fill Quality / Discovery / Delight (Stories 13.2–13.6)
+FR88: Epic 18 - Device Mode Selection (Story 18.2)
+FR89: Epic 18 - Apple Device Detection and Mode Gating (Story 18.3)
+FR90: Epic 18 - iTunesDB Read/Write via rpodlib (Stories 18.4–18.5)
+FR91: Epic 18 - Playback Info from Device in Apple Mode (Story 18.6)
 
 ## Epic List
 
@@ -5160,3 +5164,53 @@ source-specific folder selection remain unavailable.
 ## Playback Story Coverage and Readiness
 
 All 31 stories across 15.1–15.17 and 16.1–16.14 have planning approval under the [2026-09-19 amendment](sprint-change-proposal-2026-09-19.md). See [playback-epic-validation.md](playback-epic-validation.md) for requirement coverage, dependency checks and readiness limits. Stories 15.1–15.14 remain done; new and moved stories remain backlog. Implementation contracts and actual installed evidence must still be completed by their owners.
+
+## Epic 18: iPod Support (Apple device mode)
+
+Add a per-device **mode** recorded in the `.hifimule.json` manifest, chosen once at device setup and applied automatically on reconnect: `default` (plain file copy + `.m3u` playlists, no tag database — today's default behavior), `rockbox` (existing tag database `database_idx.tcd` + `.scrobbler.log`), or `apple` (native iPod format via the vendored `rpodlib`: iTunesDB for tracks and playlists, Play Counts / iTunesStats for playback info). The `apple` mode is offered only for recognized Apple devices. Transport (`Msc`/`Mtp`) and encoding (`transcoding_profile_id` in `device-profiles.json`) remain separate axes; profile defaults are suggested per mode and model capabilities.
+
+**Dependencies:** Epic 1/2 device detection and manifest; Epic 4 sync engine; Epic 10 device setup UI.
+
+**Out of scope:** MTP transport for iPods (apple mode uses the MSC mount), ArtworkDB/artwork sync in the initial slice, any change to rockbox-mode behavior.
+
+### Story 18.1: Persist device mode in the manifest
+
+As a developer, I want the device manifest to carry a `mode` field (`default` | `rockbox` | `apple`) with a serde default of `default` and a migration that decodes legacy `rockbox.enabled == true` as `mode: "rockbox"`,
+So that the selected mode is recorded once and applied automatically on every subsequent connection.
+
+**Acceptance Criteria:** Existing manifests without `mode` decode as `default`; legacy manifests with `rockbox.enabled == true` decode as `mode: "rockbox"` with `rockbox.format` / `path_prefix` preserved; new manifests round-trip the mode through the atomic manifest codec.
+
+### Story 18.2: Mode picker in device setup
+
+As a portable-listening user, I want to choose between default, rockbox, and apple mode when setting up my device,
+So that the device is synced the way its firmware expects without reconfiguring it every time.
+
+**Acceptance Criteria:** The setup UI offers the three modes; the selection is written to the manifest; on reconnect the stored mode is applied automatically; the apple option is hidden for non-Apple devices.
+
+### Story 18.3: Detect Apple devices and gate apple mode
+
+As a user, I want apple mode to be available only on a recognized Apple device,
+So that I cannot select a mode the device cannot support.
+
+**Acceptance Criteria:** Apple detection uses rpodlib (`iPod_Control` presence, `SysInfoExtended` parse, `Itdb_IpodInfo` model lookup); manifest validation rejects `mode: "apple"` on non-Apple devices; detection failures fall back to non-apple modes with a clear explanation.
+
+### Story 18.4: Read the iPod iTunesDB in apple mode
+
+As a listener, I want my iPod's tracks and playlists read through rpodlib in apple mode,
+So that HifiMule sees the same library the iPod itself shows.
+
+**Acceptance Criteria:** iTunesDB is parsed on mount; tracks, master playlist, Podcasts, smart playlists, and on-the-go playlists are exposed through existing browse conventions; unreadable or missing iTunesDB produces a recoverable error, not a crash.
+
+### Story 18.5: Sync media to the iPod through iTunesDB paths
+
+As a portable-listening user, I want music synced to my iPod in apple mode via iTunesDB path conversion,
+So that files land where the iPod expects them and the iTunesDB stays consistent.
+
+**Acceptance Criteria:** Media is copied/finalized through rpodlib with iTunesDB path conversion; transferred-state is tracked in the iTunesDB; interrupted syncs resume; unmanaged user files are protected as in other modes.
+
+### Story 18.6: Read playback info from the iPod and report plays
+
+As a listener, I want plays recorded on my iPod to reach my media server when running in apple mode,
+So that my play history stays consistent between the iPod and the server.
+
+**Acceptance Criteria:** Play Counts / iTunesStats / PlayCounts.plist are discovered and merged with libgpod priority rules via rpodlib; completed plays are reported to the server without duplication; rockbox `.scrobbler.log` behavior is unchanged.
