@@ -3599,7 +3599,11 @@ async fn execute_plan_sync_buffered(
             validate_local_conversion(&compatibility, transcoding_profile.as_ref(), item.source_audio, item.max_bitrate_override_kbps)?;
         }
     }
-    let encoding_session = local_participates.then(|| crate::transcoding::local::Session::new(settings.local_encoding_workers));
+    let encoding_session = if local_participates || transcoding_profile.is_some() {
+        Some(crate::transcoding::local::Session::new(settings.local_encoding_workers))
+    } else {
+        None
+    };
     let readd_ids: HashSet<String> = delta.adds.iter()?.map(|item|item.map(|item|item.jellyfin_id)).collect::<Result<_>>()?;
     let force_id_changes: HashMap<String, String> = delta.id_changes.iter()?.filter_map(|item| match item {
         Ok(item) if readd_ids.contains(&item.new_jellyfin_id) => Some(Ok((item.new_jellyfin_id,item.old_jellyfin_id))),
@@ -3895,7 +3899,7 @@ async fn execute_plan_sync_buffered(
             } else {
                 None
             };
-            let local_profile = if producer_local_encoding { profile.clone() } else { None };
+            let mut local_profile = if producer_local_encoding { profile.clone() } else { None };
             let split_chapters = local_profile.is_some()
                 && add_item.media_role == crate::device::MediaRole::Audiobook
                 && source_format.extension.as_deref() == Some("m4b");
@@ -4164,28 +4168,48 @@ async fn execute_plan_sync_buffered(
                             .and_then(clean_audio_extension)
                     })
                 } else {
-                    let reason = if response_format.is_empty() {
-                        format!(
-                            "transcoding to {} was requested but the provider output was unconfirmed",
-                            producer_compatibility.transcode_target_label()
-                        )
+                    // Server-side transcoding was requested but the provider
+                    // returned the original file (or an unrecognised stream)
+                    // instead of the requested output format. Fall back to
+                    // local encoding when an encoder is available so the track
+                    // still reaches the device in the desired format.
+                    let fallback_profile = profile.as_ref().and_then(|p| {
+                        crate::transcoding::local::resolve(
+                            &crate::transcoding::local::normalized_for_source(p, add_item.source_audio),
+                        ).ok()
+                    });
+                    if producer_encoding_session.is_some() && let Some(target) = fallback_profile.as_ref() {
+                        crate::daemon_log!(
+                            "[Sync] Server transcode for '{}' returned unconfirmed/incompatible output; falling back to local encoding",
+                            add_item.name
+                        );
+                        local_profile = profile.clone();
+                        Some(target.extension.to_string())
                     } else {
-                        format!(
-                            "the provider returned incompatible content type {:?}",
-                            response_content_type.unwrap_or("unknown")
+                        let reason = if response_format.is_empty() {
+                            format!(
+                                "transcoding to {} was requested but the provider output was unconfirmed (server may not support this format; try local encoding)",
+                                producer_compatibility.transcode_target_label()
+                            )
+                        } else {
+                            format!(
+                                "the provider returned incompatible content type {:?} (server may not support transcoding to {}; try local encoding)",
+                                response_content_type.unwrap_or("unknown"),
+                                producer_compatibility.transcode_target_label()
+                            )
+                        };
+                        warnings.push(format!(
+                            "[Sync] Skipped '{}' ({}) because {}",
+                            add_item.name, add_item.jellyfin_id, reason
+                        ));
+                        mark_operation_item_handled(
+                            &producer_operation_manager,
+                            &producer_operation_id,
+                            add_item.size_bytes,
                         )
-                    };
-                    warnings.push(format!(
-                        "[Sync] Skipped '{}' ({}) because {}",
-                        add_item.name, add_item.jellyfin_id, reason
-                    ));
-                    mark_operation_item_handled(
-                        &producer_operation_manager,
-                        &producer_operation_id,
-                        add_item.size_bytes,
-                    )
-                    .await;
-                    continue;
+                        .await;
+                        continue;
+                    }
                 }
             } else {
                 let has_unrecognized_specific_content_type =
@@ -4592,7 +4616,7 @@ async fn execute_plan_sync_buffered(
                 let tx = staged_tx.clone();
                 let manager = Arc::clone(&producer_operation_manager);
                 let operation = producer_operation_id.clone();
-                let session = Arc::clone(producer_encoding_session.as_ref().expect("preflight captured local encoding work"));
+                let session = Arc::clone(producer_encoding_session.as_ref().expect("encoding session exists whenever a transcode profile is active"));
                 encodings.spawn(async move {
                     encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation).await
                 });
@@ -10760,6 +10784,11 @@ pub(crate) mod tests {
             "warning should explain incompatible output: {:?}",
             operation.warnings
         );
+        assert!(
+            operation.warnings[0].contains("try local encoding"),
+            "warning should suggest local encoding fallback: {:?}",
+            operation.warnings
+        );
     }
 
     #[tokio::test]
@@ -10836,6 +10865,11 @@ pub(crate) mod tests {
         assert!(
             operation.warnings[0].contains("unconfirmed"),
             "warning should explain unconfirmed output: {:?}",
+            operation.warnings
+        );
+        assert!(
+            operation.warnings[0].contains("try local encoding"),
+            "warning should suggest local encoding fallback: {:?}",
             operation.warnings
         );
     }
