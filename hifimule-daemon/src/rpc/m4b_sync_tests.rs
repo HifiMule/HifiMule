@@ -218,11 +218,11 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             .await;
             assert_eq!(
                 delta.blocked.is_empty(),
-                allowed || local_encoding,
+                allowed || local_encoding || profile.is_some(),
                 "preview {role:?}/{profile_id}: {:?}",
                 delta.blocked
             );
-            assert_eq!(delta.adds.len(), usize::from(allowed || local_encoding));
+            assert_eq!(delta.adds.len(), usize::from(allowed || local_encoding || profile.is_some()));
             if let Some(add) = delta.adds.first() {
                 let expected = if allowed {
                     "verified-direct-format"
@@ -330,15 +330,16 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             };
             assert_eq!(
                 written.len(),
-                usize::from(allowed || local_encoding),
+                usize::from(allowed || local_encoding || profile.is_some()),
                 "transfer {role:?}/{profile_id}"
             );
-            if allowed || local_encoding {
+            if allowed || local_encoding || profile.is_some() {
                 let item = &written[0];
+                let will_convert = !allowed && (local_encoding || profile.is_some());
                 assert!(
                     item.local_path.ends_with(&format!(
                         ".{}",
-                        if local_encoding {
+                        if will_convert {
                             converted_extension
                         } else {
                             "m4b"
@@ -354,7 +355,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 }));
                 let path = root.path().join(&item.local_path);
                 let current = devices.get_current_device().await.unwrap();
-                if local_encoding {
+                if will_convert {
                     let members = current.audiobook_exports.parts.get(&item.local_path);
                     if book {
                         let members = members.expect("Chapter exports recorded in order");

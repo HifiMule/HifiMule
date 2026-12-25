@@ -5057,7 +5057,7 @@ async fn blocked_provider_media_add(
             return None;
         }
         Ok(media)
-            if local_encoding && crate::sync::sync_local_media_compatible(profile, preferred_container, &media, add.max_bitrate_override_kbps) =>
+            if (local_encoding || profile.is_some()) && crate::sync::sync_local_media_compatible(profile, preferred_container, &media, add.max_bitrate_override_kbps) =>
         {
             add.source_audio = media.source_audio;
             add.reason_code = Some(crate::sync::LOCAL_MEDIA_ENCODING_REASON.into());
@@ -5073,6 +5073,16 @@ async fn blocked_provider_media_add(
         }
         Err(ProviderError::NotFound { .. }) => {
             ("remote-item-missing", "Remote media is unavailable")
+        }
+        Err(error) if profile.is_some() => {
+            // A transcode profile is active, so the executor can fall back to
+            // local encoding. Don't block the item at preview time; let the
+            // executor retry resolve_sync_media and handle any failure.
+            add.reason_code = Some(crate::sync::LOCAL_MEDIA_ENCODING_REASON.into());
+            add.reason = Some(format!(
+                "Direct media probe failed ({error}); will retry during sync with local encoding fallback"
+            ));
+            return None;
         }
         Err(_) => (
             "direct-media-unavailable",

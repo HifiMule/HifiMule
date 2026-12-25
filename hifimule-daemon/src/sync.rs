@@ -3815,7 +3815,10 @@ async fn execute_plan_sync_buffered(
                     Ok(media) => Some(media),
                     Err(error) => {
                         let message = format!("Direct media unavailable: {error}");
-                        if add_item.is_auto_fill {
+                        if add_item.is_auto_fill || producer_encoding_session.is_some() {
+                            // When a transcode profile is active the encoding
+                            // session exists, so a direct-media probe failure
+                            // should only skip this item, not cancel the sync.
                             warnings.push(format!("[Sync] Skipped '{}' ({}): {message}", add_item.name, add_item.jellyfin_id));
                             mark_operation_item_handled(&producer_operation_manager, &producer_operation_id, add_item.size_bytes).await;
                             continue;
@@ -3848,7 +3851,12 @@ async fn execute_plan_sync_buffered(
             };
             let source_direct_compatible =
                 direct_for_bitrate(&producer_compatibility, &source_format, add_item.original_bitrate, add_item.max_bitrate_override_kbps, add_item.source_audio);
-            if direct_media.is_some() && !source_direct_compatible && !producer_local_encoding {
+            // For direct-media items (e.g. Audiobookshelf m4b books) the source
+            // format may not be playable on the device. When the server is not
+            // doing local encoding, fall back to local encoding whenever an
+            // encoder session is available instead of skipping the item.
+            let direct_media_needs_local = direct_media.is_some() && !source_direct_compatible;
+            if direct_media_needs_local && !producer_local_encoding && producer_encoding_session.is_none() {
                 warnings.push(format!(
                     "[Sync] Skipped '{}' ({}): direct format is incompatible and no verified file transcode is available",
                     add_item.name, add_item.jellyfin_id
@@ -3899,7 +3907,11 @@ async fn execute_plan_sync_buffered(
             } else {
                 None
             };
-            let mut local_profile = if producer_local_encoding { profile.clone() } else { None };
+            let mut local_profile = if producer_local_encoding || direct_media_needs_local {
+                profile.clone()
+            } else {
+                None
+            };
             let split_chapters = local_profile.is_some()
                 && add_item.media_role == crate::device::MediaRole::Audiobook
                 && source_format.extension.as_deref() == Some("m4b");
@@ -3910,7 +3922,7 @@ async fn execute_plan_sync_buffered(
                     let _ = producer_operation_manager.request_cancel(&producer_operation_id).await; break;
                 }
             };
-            let download_profile = if producer_local_encoding { None } else { profile.as_ref() };
+            let download_profile = if producer_local_encoding || local_profile.is_some() { None } else { profile.as_ref() };
             let media_root = producer_manifest.as_ref()
                 .and_then(|manifest| manifest.media_path(add_item.media_role))
                 .map(|folder| producer_device_path.join(folder))
