@@ -2175,7 +2175,7 @@ fn item_endpoint(base_url: &str, item_id: &str) -> Result<String, ProviderError>
 fn supported_playback_version(version: &str) -> bool {
     let numeric = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     let mut parts = version.split('.');
-    parts.next() == Some("2")
+    matches!(parts.next(), Some("2") | Some("3"))
         && parts.next().is_some_and(numeric)
         && parts.next().is_some_and(numeric)
         && parts.next().is_none()
@@ -4252,10 +4252,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn major_version_three_admits_direct_playback_contracts() {
+        for role in [ProviderLibraryRole::Audiobook, ProviderLibraryRole::Podcast] {
+            for version in ["3.0.0", "3.0.1", "3.1.0"] {
+                check_direct_playback_admission(
+                    role,
+                    "",
+                    version,
+                    "/api/items/item-1/file/ino-1",
+                    true,
+                )
+                .await;
+                for path in [
+                    "/api/items/item-1/file/ino-1",
+                    "/audiobookshelf/api/items/item-1/file/ino-1",
+                ] {
+                    check_direct_playback_admission(role, "/audiobookshelf", version, path, true)
+                        .await;
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn unsupported_or_malformed_versions_close_sessions_before_media_read() {
         for role in [ProviderLibraryRole::Audiobook, ProviderLibraryRole::Podcast] {
             for version in [
-                "1.99.0", "3.0.0", "20.0.0", "", "2", "2..1", "2.37", "2.37.bad", "v2.37.1",
+                "1.99.0", "20.0.0", "", "2", "2..1", "2.37", "2.37.bad", "v2.37.1",
             ] {
                 check_direct_playback_admission(
                     role,
