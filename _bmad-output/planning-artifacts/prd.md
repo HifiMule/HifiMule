@@ -354,3 +354,15 @@ server roles and catalogue domains even when they use the same Audiobookshelf en
 **Audiobookshelf non-goals:** editable remote collections, remote collection write-back, and
 Audiobookshelf-only folder or collection selection. Series and collections are read-only when
 introduced. Progress belongs to the player integration, not ordinary background synchronization.
+
+- **FR88:** During device setup the user selects a device mode — `default`, `rockbox`, or
+  `apple`. The selection is stored in the device manifest (`mode`) and applied automatically on
+  subsequent connections of the same device.
+- **FR89:** The `apple` mode is offered only for recognized Apple devices and is rejected for
+  non-Apple devices. Detection uses the Apple on-device control structures (`iPod_Control` /
+  `SysInfoExtended`) via rpodlib.
+- **FR90:** In `apple` mode the system reads and writes the device iTunesDB (tracks, playlists)
+  via rpodlib, storing media through iTunesDB path conversion instead of plain folder copy.
+- **FR91:** In `apple` mode the system reads playback information from the device (Play Counts,
+  iTunesStats, PlayCounts.plist) via rpodlib and reports completed plays to the media server,
+  without duplicating submissions.

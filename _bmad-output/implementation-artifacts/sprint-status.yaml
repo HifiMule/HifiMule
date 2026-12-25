@@ -34,7 +34,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-03-08
-last_updated: 2026-09-29  # Story 16.14 development started
+last_updated: 2026-12-25  # Epic 18 stories created via sprint-change-proposal-2026-12-25-ipod-support
 project: HifiMule
 project_key: NOKEY
 tracking_system: file-system
@@ -233,3 +233,13 @@ development_status:
   17-8-synchronize-audiobookshelf-media-with-independent-policies: done
   17-9-refine-audiobookshelf-grouping-and-compatibility-feedback: done
   epic-17-retrospective: optional
+
+  # Epic 18 — iPod Support / Apple device mode (sprint-change-proposal-2026-12-25-ipod-support)
+  epic-18: in-progress
+  18-1-persist-device-mode-in-the-manifest: ready-for-dev
+  18-2-mode-picker-in-device-setup: ready-for-dev
+  18-3-detect-apple-devices-and-gate-apple-mode: ready-for-dev
+  18-4-read-the-ipod-itunesdb-in-apple-mode: ready-for-dev
+  18-5-sync-media-to-the-ipod-through-itunesdb-paths: ready-for-dev
+  18-6-read-playback-info-from-the-ipod-and-report-plays: ready-for-dev
+  epic-18-retrospective: optional
