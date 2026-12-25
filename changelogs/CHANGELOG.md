@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.0 - 2026-12-25
+
+You can now listen to audiobooks and podcast episodes from **Audiobookshelf 3.x** servers without playback being rejected because of the server version. HifiMule accepts direct-play sessions across both the 2.x and 3.x version lines while keeping its existing checks for supported audio formats and streaming behavior.
+
+When a server cannot provide a format your device needs, HifiMule now **falls back to local encoding** instead of skipping the file. If the server returns an unconfirmed or incompatible content type during sync, the already-fetched original is converted on your computer to the target format your device profile requires. This also unblocks M4B audiobooks in sync preview when the server cannot confirm the format, and Ogg Vorbis sources now encode correctly during local conversion.
+
+Playback is more resilient too: when a track fails with a transient error, HifiMule now **retries automatically with an incremented attempt** instead of stopping, so playback recovers without you having to restart it manually. You also land on the server you just added in the Server Hub, and skip messages now hint at local encoding when a format is unavailable from the server.
+
 ## v0.22.0 - 2026-11-30
 
 You can now **export M4B audiobooks as chapter files** when converting them on your computer for your player. Embedded chapter markers become separate files in the device profile's target format, with ordered filenames that retain chapter titles and existing numbering where possible. Compatible originals stay intact, while books without usable chapter markers convert to a single file.
