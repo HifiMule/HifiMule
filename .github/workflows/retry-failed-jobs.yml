@@ -29,4 +29,6 @@ jobs:
             echo 'Already retried once; leaving the run failed.'
             exit 0
           fi
-          gh run rerun "${RUN_ID}" --failed
+          # Call the API directly: this job has no checkout, so `gh run rerun`
+          # cannot infer the base repo from git remotes.
+          gh api --method POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun-failed-jobs"
