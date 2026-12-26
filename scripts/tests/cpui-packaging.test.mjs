@@ -7,7 +7,8 @@ import { nfpmConfig, packagerConfig, packagerTargets, publishedName, packagerEnv
 import { findInstallers, requirePrograms } from "../verify-cpui-packages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
-const read = (path) => readFileSync(join(root, path), "utf8");
+// Windows checks text files out with CRLF.
+const read = (path) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
 const tauri = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
 const linux = "x86_64-unknown-linux-gnu";
 const windows = "x86_64-pc-windows-msvc";
