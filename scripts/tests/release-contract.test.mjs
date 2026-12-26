@@ -254,9 +254,16 @@ test("release workflow supports explicit immutable candidates without publishing
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /candidate_ref:/);
   assert.match(workflow, /candidate_version:/);
-  assert.match(workflow, /actions\/checkout@v6[\s\S]*?ref: \$\{\{ inputs\.candidate_ref/);
-  assert.match(workflow, /Install Rust 1\.99\.1/);
-  assert.match(workflow, /dtolnay\/rust-toolchain@1\.99\.1/);
+  const steps = jobBlock(workflow, "release").split(/(?=^      - )/m);
+  const checkout = steps.find((step) => step.includes("uses: actions/checkout@"));
+  assert.ok(checkout, "the release job must check out the candidate");
+  assert.match(checkout, /^      - uses: actions\/checkout@[0-9a-f]{40}(?: +#.*)?$/m);
+  assert.match(checkout, /^          ref: \$\{\{ inputs\.candidate_ref \|\| github\.sha \}\}$/m);
+
+  const rust = steps.find((step) => step.includes("uses: dtolnay/rust-toolchain@"));
+  assert.ok(rust, "the release job must install the Rust toolchain");
+  assert.match(rust, /^        uses: dtolnay\/rust-toolchain@[0-9a-f]{40}(?: +#.*)?$/m);
+  assert.match(rust, /^          toolchain: 1\.99\.1$/m);
   assert.match(workflow, /Build immutable candidate/);
   assert.match(workflow, /Upload immutable candidate/);
   assert.match(workflow, /if: github\.event_name == 'push'/);
