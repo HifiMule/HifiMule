@@ -363,13 +363,10 @@ For MTP, copy the authoritative `<device_id>.json.zst` cache from the app-data
 copy with the same command. Older caches use `<device_id>.json`. The cache can be
 newer than the optional device mirror. JSON returned by RPC remains unchanged.
 
-New writes use lossless column-based JSON inside a checksummed Zstd level 9 frame.
-Legacy JSON is read only when the compressed filename is absent; a corrupt compressed
-copy fails closed even if legacy JSON is present. Migration verifies the compressed
-write before removing legacy data. Local cleanup failures are reported; MTP mirror
-writes and device cleanup remain best effort after the authoritative cache commits.
-Older HifiMule builds cannot read the compressed files after migration. An exported
-JSON file is a diagnostic snapshot, not an automatically supported downgrade workflow.
+The daemon reads and writes lossless column-based JSON inside a checksummed Zstd
+level 9 frame. If a device has only an older uncompressed manifest, use HifiMule
+0.23.0 to save its device settings and publish a compressed copy before upgrading.
+For MTP, the device mirror remains best effort after the authoritative cache commits.
 
 ### Inspect the Database
 
@@ -432,8 +429,7 @@ The current daemon selects an available loopback port. It checks `127.0.0.1:1914
 
 ### Manifest Dirty Flag
 
-If the daemon crashed during sync, the manifest (`.hifimule.json.zst`, or legacy
-`.hifimule.json`) can have `"dirty": true`. Use the UI's Repair Modal, shown
+If the daemon crashed during sync, the manifest (`.hifimule.json.zst`) can have `"dirty": true`. Use the UI's Repair Modal, shown
 automatically when dirty is detected, or the supported manifest repair RPC methods
 documented in [API Contracts](./api-contracts-hifimule-daemon.md). Preserve pending
 identities until repair completes. Do not manually edit compressed storage or clear

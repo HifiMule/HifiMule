@@ -170,6 +170,17 @@ pub struct Database {
 
 impl Database {
     pub fn new(path: PathBuf) -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .mode(0o600)
+                .open(&path)?;
+            crate::paths::restrict_data_file(&file)?;
+        }
         let conn = Connection::open(path).map_err(|e| anyhow!("Failed to open database: {}", e))?;
 
         let db = Self {
@@ -1223,6 +1234,25 @@ impl Database {
             params![id, name, user_id, rules],
         )
         .map_err(|e| anyhow!("Failed to upsert device mapping: {}", e))?;
+        Ok(())
+    }
+
+    pub fn register_connected_device(&self, id: &str, name: Option<&str>) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO devices (id, name, last_seen_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
+             ON CONFLICT(id) DO NOTHING",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn enable_auto_sync_for_connected_device(&self, id: &str, name: Option<&str>) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO devices (id, name, last_seen_at, auto_sync_on_connect)
+             VALUES (?1, ?2, CURRENT_TIMESTAMP, 1)
+             ON CONFLICT(id) DO UPDATE SET auto_sync_on_connect = excluded.auto_sync_on_connect",
+            params![id, name],
+        )?;
         Ok(())
     }
 

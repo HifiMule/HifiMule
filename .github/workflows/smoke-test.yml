@@ -33,7 +33,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Download MSI artifact
         if: inputs.release_tag != ''
@@ -44,7 +44,7 @@ jobs:
 
       - name: Download candidate MSI artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-windows-x64
           path: ./candidate
@@ -66,7 +66,7 @@ jobs:
 
       - name: Upload Windows smoke and installer evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: smoke-log-windows
           path: |
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install runtime dependencies
         run: |
@@ -94,7 +94,7 @@ jobs:
 
       - name: Download candidate deb artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-linux-x64
           path: ./candidate
@@ -112,7 +112,7 @@ jobs:
 
       - name: Upload sanitized lifecycle evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: smoke-log-linux
           path: ./installers/smoke.log
@@ -134,7 +134,7 @@ jobs:
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Download DMG artifact
         if: inputs.release_tag != ''
@@ -145,7 +145,7 @@ jobs:
 
       - name: Download candidate DMG artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-${{ matrix.row }}
           path: ./candidate
@@ -163,7 +163,7 @@ jobs:
 
       - name: Upload sanitized lifecycle evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: smoke-log-${{ matrix.log-suffix }}
           path: ./installers/smoke.log

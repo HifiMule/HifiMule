@@ -129,7 +129,7 @@ export class DeviceProfileManager {
 <sl-details summary="${t('rockbox.title')}"><p class="profile-help">${t('rockbox.help')}</p>
     <sl-checkbox id="profile-rockbox-enabled" ${draft.rockbox.enabled ? 'checked' : ''} ${disabled}>${t('rockbox.maintain')}</sl-checkbox>
     <sl-checkbox id="profile-rockbox-ratings" ${draft.rockbox.importRatings ? 'checked' : ''} ${disabled} help-text="${escapeAttr(t('rockbox.ratings_help'))}">${t('rockbox.ratings')}</sl-checkbox>
-    <sl-select id="profile-rockbox-format" label="${t('rockbox.format')}" value="${draft.rockbox.format ?? '4.0'}" ${disabled}><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
+    <sl-select id="profile-rockbox-format" label="${t('rockbox.format')}" value="${escapeAttr(draft.rockbox.format ?? '4.0')}" ${disabled}><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
     <sl-input id="profile-rockbox-prefix" label="${t('rockbox.prefix')}" value="${escapeAttr(draft.rockbox.pathPrefix ?? '/')}" ${disabled} help-text="${escapeAttr(t('rockbox.prefix_help'))}"></sl-input></sl-details>
             <p class="profile-summary" aria-live="polite"></p>
             ${!system && profile.usage ? `<p class="profile-help">${escapeAttr(t('profiles.usage', {count: profile.usage.length, names: profile.usage.map(d => d.name || d.id).join(', ') || t('profiles.none')}))} ${t('profiles.offline_usage')}</p>` : ''}</div>`;

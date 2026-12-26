@@ -127,10 +127,11 @@ Saves credentials directly (bypasses authentication).
 
 ### `get_credentials`
 
-Returns stored credentials.
+Returns the provider user identity for device initialization.
 
 **Params:** none  
-**Returns:** `{ url: string, token?: string, userId: string | null, serverType?: string }` or `null` if not configured  
+**Returns:** `{ userId: string | null }` or `null` if not configured
+
 **Errors:** `-32004` (storage error, excluding expected "not configured" states which return `null`)
 
 ---
@@ -180,7 +181,7 @@ Note: `serverConnected` is cached for 5 seconds to avoid excessive media-server 
 
 ### `device_initialize`
 
-Initializes a newly detected device that has no supported manifest (`.hifimule.json.zst` or legacy `.hifimule.json`).
+Initializes a newly detected device that has no existing HifiMule manifest.
 
 **Params:**
 ```json
@@ -212,7 +213,7 @@ Initializes a newly detected device that has no supported manifest (`.hifimule.j
 
 ### `device_set_auto_sync_on_connect`
 
-Enables or disables automatic sync when this device is connected.
+Enables or disables automatic sync when this device is connected to this computer. Enabling it for a connected device also registers the device for playback-history reporting.
 
 **Params:** `{ "deviceId": string, "enabled": bool }`  
 **Returns:** `{ "status": "success", "autoSyncOnConnect": bool }`
@@ -231,10 +232,13 @@ Updates the selected managed device manifest from Device Settings. Identity and 
   "icon": string | null,
   "transcodingProfileId": string | null,
   "musicFolderPath": string,
-  "playlistFolderPath": string | null
+  "playlistFolderPath": string | null,
+  "allowAutomaticScrobbling"?: bool
 }
 ```
 `transcodingProfileId` must match `device-profiles.json`; `null` or `"passthrough"` clears device transcoding.
+
+Set `allowAutomaticScrobbling` to `true` to register the selected device for playback-history reporting on future connections to this computer. This leaves its auto-sync preference as configured.
 
 **Returns:**
 ```json

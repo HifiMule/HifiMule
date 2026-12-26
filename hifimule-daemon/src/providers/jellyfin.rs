@@ -42,7 +42,7 @@ impl JellyfinProvider {
             .pop_if_empty()
             .extend(segments);
         url.set_query(None);
-        Ok(reqwest::Client::new().request(method, url).header(
+        Ok(self.client.http_client().request(method, url).header(
             "Authorization",
             format!("MediaBrowser Token=\"{}\"", self.token()),
         ))

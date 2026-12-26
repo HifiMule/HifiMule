@@ -1,6 +1,6 @@
 import { profileOptions as renderProfileOptions, bindProfileActions, isProfileAction, canonicalProfileId, displayProfile, type DeviceProfileSummary } from '../deviceProfiles';
 import { deviceIconLabel } from '../deviceIcon';
-import { escapeAttr } from '../html';
+import { escapeAttr, escapeHtml } from '../html';
 // Basket Sidebar Component
 // Displays the list of items selected for synchronization.
 
@@ -771,8 +771,11 @@ export class BasketSidebar {
 <sl-details summary="${t('rockbox.title')}"><p class="profile-help">${t('rockbox.help')}</p>
     <sl-checkbox id="device-rockbox-enabled" ${rockbox.enabled ? 'checked' : ''} ${rockboxDisabled}>${t('rockbox.maintain')}</sl-checkbox>
     <sl-checkbox id="device-rockbox-ratings" ${rockbox.importRatings ? 'checked' : ''} ${rockboxDisabled} help-text="${escapeAttr(t('rockbox.ratings_help'))}">${t('rockbox.ratings')}</sl-checkbox>
-    <sl-select id="device-rockbox-format" label="${t('rockbox.format')}" value="${rockbox.format ?? '4.0'}" ${rockboxDisabled}><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
+    <sl-select id="device-rockbox-format" label="${t('rockbox.format')}" value="${escapeAttr(rockbox.format ?? '4.0')}" ${rockboxDisabled}><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
     <sl-input id="device-rockbox-prefix" label="${t('rockbox.prefix')}" value="${escapeAttr(rockbox.pathPrefix ?? '/')}" ${rockboxDisabled} help-text="${escapeAttr(t('rockbox.prefix_help'))}"></sl-input></sl-details>
+                ${current.registeredOnHost === false ? `
+                    <sl-checkbox id="device-settings-scrobble">${t('basket.device.allow_scrobbling')}</sl-checkbox>
+                ` : ''}
                 <sl-alert id="device-settings-error" variant="danger" closable style="display:none;"></sl-alert>
             </div>
             <sl-button slot="footer" variant="default" id="device-settings-cancel">${t('basket.actions.cancel')}</sl-button>
@@ -873,6 +876,9 @@ export class BasketSidebar {
                 };
                 if (musicFolderValue !== '') {
                     payload.musicFolderPath = musicFolderValue;
+                }
+                if ((dialog.querySelector('#device-settings-scrobble') as any)?.checked === true) {
+                    payload.allowAutomaticScrobbling = true;
                 }
                 const result = await rpcCall('device.update_manifest', payload) as any;
                 this.syncPreviewCleanupDevicePath = result?.relocationRequired === true ? selected.path : null;
@@ -2391,7 +2397,7 @@ export class BasketSidebar {
         const crossServerNoticeHtml = excludedCount > 0 ? `
             <sl-alert variant="warning" open style="margin-bottom: 0.75rem;">
                 <sl-icon slot="icon" name="exclamation-triangle"></sl-icon>
-                ${t('basket.playlist.cross_server_notice', { server: this.serverDisplayLabel(this.currentServerId ?? undefined) })}
+                ${escapeHtml(t('basket.playlist.cross_server_notice', { server: this.serverDisplayLabel(this.currentServerId ?? undefined) }))}
             </sl-alert>
         ` : '';
 

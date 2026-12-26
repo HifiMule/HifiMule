@@ -507,7 +507,6 @@ pub fn start_daemon_core(
                     match event {
                         device::DeviceEvent::Detected { observation_token, path, manifest, device_io } => {
                             daemon_log!("Device detected at {:?}: {:?}", path, manifest);
-                            let auto_sync_enabled = manifest.auto_sync_on_connect;
                             let has_basket = !manifest.basket_items.is_empty();
                             let selected_server_id = db
                                 .get_server_config()
@@ -528,8 +527,21 @@ pub fn start_daemon_core(
                                 Err(e) => {
                                     daemon_log!("Error handling device detection: {}", e);
                                     let _ = state_tx_clone.send(DaemonState::Error);
+                                    continue;
                                 }
                             }
+
+                            let device_mapping = match db.get_device_mapping(&manifest_device_id) {
+                                Ok(mapping) => mapping,
+                                Err(error) => {
+                                    daemon_log!("[Device] Cannot read local device settings: {error}");
+                                    continue;
+                                }
+                            };
+                            let Some(device_mapping) = device_mapping else {
+                                continue;
+                            };
+                            let auto_sync_enabled = device_mapping.auto_sync_on_connect;
 
                             // Spawn background scrobbler task
                             if let Ok((url, token, Some(user_id))) =
@@ -562,8 +574,6 @@ pub fn start_daemon_core(
                                 });
                             }
 
-                            // Auto-sync trigger: the connected manifest is the source of truth.
-                            // SQLite may be stale or absent when the UI has not opened yet.
                             if auto_sync_enabled && (has_basket || auto_fill_enabled || has_synced_items) {
                                 let has_active_sync = som_events.has_active_operation().await;
 
@@ -840,7 +850,7 @@ fn reject_legacy_endpoint(deadline: Instant) -> Result<()> {
 /// Interactive mode: tray icon + event loop on the main thread
 fn run_interactive(args: &[String]) -> Result<()> {
     let deadline = Instant::now() + hifimule_lifecycle::STARTUP_DEADLINE;
-    let app_data = hifimule_lifecycle::resolve_app_data_dir()?;
+    let app_data = paths::get_app_data_dir()?;
     let supplied_generation = args
         .windows(2)
         .find(|pair| pair[0] == "--launch-generation")

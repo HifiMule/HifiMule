@@ -1,5 +1,5 @@
 pub mod local;
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -63,6 +63,10 @@ fn read_document(path: &Path) -> Result<Value> {
     let mut ids = std::collections::HashSet::new();
     for profile in profiles {
         let entry: DeviceProfileEntry = serde_json::from_value(profile.clone())?;
+        entry
+            .default_rockbox
+            .validate()
+            .with_context(|| format!("Invalid Rockbox settings in profile {}", entry.id))?;
         ensure!(
             !entry.id.is_empty() && ids.insert(entry.id),
             "Duplicate or empty profile identity"
@@ -442,6 +446,18 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         ensure_profiles_file_exists(&path, DEFAULTS).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    #[test]
+    fn rejects_imported_profile_with_unknown_rockbox_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device-profiles.json");
+        let profiles = json!({"profiles":[{
+            "id": "imported", "name": "Imported", "description": "",
+            "defaultRockbox": { "format": "unsupported" }
+        }]});
+        std::fs::write(&path, profiles.to_string()).unwrap();
+        assert!(load_profiles(&path).is_err());
+        assert!(resolve_profile(&path, "imported").is_err());
     }
     #[test]
     fn revisions_immutability_clone_and_failed_validation() {

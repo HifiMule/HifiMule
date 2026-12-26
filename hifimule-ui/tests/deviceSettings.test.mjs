@@ -1,5 +1,5 @@
 import { loadProfiles } from './deviceProfileTestHelpers.mjs';
-import { escapeAttr } from '../src/html.ts';
+import { escapeAttr, escapeHtml } from '../src/html.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -25,11 +25,11 @@ class Element {
     click() { return this.listeners.get('click')?.(); }
     show() {} hide() {} remove() {}
 }
-async function setup(selected, current = {}) {
+async function setup(selected, current = {}, items = []) {
     let profileSaved;
     const calls = []; const dialog = new Element();
     const rpc = async (method, params) => { calls.push({ method, params }); return method === 'device_profiles.list' ? [] : {}; };
-    const { BasketSidebar } = new Function('renderProfileOptions', 'bindProfileActions', 'isProfileAction', 'canonicalProfileId', 'displayProfile', 'escapeAttr', 'deviceIconLabel', 'basketEstimateKey', 'rpcCall', 'basketStore', 't', 'document', 'customElements', `${script}\nreturn { BasketSidebar };`)(loadProfiles().profileOptions, (_select,_initial,_profiles,callback)=>{profileSaved=callback;}, loadProfiles().isProfileAction, loadProfiles().canonicalProfileId, loadProfiles().displayProfile, escapeAttr, icon => icon, basketEstimateKey, rpc, { getItems: () => [] }, key => key, { createElement: () => dialog, body: { appendChild() {} } }, { whenDefined: async () => {} });
+    const { BasketSidebar } = new Function('renderProfileOptions', 'bindProfileActions', 'isProfileAction', 'canonicalProfileId', 'displayProfile', 'escapeAttr', 'escapeHtml', 'isAutoFillSlotId', 'deviceIconLabel', 'basketEstimateKey', 'rpcCall', 'basketStore', 't', 'document', 'customElements', `${script}\nreturn { BasketSidebar };`)(loadProfiles().profileOptions, (_select,_initial,_profiles,callback)=>{profileSaved=callback;}, loadProfiles().isProfileAction, loadProfiles().canonicalProfileId, loadProfiles().displayProfile, escapeAttr, escapeHtml, () => false, icon => icon, basketEstimateKey, rpc, { getItems: () => items }, (key, params) => params?.server ?? key, { createElement: () => dialog, body: { appendChild() {} } }, { whenDefined: async () => {} });
     const sidebar = Object.create(BasketSidebar.prototype);
     Object.assign(sidebar, { currentDevice: current, selectedDeviceSummary: () => ({ deviceId: 'device', ...selected }), refreshAndRender: async () => {} });
     await sidebar.openDeviceSettings();
@@ -63,6 +63,36 @@ test('Rockbox device preferences save independent rating-only mode and invalidat
  assert.deepEqual(calls.find(c=>c.method==='device.update_manifest').params.rockbox,rockbox);
  const before=sidebar.capacityRevision();sidebar.currentDevice.rockbox={...rockbox,enabled:true};assert.notEqual(sidebar.capacityRevision(),before);
 });
+test('Rockbox format renders as a literal device setting', async () => {
+    const format = '4.0 "preview" & <test>';
+    const { dialog } = await setup({ rockbox: { format } });
+    assert.equal(dialog.querySelector('#device-rockbox-format').value, format);
+    assert.ok(dialog.html.includes(`value="${escapeAttr(format)}"`));
+});
+
+test('playlist notice displays the server label as text', async () => {
+    const label = '<em>Books</em> & Music';
+    const { sidebar, dialog } = await setup({}, {}, [
+        { id: 'foreign-item', serverId: 'other' },
+    ]);
+    sidebar.currentServerId = 'local';
+    sidebar.serverDisplayLabel = () => label;
+    sidebar.handleSaveAsPlaylist();
+    assert.ok(dialog.html.includes(escapeHtml(label)));
+    assert.ok(!dialog.html.includes(label));
+});
+
+test('a device registered elsewhere can opt into scrobbling without enabling auto-sync', async () => {
+    const { dialog, calls } = await setup({}, { registeredOnHost: false });
+    const checkbox = dialog.querySelector('#device-settings-scrobble');
+    assert.equal(checkbox.checked, false);
+    checkbox.checked = true;
+    await dialog.querySelector('#device-settings-save').click();
+    const update = calls.find(call => call.method === 'device.update_manifest');
+    assert.equal(update.params.allowAutomaticScrobbling, true);
+    assert.ok(!calls.some(call => call.method === 'device_set_auto_sync_on_connect'));
+});
+
 test('changing reconciliation invalidates prepared capacity', async () => {
     const { sidebar } = await setup({}, { device_id: 'device', reconcileBeforeSync: false });
     const before = sidebar.capacityRevision();

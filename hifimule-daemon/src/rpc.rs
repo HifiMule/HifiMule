@@ -4156,12 +4156,11 @@ async fn handle_save_credentials(params: Option<Value>) -> Result<Value, JsonRpc
 
 fn selected_credentials_response(db: &crate::db::Database) -> Result<Option<Value>, JsonRpcError> {
     if let Some(server) = db.get_server_config().map_err(storage_error_to_rpc)? {
-        let credential =
-            CredentialManager::find_server_credential(&server.id).map_err(storage_error_to_rpc)?;
         let user_id = match server.server_type.as_str() {
-            "jellyfin" => credential.as_ref().and_then(|creds| creds.user_id.clone()),
-            "subsonic" | "openSubsonic" => Some(server.username.clone()),
-            "audiobookshelf" => Some(server.username.clone()),
+            "jellyfin" => CredentialManager::find_server_credential(&server.id)
+                .map_err(storage_error_to_rpc)?
+                .and_then(|credentials| credentials.user_id),
+            "subsonic" | "openSubsonic" | "audiobookshelf" => Some(server.username),
             other => {
                 return Err(storage_error_to_rpc(anyhow::anyhow!(
                     "Unsupported selected server type: {}",
@@ -4169,29 +4168,14 @@ fn selected_credentials_response(db: &crate::db::Database) -> Result<Option<Valu
                 )));
             }
         };
-        let token = if server.server_type == "audiobookshelf" {
-            None
-        } else {
-            credential.map(|creds| creds.token_or_password)
-        };
-        return Ok(Some(serde_json::json!({
-            "url": server.url,
-            "token": token,
-            "userId": user_id,
-            "serverType": server.server_type,
-            "serverVersion": server.server_version,
-        })));
+        return Ok(Some(serde_json::json!({ "userId": user_id })));
     }
     Ok(None)
 }
 
 fn legacy_credentials_response(credentials: Option<(String, String, Option<String>)>) -> Value {
     match credentials {
-        Some((url, token, user_id)) => serde_json::json!({
-            "url": url,
-            "token": token,
-            "userId": user_id
-        }),
+        Some((_, _, user_id)) => serde_json::json!({ "userId": user_id }),
         None => Value::Null,
     }
 }
@@ -4329,6 +4313,10 @@ async fn handle_get_daemon_state_snapshot(
         None
     };
 
+    if let Some(current) = &mut device {
+        current["registeredOnHost"] = Value::Bool(mapping.is_some());
+    }
+
     // Check server connection with caching (cache for 5 seconds)
     let server_connected = check_server_connection_cached(state).await;
 
@@ -4351,11 +4339,7 @@ async fn handle_get_daemon_state_snapshot(
         "name": pending.friendly_name.clone().unwrap_or_else(|| "Unconfigured device".to_string()),
     })).collect();
 
-    let auto_sync_on_connect = device
-        .as_ref()
-        .and_then(|d| d["auto_sync_on_connect"].as_bool())
-        .or_else(|| mapping.as_ref().map(|m| m.auto_sync_on_connect))
-        .unwrap_or(false);
+    let auto_sync_on_connect = mapping.as_ref().is_some_and(|m| m.auto_sync_on_connect);
 
     // Story 12.2: auto_fill is now a per-server pipeline map. Resolve the selected server's
     // portable id and read its slot via the server-aware accessors; the `{ enabled, maxBytes }`
@@ -8871,7 +8855,6 @@ async fn handle_proxy_image(
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     if let Some(provider) = active_non_jellyfin_provider(&state).await {
-        let is_audiobookshelf = provider.server_type() == ServerType::Audiobookshelf;
         let response = match provider.fetch_cover_art(&id).await {
             Ok(response) => response,
             Err(ProviderError::RateLimited {
@@ -8899,9 +8882,6 @@ async fn handle_proxy_image(
                 .into_response();
             }
         };
-        if is_audiobookshelf {
-            return proxy_bounded_image_response(response, 16 * 1024 * 1024).await;
-        }
         return proxy_http_image_response(response).await;
     }
 
@@ -8916,32 +8896,16 @@ async fn handle_proxy_image(
     }
 }
 
-async fn proxy_http_image_response(resp: reqwest::Response) -> axum::response::Response {
-    let status = http::StatusCode::from_u16(resp.status().as_u16())
-        .unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
-    let mut builder = axum::response::Response::builder().status(status);
-
-    if let Some(ct) = resp.headers().get(reqwest::header::CONTENT_TYPE) {
-        builder = builder.header(http::header::CONTENT_TYPE, ct);
+async fn proxy_http_image_response(mut resp: reqwest::Response) -> axum::response::Response {
+    const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+    if resp.content_length().is_some_and(|size| size > MAX_IMAGE_BYTES as u64) {
+        return http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
-
-    match resp.bytes().await {
-        Ok(bytes) => builder
-            .body(axum::body::Body::from(bytes))
-            .unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        Err(_) => http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
-async fn proxy_bounded_image_response(
-    mut resp: reqwest::Response,
-    max_bytes: usize,
-) -> axum::response::Response {
     let mut body = Vec::new();
     loop {
         match resp.chunk().await {
             Ok(Some(chunk)) => {
-                if !append_bounded_image_chunk(&mut body, &chunk, max_bytes) {
+                if !append_bounded_image_chunk(&mut body, &chunk, MAX_IMAGE_BYTES) {
                     return http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
                 }
             }
@@ -8950,7 +8914,7 @@ async fn proxy_bounded_image_response(
         }
     }
     let content_type = resp.headers().get(reqwest::header::CONTENT_TYPE).cloned();
-    let mut builder = axum::response::Response::builder().status(http::StatusCode::OK);
+    let mut builder = axum::response::Response::builder().status(resp.status());
     if let Some(content_type) = content_type {
         builder = builder.header(http::header::CONTENT_TYPE, content_type);
     }
@@ -9422,6 +9386,8 @@ async fn handle_device_update_manifest(
         });
     }
 
+    let allow_automatic_scrobbling =
+        optional_bool_param(&params, "allowAutomaticScrobbling")? == Some(true);
     let name = string_param(&params, "name")?;
     let icon = match params.get("icon") {
         None => None,
@@ -9520,7 +9486,7 @@ async fn handle_device_update_manifest(
 
     state
         .device_manager
-        .update_manifest(|manifest| {
+        .update_manifest_for_device(device_id, |manifest| {
             if let Some(settings) = folder_artwork { manifest.folder_artwork = settings; }
             if let Some(settings) = rockbox { manifest.rockbox = settings; }
             if let Some(enabled) = reconcile_before_sync {
@@ -9551,6 +9517,10 @@ async fn handle_device_update_manifest(
             }
         })?;
 
+    if allow_automatic_scrobbling {
+        state.db.register_connected_device(device_id, name.or(current.name.as_deref()))
+            .map_err(storage_error_to_rpc)?;
+    }
     broadcast_device_state(state).await;
     Ok(serde_json::json!({
         "ok": true,
@@ -9921,20 +9891,19 @@ async fn handle_device_set_auto_sync_on_connect(
         data: None,
     })?;
 
-    // Update SQLite device profile
-    state
-        .db
-        .set_auto_sync_on_connect(device_id, enabled)
-        .map_err(|e| JsonRpcError {
-            code: ERR_STORAGE_ERROR,
-            message: format!("Failed to update auto_sync_on_connect in DB: {}", e),
-            data: None,
-        })?;
-
-    // Update device manifest on disk (if this device is currently connected)
     let current_device = state.device_manager.get_current_device().await;
-    if let Some(ref d) = current_device
-        && d.device_id == device_id
+    let connected = current_device.as_ref().filter(|device| device.device_id == device_id);
+
+    // Explicitly enabling auto-sync also registers a device set up on another host.
+    if enabled && let Some(device) = connected {
+        state.db.enable_auto_sync_for_connected_device(&device.device_id, device.name.as_deref())
+            .map_err(storage_error_to_rpc)?;
+    } else {
+        state.db.set_auto_sync_on_connect(device_id, enabled).map_err(storage_error_to_rpc)?;
+    }
+
+    // Mirror the host preference for older releases that read the manifest.
+    if connected.is_some()
     {
         state
             .device_manager
@@ -12274,6 +12243,13 @@ mod tests {
             assert_eq!(persisted.reconcile_before_sync, value);
         }
 
+        assert!(state.db.get_device_mapping("dev-1").unwrap().is_none());
+        handle_device_update_manifest(&state, Some(json!({
+            "deviceId": "dev-1", "allowAutomaticScrobbling": true
+        }))).await.unwrap();
+        let mapping = state.db.get_device_mapping("dev-1").unwrap().unwrap();
+        assert!(!mapping.auto_sync_on_connect);
+
     }
 
     #[tokio::test]
@@ -12728,7 +12704,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_credentials_returns_selected_subsonic_credentials() {
+    async fn test_get_credentials_returns_only_selected_subsonic_identity() {
         let _lock = credential_test_lock();
         let temp_dir = tempfile::tempdir().unwrap();
         CredentialManager::set_config_path(temp_dir.path().join("missing-config.json"));
@@ -12757,11 +12733,7 @@ mod tests {
             .expect("selected lookup should succeed")
             .expect("server config identity should be returned");
 
-        assert_eq!(result["url"], "http://subsonic.example");
-        assert_eq!(result["token"], "subsonic-password");
-        assert_eq!(result["userId"], "subsonic-user");
-        assert_eq!(result["serverType"], "subsonic");
-        assert_eq!(result["serverVersion"], "1.16.1");
+        assert_eq!(result, json!({ "userId": "subsonic-user" }));
     }
 
     #[tokio::test]
@@ -12798,10 +12770,7 @@ mod tests {
         .unwrap();
 
         let result = selected_credentials_response(&db).unwrap().unwrap();
-        assert_eq!(result["url"], "http://subsonic.example");
-        assert_eq!(result["token"], "subsonic-password");
-        assert_eq!(result["userId"], "subsonic-user");
-        assert_eq!(result["serverType"], "openSubsonic");
+        assert_eq!(result, json!({ "userId": "subsonic-user" }));
     }
 
     #[tokio::test]
@@ -12831,9 +12800,7 @@ mod tests {
         .unwrap();
 
         let result = selected_credentials_response(&db).unwrap().unwrap();
-        assert_eq!(result["url"], "http://jellyfin.example");
-        assert_eq!(result["token"], "jellyfin-access-token");
-        assert_eq!(result["userId"], "jellyfin-provider-user-id");
+        assert_eq!(result, json!({ "userId": "jellyfin-provider-user-id" }));
         assert_ne!(result["userId"], "login-name-is-not-provider-id");
     }
 
@@ -12855,9 +12822,7 @@ mod tests {
         .unwrap();
 
         let result = selected_credentials_response(&db).unwrap().unwrap();
-        assert_eq!(result["url"], "http://subsonic.example");
-        assert_eq!(result["token"], Value::Null);
-        assert_eq!(result["userId"], "subsonic-user");
+        assert_eq!(result, json!({ "userId": "subsonic-user" }));
     }
 
     #[tokio::test]
@@ -12901,10 +12866,7 @@ mod tests {
         assert!(selected_credentials_response(&db).unwrap().is_none());
         let result =
             legacy_credentials_response(CredentialManager::find_legacy_credentials().unwrap());
-        assert_eq!(result["url"], "http://legacy-jellyfin.example");
-        assert_eq!(result["token"], "legacy-jellyfin-token");
-        assert_eq!(result["userId"], "legacy-jellyfin-user-id");
-        assert!(result.get("serverType").is_none());
+        assert_eq!(result, json!({ "userId": "legacy-jellyfin-user-id" }));
     }
 
     #[tokio::test]
@@ -15951,6 +15913,7 @@ mod tests {
         let device_id = "auto-state-test";
         db.upsert_device_mapping(device_id, Some("Test"), Some("user-1"), None)
             .unwrap();
+        db.set_auto_sync_on_connect(device_id, true).unwrap();
 
         let state = make_test_state(db.clone());
         let device_manager = state.device_manager.clone();
@@ -15970,7 +15933,7 @@ mod tests {
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
-            auto_sync_on_connect: true,
+            auto_sync_on_connect: false,
             auto_fill: crate::device::AutoFillConfig::default(),
             transcoding_profile_id: None,
             playlists: vec![],

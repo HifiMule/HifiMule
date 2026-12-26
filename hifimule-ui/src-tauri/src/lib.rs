@@ -639,33 +639,39 @@ fn unload_and_remove_launchd_plist() -> Result<(), String> {
 /// must call this and set the result as inline style.
 #[tauri::command]
 async fn image_proxy(
+    webview: tauri::WebviewWindow,
     id: String,
     max_height: Option<u32>,
     quality: Option<u32>,
 ) -> Result<String, String> {
+    if webview.label() != "main" {
+        return Err("LOCAL_ACCESS_DENIED: image proxy is unavailable to this webview".into());
+    }
     let app_data = hifimule_lifecycle::resolve_app_data_dir().map_err(|error| error.to_string())?;
     let descriptor =
         hifimule_lifecycle::read_descriptor(&app_data).map_err(|error| error.to_string())?;
     let client = reqwest::Client::builder()
         .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| format!("LOCAL_ACCESS_DENIED: {error}"))?;
     validate_owner_async(&client, &descriptor, "image", &serde_json::Value::Null).await?;
-    let mut url = format!("http://127.0.0.1:{}/jellyfin/image/{}", descriptor.port, id);
-    let mut query_parts = Vec::new();
-    if let Some(h) = max_height {
-        query_parts.push(format!("maxHeight={}", h));
+    let mut url = reqwest::Url::parse(&format!("http://127.0.0.1:{}", descriptor.port))
+        .map_err(|error| error.to_string())?;
+    url.path_segments_mut()
+        .map_err(|_| "Invalid daemon image URL")?
+        .extend(["jellyfin", "image", id.as_str()]);
+    if let Some(height) = max_height {
+        url.query_pairs_mut().append_pair("maxHeight", &height.to_string());
     }
-    if let Some(q) = quality {
-        query_parts.push(format!("quality={}", q));
-    }
-    if !query_parts.is_empty() {
-        url = format!("{}?{}", url, query_parts.join("&"));
+    if let Some(quality) = quality {
+        url.query_pairs_mut().append_pair("quality", &quality.to_string());
     }
 
-    let response = client
-        .get(&url)
+    let mut response = client
+        .get(url)
         .bearer_auth(&descriptor.token)
         .send()
         .await
@@ -682,10 +688,17 @@ async fn image_proxy(
         .unwrap_or("image/jpeg")
         .to_string();
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("Image read failed: {}", e))?;
+    const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+    if response.content_length().is_some_and(|size| size > MAX_IMAGE_BYTES as u64) {
+        return Err("Image response exceeds 16 MiB".into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| format!("Image read failed: {e}"))? {
+        if chunk.len() > MAX_IMAGE_BYTES - bytes.len() {
+            return Err("Image response exceeds 16 MiB".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
 
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -706,15 +719,137 @@ fn bound_owner(
         .ok_or_else(|| "OWNER_CHANGED: no verified owner".into())
 }
 
+// Keep this list aligned with the explicit rpcCall call sites in the main UI.
+const MAIN_WINDOW_RPC_METHODS: &[&str] = &[
+    "autoFill.setPipeline",
+    "basket.autoFill",
+    "basket.estimate",
+    "browse.getAlbum",
+    "browse.getArtist",
+    "browse.getGenre",
+    "browse.getPlaylist",
+    "browse.getPodcastShow",
+    "browse.listAlbums",
+    "browse.listArtists",
+    "browse.listCollections",
+    "browse.listFavoriteItems",
+    "browse.listFavorites",
+    "browse.listFrequentlyPlayed",
+    "browse.listGenres",
+    "browse.listModes",
+    "browse.listPlaylists",
+    "browse.listPodcastShows",
+    "browse.listRecentPodcastEpisodes",
+    "browse.listRecentlyAdded",
+    "browse.listRecentlyPlayed",
+    "browse.listSeries",
+    "browse.listTracks",
+    "browse.search",
+    "daemon.health",
+    "daemon.retryQuit",
+    "destination.select",
+    "device.confirm_passthrough_profile",
+    "device.music_scan_cancel",
+    "device.music_scan_start",
+    "device.music_scan_status",
+    "device.update_manifest",
+    "device_get_storage_info",
+    "device_initialize",
+    "device_list_root_folders",
+    "device_profiles.clone",
+    "device_profiles.constraints",
+    "device_profiles.create",
+    "device_profiles.get",
+    "device_profiles.list",
+    "device_profiles.update",
+    "device_set_auto_sync_on_connect",
+    "get_credentials",
+    "get_daemon_state",
+    "jellyfin_get_item_counts",
+    "jellyfin_get_item_sizes",
+    "manifest_clear_dirty",
+    "manifest_get_basket",
+    "manifest_get_discrepancies",
+    "manifest_prune",
+    "manifest_relink",
+    "manifest_save_basket",
+    "playback.applySession",
+    "playback.cancelSelectionStart",
+    "playback.commitSnapshotBasketExport",
+    "playback.control",
+    "playback.describeOccurrences",
+    "playback.getFeedback",
+    "playback.getSelectionConfig",
+    "playback.getSession",
+    "playback.getSnapshot",
+    "playback.getSnapshotPlaylistExport",
+    "playback.listLiveReports",
+    "playback.listOccurrences",
+    "playback.listOutputs",
+    "playback.listSnapshotBasketExports",
+    "playback.listSnapshotEntries",
+    "playback.listSnapshotPlaylistExports",
+    "playback.listSnapshots",
+    "playback.planSnapshotBasketExport",
+    "playback.planSnapshotPlaylistExport",
+    "playback.playAlbum",
+    "playback.playEpisode",
+    "playback.playPlaylist",
+    "playback.previewTrack",
+    "playback.reconcileSnapshotPlaylistExport",
+    "playback.recoverSnapshotBasketExport",
+    "playback.retryCheckpoint",
+    "playback.retrySnapshotPlaylistExport",
+    "playback.saveSelectionConfig",
+    "playback.saveSnapshot",
+    "playback.seek",
+    "playback.selectOutput",
+    "playback.selectionOptions",
+    "playback.setFeedback",
+    "playback.startSelection",
+    "playback.startSnapshotPlaylistExport",
+    "playlist.addItems",
+    "playlist.addTracks",
+    "playlist.create",
+    "playlist.delete",
+    "playlist.removeTracks",
+    "playlist.rename",
+    "playlist.reorder",
+    "server.audiobookshelf.cancelSetup",
+    "server.audiobookshelf.commit",
+    "server.audiobookshelf.discover",
+    "server.connect",
+    "server.list",
+    "server.logout",
+    "server.probe",
+    "server.reauthenticate",
+    "server.remove",
+    "server.select",
+    "server.update",
+    "sync_cancel",
+    "sync_execute",
+    "sync_get_operation_status",
+    "sync_plan_details",
+    "sync_plan_discard",
+    "sync_prepare",
+];
+
 /// Proxies JSON-RPC calls from the frontend to the daemon.
 /// This bypasses browser security restrictions (mixed content, CORS) that block
 /// fetch() from https://tauri.localhost to http://localhost:19140 in release mode.
 #[tauri::command]
 async fn rpc_proxy(
+    webview: tauri::WebviewWindow,
     method: String,
     params: serde_json::Value,
     coordinator: tauri::State<'_, StartupCoordinator>,
 ) -> Result<serde_json::Value, serde_json::Value> {
+    if webview.label() != "main" || !MAIN_WINDOW_RPC_METHODS.contains(&method.as_str()) {
+        return Err(serde_json::json!({
+            "code": "LOCAL_ACCESS_DENIED",
+            "message": "RPC method is unavailable to this webview"
+        }));
+    }
     // Every request stays attached to the owner verified by this startup attempt.
     // Discovery may now describe a replacement daemon; never adopt it here.
     let (epoch, descriptor) = bound_owner(&coordinator)

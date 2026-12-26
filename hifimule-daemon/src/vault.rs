@@ -4,8 +4,8 @@ use chacha20poly1305::{
 };
 use rand::{TryRng, rngs::SysRng};
 use secrecy::{ExposeSecret, SecretBox};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
 use thiserror::Error;
 
@@ -21,30 +21,14 @@ pub enum VaultError {
     InvalidPayload,
 }
 
-// BLAKE3 is appropriate here: the hardware UID has UUID-grade entropy, so there is no
-// dictionary to brute-force. Threat model: disk/backup exfiltration only.
+// This key is bound to the machine identifier. A backup containing both the
+// identifier and the vault requires additional OS or backup-level protection.
 fn derive_key(app_salt: &str) -> Result<SecretBox<[u8; 32]>, VaultError> {
     let hw_uid = machine_uid::get().map_err(|e| VaultError::HardwareId(e.to_string()))?;
     let mut hasher = blake3::Hasher::new();
     hasher.update(hw_uid.as_bytes());
     hasher.update(app_salt.as_bytes());
     Ok(SecretBox::new(Box::new(*hasher.finalize().as_bytes())))
-}
-
-#[cfg(unix)]
-fn create_secure_file(path: &Path) -> std::io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn create_secure_file(path: &Path) -> std::io::Result<File> {
-    File::create(path)
 }
 
 /// Encrypts `plaintext` and writes `[12-byte random nonce][ciphertext+tag]` to `path`.
@@ -66,19 +50,21 @@ pub fn encrypt_file(path: &Path, plaintext: &str, app_salt: &str) -> Result<(), 
     let parent = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
 
-    let tmp_path = path.with_extension("tmp");
-    {
-        let mut file = create_secure_file(&tmp_path)?;
-        file.write_all(&nonce_bytes)?;
-        file.write_all(&ciphertext)?;
-    }
-    fs::rename(&tmp_path, path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(&nonce_bytes)?;
+    temporary.write_all(&ciphertext)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
 /// Reads `[12-byte nonce][ciphertext+16-byte tag]` from `path` and decrypts it.
 pub fn decrypt_file(path: &Path, app_salt: &str) -> Result<String, VaultError> {
-    let data = fs::read(path)?;
+    let mut file = fs::File::open(path)?;
+    #[cfg(unix)]
+    crate::paths::restrict_data_file(&file)?;
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)?;
     // Minimum valid size: 12-byte nonce + 16-byte AEAD tag (for empty plaintext)
     if data.len() < 28 {
         return Err(VaultError::InvalidPayload);

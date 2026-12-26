@@ -1367,7 +1367,11 @@ impl SubsonicClient {
         })?;
 
         Ok(Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_secs(120))
+                .build()
+                .map_err(map_reqwest_error)?,
             server_url,
             username: username.into(),
             password: password.into(),
@@ -1709,20 +1713,21 @@ impl SubsonicClient {
         let mut response = self.http.get(url).send().await.map_err(map_reqwest_error)?;
         let status = response.status();
         let mut bytes = Vec::new();
-        if let Some(limit) = byte_limit
-            && response
-                .content_length()
-                .is_some_and(|size| size > limit as u64)
-        {
-            return Err(ProviderError::UnsupportedCapability(
-                "playlist response exceeds Playback selection limit".into(),
-            ));
+        const MAX_SUBSONIC_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
+        let limit = byte_limit.unwrap_or(MAX_SUBSONIC_RESPONSE_BYTES);
+        let limit_error = || ProviderError::UnsupportedCapability(
+            if byte_limit.is_some() {
+                "playlist response exceeds Playback selection limit"
+            } else {
+                "Subsonic response exceeds configured limit"
+            }.into(),
+        );
+        if response.content_length().is_some_and(|size| size > limit as u64) {
+            return Err(limit_error());
         }
         while let Some(chunk) = response.chunk().await.map_err(map_reqwest_error)? {
-            if byte_limit.is_some_and(|limit| bytes.len().saturating_add(chunk.len()) > limit) {
-                return Err(ProviderError::UnsupportedCapability(
-                    "playlist response exceeds Playback selection limit".into(),
-                ));
+            if chunk.len() > limit - bytes.len() {
+                return Err(limit_error());
             }
             bytes.extend_from_slice(&chunk);
         }

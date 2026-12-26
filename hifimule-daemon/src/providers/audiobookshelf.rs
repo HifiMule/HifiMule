@@ -1891,7 +1891,7 @@ impl AudiobookshelfProvider {
             .await
             .map_err(transport_error)?;
         check_auth_status(&response)?;
-        let login: LoginResponse = response.json().await.map_err(deserialization_error)?;
+        let login: LoginResponse = bounded_json(response, "login").await?;
         if login.user.access_token.trim().is_empty() {
             return Err(ProviderError::Deserialization(
                 "Audiobookshelf login omitted access token".into(),
@@ -1963,7 +1963,7 @@ impl AudiobookshelfProvider {
                 .map_err(transport_error)?;
         }
         check_status(&response)?;
-        let envelope: LibrariesEnvelope = response.json().await.map_err(deserialization_error)?;
+        let envelope: LibrariesEnvelope = bounded_json(response, "library list").await?;
         Ok(envelope
             .libraries
             .into_iter()
@@ -2001,10 +2001,6 @@ fn transport_error(error: reqwest::Error) -> ProviderError {
     }
 }
 
-fn deserialization_error(_error: reqwest::Error) -> ProviderError {
-    ProviderError::Deserialization("invalid Audiobookshelf response".into())
-}
-
 async fn refresh_auth(
     client: &Client,
     base_url: &str,
@@ -2021,7 +2017,7 @@ async fn refresh_auth(
         .await
         .map_err(transport_error)?;
     check_auth_status(&response)?;
-    let tokens: RefreshResponse = response.json().await.map_err(deserialization_error)?;
+    let tokens: RefreshResponse = bounded_json(response, "token refresh").await?;
     if tokens.user.access_token.trim().is_empty() {
         return Err(ProviderError::Deserialization(
             "Audiobookshelf refresh omitted access token".into(),

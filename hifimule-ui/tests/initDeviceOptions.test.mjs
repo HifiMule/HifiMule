@@ -8,9 +8,22 @@ import ts from 'typescript';
 
 class Element {
     children = new Map(); listeners = new Map(); checked = false; value = ''; hidden = false;
+    iconTiles = [];
     set innerHTML(html) {
         this.html = html;
         this.children.clear();
+        this.iconTiles = [...html.matchAll(/<button[^>]+data-icon="([^"]+)"[^>]*>/g)].map(([tag, icon]) => {
+            const tile = new Element();
+            const classes = new Set(tag.match(/class="([^"]+)"/)[1].trim().split(/\s+/));
+            tile.dataset = { icon };
+            tile.classList = {
+                contains: name => classes.has(name),
+                toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
+            };
+            tile.attributes = new Map([['aria-pressed', tag.match(/aria-pressed="([^"]+)"/)[1]]]);
+            tile.setAttribute = (name, value) => tile.attributes.set(name, value);
+            return tile;
+        });
         for (const tag of html.matchAll(/<[^>]+id="([^"]+)"[^>]*>/g)) {
             const child = new Element();
             child.checked = /\schecked(?:\s|>)/.test(tag[0]);
@@ -20,7 +33,7 @@ class Element {
         }
     }
     querySelector(selector) { return this.children.get(selector); }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) { return selector === '.init-icon-tile' ? this.iconTiles : []; }
     addEventListener(event, fn) { this.listeners.set(event, fn); }
     emit(event) { return this.listeners.get(event)?.(); }
     cloneNode() { const copy = new Element(); copy.replaceWith = () => {}; return copy; }
@@ -44,6 +57,21 @@ function setup(profiles = []) {
     modal.renderContent(body, 'listener', profiles);
     return { modal, body, calls, profileSaved };
 }
+test('setup uses the device settings layout and updates the icon tile selection', () => {
+    const { body } = setup();
+    assert.match(body.html, /class="device-settings-form"/);
+    assert.match(body.html, /id="init-icon-picker" class="device-settings-icon-picker"/);
+    const [usb, phone] = body.querySelectorAll('.init-icon-tile');
+    assert.equal(usb.classList.contains('selected'), true);
+    assert.equal(phone.attributes.get('aria-pressed'), 'false');
+
+    phone.emit('click');
+    assert.equal(usb.classList.contains('selected'), false);
+    assert.equal(usb.attributes.get('aria-pressed'), 'false');
+    assert.equal(phone.classList.contains('selected'), true);
+    assert.equal(phone.attributes.get('aria-pressed'), 'true');
+});
+
 test('creation shows localized reconciliation and artwork choices with every option off', () => {
     const { body } = setup();
     for (const id of ['reconcile', 'artwork']) {

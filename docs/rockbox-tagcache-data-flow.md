@@ -76,7 +76,6 @@ the sync layout.
 | --- | --- |
 | Managed audio files, such as `Music/song.mp3` | Resident files are read when metadata needs refreshing; successful transfers reuse their final local metadata. Tagcache maintenance does not rewrite audio. |
 | `.hifimule.json.zst` | Device manifest managed by the device layer. Supplies synchronized items, source server/track IDs, relative paths and Rockbox settings. |
-| `.hifimule.json` | Legacy manifest accepted by the device layer and migrated to the compressed format. |
 | `.rockbox/config.cfg` | Read, when present, to reject a custom `database path`. |
 | `.rockbox/database_idx.tcd` | Read/write master index: track rows, offsets into string files, numeric metadata, runtime fields, flags and database header. Published last. |
 | `.rockbox/database_0.tcd` | Read/write artist strings. |

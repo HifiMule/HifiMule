@@ -9801,11 +9801,6 @@ pub(crate) mod tests {
         }
 
         async fn delete_file(&self, path: &str) -> anyhow::Result<()> {
-            // The trace models media transfer/deletion ordering. Manifest migration
-            // cleanup is persistence, just like the manifest writes above.
-            if path == ".hifimule.json" {
-                return self.inner.delete_file(path).await;
-            }
             self.trace.lock().unwrap().push("delete");
             if self.refused_delete.lock().unwrap().as_deref() == Some(path) {
                 return Err(std::io::Error::new(

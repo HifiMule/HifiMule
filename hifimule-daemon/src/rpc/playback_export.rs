@@ -239,7 +239,10 @@ async fn basket_plan(
         .filter_map(|item| item.server_id.as_deref())
         .collect::<std::collections::HashSet<_>>()
         .len();
-    if manifest.auto_sync_on_connect && source_count > 1 {
+    let auto_sync_on_connect = state.db.get_device_mapping(&manifest.device_id)
+        .map_err(storage_error_to_rpc)?
+        .is_some_and(|mapping| mapping.auto_sync_on_connect);
+    if auto_sync_on_connect && source_count > 1 {
         limitations.push(BasketExportLimitation {
             ordinal: "0".into(),
             code: "autoSyncMixedSourceUnsupported".into(),

@@ -7,10 +7,9 @@
 ## DeviceManifest
 
 Stored at `<device-root>/.hifimule.json.zst`; MTP uses the authoritative local
-`manifests/<device_id>.json.zst` cache and a best-effort device mirror. Legacy
-`.hifimule.json` / `<device_id>.json` are read only when the compressed file is
-absent and are removed after successful verified migration. Corrupt compressed
-storage never falls back to stale legacy data.
+`manifests/<device_id>.json.zst` cache and a best-effort device mirror. Devices with only an uncompressed
+`.hifimule.json` must be upgraded in HifiMule 0.23.0 by saving their device
+settings. HifiMule preserves any old uncompressed copy on disk.
 
 Storage version 1 is one standard Zstd frame with a checksum, compressed at level 9.
 Its UTF-8 JSON wrapper has exactly `format: "hifimule-column-json"`,
@@ -493,7 +492,9 @@ Credentials are split across two locations:
 |------|----------|
 | Legacy Jellyfin URL + User ID | `<AppData>/HifiMule/config.json` as `{ "url": "...", "user_id": "..." }` |
 | Current server metadata | SQLite `server_config` table |
-| Access token / provider secret | OS keyring, service name `"hifimule.github.io"`, username `"secrets"` |
+| Access token / provider secret | `<AppData>/HifiMule/secrets.enc`, encrypted with a key derived from the machine identifier and an application salt |
+
+Full-disk copies that include the machine identifier require protection at the OS or backup level.
 
 ---
 

@@ -56,6 +56,16 @@ function iconPickerHtml(selectedIcon: string): string {
     `).join('');
 }
 
+function usesCleartextOutsideLoopback(value: string): boolean {
+    try {
+        const { protocol, hostname } = new URL(value);
+        return protocol === 'http:' && hostname !== 'localhost' && hostname !== '[::1]'
+            && !/^127(?:\.\d{1,3}){3}$/.test(hostname);
+    } catch {
+        return false;
+    }
+}
+
 function loginFormHtml(options: LoginViewOptions, showIdentity = true): string {
     const prefillUrl = options.prefillUrl;
     const scopedReauth = options.mode === 'reauth' && options.serverType === 'audiobookshelf';
@@ -89,6 +99,12 @@ function loginFormHtml(options: LoginViewOptions, showIdentity = true): string {
             </div>
             <sl-input name="username" label="${t('login.username')}" value="${escapeAttr(options.prefillUsername ?? '')}" required></sl-input>
             ` : `<p>${t('login.audiobookshelf.reauth_password_only')}</p>`}
+            <div id="login-cleartext-warning" ${usesCleartextOutsideLoopback(prefillUrl ?? '') ? '' : 'hidden'}>
+                <sl-alert variant="warning" open>
+                    <sl-icon slot="icon" name="exclamation-triangle"></sl-icon>
+                    ${t('login.cleartext_warning')}
+                </sl-alert>
+            </div>
             <sl-input name="password" type="password" label="${t('login.password')}" required password-toggle></sl-input>
             ${identityFields}
 
@@ -238,6 +254,8 @@ function bindLoginForm(
         probeGeneration += 1;
         if (probeTimer) clearTimeout(probeTimer);
         const url = urlInput.value.trim();
+        const warning = root.querySelector<HTMLElement>('#login-cleartext-warning');
+        if (warning) warning.hidden = !usesCleartextOutsideLoopback(url);
         if (providerSelect?.value !== 'auto') return;
         if (indicator) indicator.innerHTML = '';
         if (!url.startsWith('http')) {

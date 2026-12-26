@@ -687,6 +687,7 @@ pub trait MediaProvider: Send + Sync {
         let url = self.cover_art_url(cover_art_id).await?;
         reqwest::Client::new()
             .get(url)
+            .timeout(std::time::Duration::from_secs(30))
             .send()
             .await
             .map_err(|error| ProviderError::Http {
@@ -1252,24 +1253,21 @@ pub async fn probe_url(url: &str) -> ServerType {
 
     // Run all unauthenticated probes concurrently so adding a provider never
     // adds another full timeout to existing provider detection.
+    const MAX_PROBE_BYTES: usize = 1024 * 1024;
     let audiobookshelf = async {
         let resp = client.get(&audiobookshelf_url).send().await.ok()?;
         if !resp.status().is_success() {
             return None;
         }
-        let status = resp.json::<serde_json::Value>().await.ok()?;
+        let body = crate::api::read_http_body(resp, MAX_PROBE_BYTES).await.ok()?;
+        let status: serde_json::Value = serde_json::from_slice(&body).ok()?;
         (status.get("app").and_then(|value| value.as_str()) == Some("audiobookshelf"))
             .then_some(ServerType::Audiobookshelf)
     };
     let subsonic = async {
-        let text = client
-            .get(&subsonic_url)
-            .send()
-            .await
-            .ok()?
-            .text()
-            .await
-            .ok()?;
+        let resp = client.get(&subsonic_url).send().await.ok()?;
+        let body = crate::api::read_http_body(resp, MAX_PROBE_BYTES).await.ok()?;
+        let text = String::from_utf8_lossy(&body);
         if !text.contains("subsonic-response") {
             return None;
         }
@@ -1291,7 +1289,8 @@ pub async fn probe_url(url: &str) -> ServerType {
         if !resp.status().is_success() {
             return None;
         }
-        let text = resp.text().await.ok()?;
+        let body = crate::api::read_http_body(resp, MAX_PROBE_BYTES).await.ok()?;
+        let text = String::from_utf8_lossy(&body);
         (text.contains("\"ServerName\"") || text.contains("\"Version\""))
             .then_some(ServerType::Jellyfin)
     };

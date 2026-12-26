@@ -44,7 +44,7 @@ The system has a strict architectural split that everything else hangs off of:
 
 ## 1. Where config lives & how it's keyed
 
-Config is stored in the device manifest (`.hifimule.json`, on the device), in
+Config is stored in the device manifest (`.hifimule.json.zst`, on the device), in
 [device/mod.rs:191](../hifimule-daemon/src/device/mod.rs#L191):
 
 - `AutoFillConfig.pipelines: HashMap<String, AutoFillPipeline>` — **one pipeline per portable

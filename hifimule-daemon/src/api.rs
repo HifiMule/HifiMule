@@ -281,16 +281,45 @@ pub struct AuthenticationResult {
     pub user: UserDto,
 }
 
+const MAX_JELLYFIN_JSON_BYTES: usize = 128 * 1024 * 1024;
+const MAX_JELLYFIN_ERROR_BYTES: usize = 1024 * 1024;
+
+pub(crate) async fn bounded_jellyfin_json<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+) -> Result<T> {
+    let bytes = read_http_body(response, MAX_JELLYFIN_JSON_BYTES).await?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) async fn bounded_jellyfin_error(response: reqwest::Response) -> Result<String> {
+    let bytes = read_http_body(response, MAX_JELLYFIN_ERROR_BYTES).await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub(crate) async fn read_http_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+    anyhow::ensure!(
+        response.content_length().is_none_or(|length| length <= limit as u64),
+        "HTTP response exceeds {limit} bytes"
+    );
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            chunk.len() <= limit - body.len(),
+            "HTTP response exceeds {limit} bytes"
+        );
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 impl JellyfinClient {
     pub fn new() -> Self {
-        #[cfg(test)]
         let client = reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .expect("test HTTP client");
-        #[cfg(not(test))]
-        let client = reqwest::Client::new();
-        Self { client }
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(120));
+        #[cfg(test)]
+        let client = client.no_proxy();
+        Self { client: client.build().expect("Jellyfin HTTP client") }
     }
 
     pub(crate) fn http_client(&self) -> &reqwest::Client {
@@ -313,7 +342,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<SystemInfo>().await?)
+        bounded_jellyfin_json::<SystemInfo>(response).await
     }
 
     pub async fn get_views(
@@ -336,7 +365,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        let views_response = response.json::<JellyfinViewsResponse>().await?;
+        let views_response = bounded_jellyfin_json::<JellyfinViewsResponse>(response).await?;
         Ok(views_response.items)
     }
 
@@ -388,7 +417,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -456,7 +485,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     pub async fn get_item_details(
@@ -485,7 +514,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItem>().await?)
+        bounded_jellyfin_json::<JellyfinItem>(response).await
     }
 
     pub async fn get_items_by_ids(
@@ -519,7 +548,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        let items_response = response.json::<JellyfinItemsResponse>().await?;
+        let items_response = bounded_jellyfin_json::<JellyfinItemsResponse>(response).await?;
         Ok(items_response.items)
     }
 
@@ -549,7 +578,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItem>().await?)
+        bounded_jellyfin_json::<JellyfinItem>(response).await
     }
 
     pub async fn get_child_items_with_sizes(
@@ -578,7 +607,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        let items_response = response.json::<JellyfinItemsResponse>().await?;
+        let items_response = bounded_jellyfin_json::<JellyfinItemsResponse>(response).await?;
         Ok(items_response.items)
     }
 
@@ -615,7 +644,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     #[allow(dead_code)]
@@ -645,7 +674,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -678,7 +707,7 @@ impl JellyfinClient {
         if !status.is_success() {
             return Err(anyhow!("Server returned status: {}", status));
         }
-        Ok(response.json().await?)
+        bounded_jellyfin_json(response).await
     }
 
     /// Get total size in bytes for each item. For containers (Albums, Playlists, Artists),
@@ -836,7 +865,7 @@ impl JellyfinClient {
             return Err(anyhow!("Authentication failed: {}", status));
         }
 
-        Ok(response.json::<AuthenticationResult>().await?)
+        bounded_jellyfin_json::<AuthenticationResult>(response).await
     }
 
     pub async fn search_audio_items(
@@ -885,7 +914,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     pub async fn report_item_played(
@@ -1040,7 +1069,7 @@ impl JellyfinClient {
             ));
         }
 
-        let json: serde_json::Value = response.json().await?;
+        let json: serde_json::Value = bounded_jellyfin_json(response).await?;
 
         if let Some(source) = json["MediaSources"].as_array().and_then(|a| a.first()) {
             let supports_direct_play = source["SupportsDirectPlay"].as_bool().unwrap_or(false);
@@ -1198,7 +1227,7 @@ impl JellyfinClient {
         );
         let response = self.client.get(&endpoint).headers(headers).send().await?;
         let status = response.status();
-        let text = response.text().await?;
+        let text = bounded_jellyfin_error(response).await?;
         if !status.is_success() {
             return Err(anyhow!("Server returned status: {}", status));
         }
@@ -1264,7 +1293,7 @@ impl JellyfinClient {
         if !status.is_success() {
             return Err(anyhow!("Server returned status: {}", status));
         }
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
     /// Fetch audio items sorted by `PlayCount` descending (frequently played).
@@ -1432,7 +1461,7 @@ impl JellyfinClient {
             return Err(anyhow!("Server returned status: {}", status));
         }
 
-        let value: serde_json::Value = response.json().await?;
+        let value: serde_json::Value = bounded_jellyfin_json(response).await?;
         value["Id"]
             .as_str()
             .map(|s| s.to_string())
@@ -1462,7 +1491,7 @@ impl JellyfinClient {
         let response = self.client.post(endpoint).headers(headers).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, text));
         }
         Ok(())
@@ -1493,7 +1522,7 @@ impl JellyfinClient {
 
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, text));
         }
         Ok(())
@@ -1543,11 +1572,11 @@ impl JellyfinClient {
         let response = self.client.get(endpoint).headers(headers).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
+            let body = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, body));
         }
 
-        let items_response = response.json::<JellyfinItemsResponse>().await?;
+        let items_response = bounded_jellyfin_json::<JellyfinItemsResponse>(response).await?;
         Ok(items_response.items)
     }
 
@@ -1572,7 +1601,7 @@ impl JellyfinClient {
         let response = self.client.delete(endpoint).headers(headers).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, text));
         }
         Ok(())
@@ -1607,7 +1636,7 @@ impl JellyfinClient {
         let response = self.client.post(endpoint).headers(headers).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, text));
         }
         Ok(())
@@ -1624,7 +1653,7 @@ impl JellyfinClient {
         let response = self.client.delete(endpoint).headers(headers).send().await?;
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            let text = bounded_jellyfin_error(response).await.unwrap_or_default();
             return Err(anyhow!("Server returned status: {} — {}", status, text));
         }
         Ok(())
@@ -1678,7 +1707,7 @@ impl JellyfinClient {
         if !status.is_success() {
             return Err(anyhow!("Server returned status: {}", status));
         }
-        Ok(response.json::<JellyfinItemsResponse>().await?)
+        bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 }
 
@@ -1959,9 +1988,11 @@ impl CredentialManager {
         if !path.exists() {
             return Err(anyhow!("No config file found"));
         }
-        let content =
-            fs::read_to_string(&path).map_err(|e| anyhow!("Failed to read config file: {}", e))?;
-        serde_json::from_str(&content).map_err(|e| anyhow!("Failed to parse config file: {}", e))
+        let file = fs::File::open(&path).map_err(|e| anyhow!("Failed to read config file: {e}"))?;
+        #[cfg(unix)]
+        crate::paths::restrict_data_file(&file)?;
+        serde_json::from_reader(std::io::BufReader::new(file))
+            .map_err(|e| anyhow!("Failed to parse config file: {e}"))
     }
 
     pub(crate) fn sync_performance() -> crate::sync_performance::SyncPerformance {
@@ -1997,7 +2028,13 @@ impl CredentialManager {
             fs::create_dir_all(parent)
                 .map_err(|e| anyhow!("Failed to create config directory: {}", e))?;
         }
-        fs::write(&path, json).map_err(|e| anyhow!("Failed to write config file: {}", e))
+        use std::io::Write;
+        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        file.write_all(json.as_bytes())?;
+        file.persist(path).map_err(|error| error.error)?;
+        Ok(())
     }
 
     /// Records `id` as the selected server in config.json so the static

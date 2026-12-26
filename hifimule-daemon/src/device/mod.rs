@@ -780,48 +780,9 @@ pub async fn write_manifest(
     manifest: &DeviceManifest,
 ) -> Result<()> {
     let bytes = manifest_codec::encode_async(manifest.clone()).await?;
-    write_manifest_bytes(&device_io, &bytes).await
+    publish_manifest_bytes(&device_io, &bytes).await
 }
 
-async fn write_manifest_bytes(
-    device_io: &Arc<dyn crate::device_io::DeviceIO>,
-    bytes: &[u8],
-) -> Result<()> {
-    publish_manifest_bytes(device_io, bytes).await?;
-    // A failed/partial compressed replacement must never remove the legacy copy.
-    let mut retries = 0;
-    loop {
-        match device_io
-            .delete_file(manifest_codec::LEGACY_FILE_NAME)
-            .await
-        {
-            Ok(()) => {
-                device_io
-                    .sync_manifest_parent(manifest_codec::LEGACY_FILE_NAME)
-                    .await
-                    .map_err(ManifestLegacyCleanupFailed)?;
-                break;
-            }
-            Err(error) if is_missing_manifest_error(&error) => break,
-            Err(error) => {
-                let transient = cfg!(windows)
-                    && error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|io| matches!(io.raw_os_error(), Some(5 | 32 | 33)));
-                if transient && retries < 20 {
-                    retries += 1;
-                    sleep(Duration::from_millis(100)).await;
-                } else {
-                    return Err(ManifestLegacyCleanupFailed(error).into());
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Publish without legacy retirement, also used to restore recovery evidence
-/// after a postcommit failure. Every published manifest gets explicit readback.
 async fn publish_manifest_bytes(
     device_io: &Arc<dyn crate::device_io::DeviceIO>,
     bytes: &[u8],
@@ -856,19 +817,6 @@ impl std::fmt::Display for ManifestPublicationUncertain {
 }
 impl std::error::Error for ManifestPublicationUncertain {}
 
-#[derive(Debug)]
-struct ManifestLegacyCleanupFailed(anyhow::Error);
-impl std::fmt::Display for ManifestLegacyCleanupFailed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Compressed manifest committed but legacy cleanup failed: {}",
-            self.0
-        )
-    }
-}
-impl std::error::Error for ManifestLegacyCleanupFailed {}
-
 async fn persist_local_manifest_atomic(path: &Path, manifest: &DeviceManifest) -> Result<()> {
     persist_local_manifest_atomic_with_sync(path, manifest, sync_manifest_directory).await
 }
@@ -880,7 +828,7 @@ impl std::fmt::Display for ManifestCacheCommitUncertain {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Manifest cache committed but durability or legacy cleanup failed: {}",
+            "Manifest cache committed but directory sync failed: {}",
             self.0
         )
     }
@@ -950,34 +898,6 @@ async fn persist_local_manifest_bytes_with_sync(
         .await
         .map_err(|error| ManifestCacheCommitUncertain(std::io::Error::other(error)))?
         .map_err(ManifestCacheCommitUncertain)?;
-    if path.extension().is_some_and(|extension| extension == "zst") {
-        let legacy = path.with_extension("");
-        let mut retries = 0;
-        loop {
-            match tokio::fs::remove_file(&legacy).await {
-                Ok(()) => {
-                    let parent = path.parent().expect("validated parent").to_path_buf();
-                    tokio::task::spawn_blocking(move || sync_directory(&parent))
-                        .await
-                        .map_err(|error| {
-                            ManifestCacheCommitUncertain(std::io::Error::other(error))
-                        })?
-                        .map_err(ManifestCacheCommitUncertain)?;
-                    break;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
-                Err(error)
-                    if retries < 20
-                        && cfg!(windows)
-                        && matches!(error.raw_os_error(), Some(5 | 32 | 33)) =>
-                {
-                    retries += 1;
-                    sleep(Duration::from_millis(100)).await;
-                }
-                Err(error) => return Err(ManifestCacheCommitUncertain(error).into()),
-            }
-        }
-    }
     Ok(())
 }
 
@@ -1138,20 +1058,30 @@ pub struct DeviceProber;
 
 impl DeviceProber {
     pub async fn probe(path: &Path) -> Result<Option<DeviceManifest>> {
-        read_local_manifest(&path.join(manifest_codec::FILE_NAME)).await
+        let manifest = read_local_manifest(&path.join(manifest_codec::FILE_NAME)).await?;
+        if manifest.is_none() && tokio::fs::try_exists(path.join(LEGACY_MANIFEST_NAME)).await? {
+            return Err(LegacyManifestUnsupported.into());
+        }
+        Ok(manifest)
     }
 }
 
-/// Absence is distinct from invalid/unreadable authoritative storage. Legacy is
-/// considered only after a NotFound error, never after a compressed decode error.
+const LEGACY_MANIFEST_NAME: &str = ".hifimule.json";
+const LEGACY_MANIFEST_UNSUPPORTED: &str = "LEGACY_MANIFEST_UNSUPPORTED";
+
+#[derive(Debug, thiserror::Error)]
+#[error("The uncompressed device manifest is no longer supported")]
+struct LegacyManifestUnsupported;
+
+fn manifest_discovery_error_code(error: &anyhow::Error) -> &'static str {
+    if error.is::<LegacyManifestUnsupported>() {
+        LEGACY_MANIFEST_UNSUPPORTED
+    } else {
+        "DEVICE_READ_FAILED"
+    }
+}
+
 async fn read_local_manifest(path: &Path) -> Result<Option<DeviceManifest>> {
-    match read_local_manifest_file(path, true).await? {
-        Some(manifest) => Ok(Some(manifest)),
-        None => read_local_manifest_file(&path.with_extension(""), false).await,
-    }
-}
-
-async fn read_local_manifest_file(path: &Path, compressed: bool) -> Result<Option<DeviceManifest>> {
     use tokio::io::AsyncReadExt;
     let file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
@@ -1166,7 +1096,7 @@ async fn read_local_manifest_file(path: &Path, compressed: bool) -> Result<Optio
         bytes.len() <= manifest_codec::MAX_DECODED_BYTES,
         "Manifest input exceeds 512 MiB limit"
     );
-    Ok(Some(manifest_codec::decode_async(bytes, compressed).await?))
+    Ok(Some(manifest_codec::decode_async(bytes).await?))
 }
 
 pub struct DeviceManager {
@@ -1346,10 +1276,10 @@ impl DeviceManager {
                     let path = (self.mtp_manifest_cache_path)(&manifest.device_id)?;
                     persist_local_manifest_bytes_with_sync(&path, &bytes, sync_manifest_directory)
                         .await?;
-                    let _ = write_manifest_bytes(&device_io, &bytes).await;
+                    let _ = publish_manifest_bytes(&device_io, &bytes).await;
                     Ok(())
                 } else {
-                    write_manifest_bytes(&device_io, &bytes).await
+                    publish_manifest_bytes(&device_io, &bytes).await
                 }
             }
             .await;
@@ -1406,17 +1336,6 @@ impl DeviceManager {
                 .db
                 .get_device_mapping(&dirty_manifest.device_id)
                 .unwrap_or(None);
-            if mapping.is_some()
-                && let Err(e) = self.db.set_auto_sync_on_connect(
-                    &dirty_manifest.device_id,
-                    dirty_manifest.auto_sync_on_connect,
-                )
-            {
-                daemon_log!(
-                    "[Device] Failed to sync auto_sync_on_connect from manifest: {}",
-                    e
-                );
-            }
             return if let Some(m) = mapping {
                 if let Some(profile_id) = m.jellyfin_user_id {
                     Ok(crate::DaemonState::DeviceRecognized { name, profile_id })
@@ -1462,17 +1381,6 @@ impl DeviceManager {
             .db
             .get_device_mapping(&manifest.device_id)
             .unwrap_or(None);
-        if mapping.is_some()
-            && let Err(e) = self
-                .db
-                .set_auto_sync_on_connect(&manifest.device_id, manifest.auto_sync_on_connect)
-        {
-            daemon_log!(
-                "[Device] Failed to sync auto_sync_on_connect from manifest: {}",
-                e
-            );
-        }
-
         if let Some(m) = mapping {
             if let Some(profile_id) = m.jellyfin_user_id {
                 Ok(crate::DaemonState::DeviceRecognized { name, profile_id })
@@ -1638,14 +1546,13 @@ impl DeviceManager {
                 path,
                 wire: DeviceDiscoveryIssue {
                     discovery_id,
-                    code: if code == "DEVICE_OPEN_FAILED" {
-                        "DEVICE_OPEN_FAILED"
-                    } else {
-                        "DEVICE_READ_FAILED"
-                    }
-                    .to_string(),
+                    code: match code {
+                        "DEVICE_OPEN_FAILED" => "DEVICE_OPEN_FAILED",
+                        LEGACY_MANIFEST_UNSUPPORTED => LEGACY_MANIFEST_UNSUPPORTED,
+                        _ => "DEVICE_READ_FAILED",
+                    }.to_string(),
                     display_name,
-                    retryable: true,
+                    retryable: code != LEGACY_MANIFEST_UNSUPPORTED,
                     revision,
                 },
             },
@@ -2323,12 +2230,12 @@ impl DeviceManager {
                             persist_local_manifest_atomic(&local_path, &previous_manifest).await;
                     }
                     result?;
-                    let _ = write_manifest_bytes(&device_io, &bytes).await;
+                    let _ = publish_manifest_bytes(&device_io, &bytes).await;
                     Ok(())
                 }
                 .await
             } else {
-                write_manifest_bytes(&device_io, &bytes).await
+                publish_manifest_bytes(&device_io, &bytes).await
             }
         }
         .await;
@@ -2349,10 +2256,7 @@ impl DeviceManager {
             );
         }
         if let Err(error) = persist_result {
-            if !is_mtp
-                && (error.is::<ManifestLegacyCleanupFailed>()
-                    || error.is::<ManifestPublicationUncertain>())
-            {
+            if !is_mtp && error.is::<ManifestPublicationUncertain>() {
                 previous_manifest.dirty |= snapshot_dirty;
                 for item in &snapshot_pending {
                     if !previous_manifest.pending_item_ids.contains(item) {
@@ -2360,7 +2264,7 @@ impl DeviceManager {
                     }
                 }
                 // The replacement may already be visible. Restore the previous
-                // state and actual recovery evidence without retiring legacy.
+                // state and actual recovery evidence.
                 if let Ok(bytes) = manifest_codec::encode_async(previous_manifest.clone()).await {
                     let _ = publish_manifest_bytes(&device_io, &bytes).await;
                 }
@@ -2643,7 +2547,7 @@ impl DeviceManager {
                 sync_manifest_directory,
             )
             .await?;
-            if let Err(e) = write_manifest_bytes(&device_io, &manifest_bytes).await {
+            if let Err(e) = publish_manifest_bytes(&device_io, &manifest_bytes).await {
                 daemon_log!(
                     "[DeviceInit] Manifest mirror failed after authoritative local cache commit path=.hifimule.json.zst device_path={} class={:?} storage_id={:?} error={:#}",
                     device_path,
@@ -2652,7 +2556,7 @@ impl DeviceManager {
                     e
                 );
             }
-        } else if let Err(e) = write_manifest_bytes(&device_io, &manifest_bytes).await {
+        } else if let Err(e) = publish_manifest_bytes(&device_io, &manifest_bytes).await {
             daemon_log!(
                 "[DeviceInit] Manifest write failed path=.hifimule.json.zst device_path={} class={:?} managed_paths={:?} storage_id={:?} error={:#}",
                 device_path,
@@ -3532,7 +3436,7 @@ pub async fn run_observer(tx: tokio::sync::mpsc::Sender<DeviceEvent>) {
                         let _ = tx
                             .send(DeviceEvent::DiscoveryFailed {
                                 path: mount.clone(),
-                                code: "DEVICE_READ_FAILED",
+                                code: manifest_discovery_error_code(&error),
                                 display_name: mount
                                     .file_name()
                                     .map(|name| name.to_string_lossy().chars().take(120).collect()),
@@ -3873,21 +3777,20 @@ where
                 return Ok(Some(read_canonical_mtp_cache(manifest, &cache_path).await?));
             }
         }
-        let (bytes, compressed) = match backend_arc.read_file(manifest_codec::FILE_NAME).await {
-            Ok(bytes) => (bytes, true),
+        let bytes = match backend_arc.read_file(manifest_codec::FILE_NAME).await {
+            Ok(bytes) => bytes,
             Err(error) if is_missing_manifest_error(&error) => {
-                match backend_arc
-                    .read_file(manifest_codec::LEGACY_FILE_NAME)
-                    .await
+                if backend_arc.file_exists(LEGACY_MANIFEST_NAME).await
+                    || (is_addressable_manifest_cache_identity(dev_id)
+                        && tokio::fs::try_exists(cache_path(dev_id)?.with_extension("")).await?)
                 {
-                    Ok(bytes) => (bytes, false),
-                    Err(error) if is_missing_manifest_error(&error) => return Ok(None),
-                    Err(error) => return Err(error),
+                    return Err(LegacyManifestUnsupported.into());
                 }
+                return Ok(None);
             }
             Err(error) => return Err(error),
         };
-        let mirror = manifest_codec::decode_async(bytes, compressed).await?;
+        let mirror = manifest_codec::decode_async(bytes).await?;
         Ok(Some(read_canonical_mtp_cache(mirror, &cache_path).await?))
     }
     .await;
@@ -3935,7 +3838,7 @@ where
             let _ = tx
                 .send(DeviceEvent::DiscoveryFailed {
                     path: synthetic_path,
-                    code: "DEVICE_READ_FAILED",
+                    code: manifest_discovery_error_code(&error),
                     display_name: Some(friendly_name),
                 })
                 .await;

@@ -1979,23 +1979,12 @@ sl-input, sl-textarea, sl-select {
   color: var(--ink);
 }
 
-#init-device-dialog {
-  --width: min(92vw, 560px);
-}
-
 #repair-dialog {
   --width: min(92vw, 720px);
 }
 
-.init-device-body {
-  max-height: min(68vh, 620px);
-  overflow-y: auto;
-  padding-right: 0.35rem;
-}
-
-.init-device-form {
-  display: grid;
-  gap: 1rem;
+.init-device-intro {
+  margin: 0;
 }
 
 .server-identity-dialog {

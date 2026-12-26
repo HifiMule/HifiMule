@@ -393,7 +393,7 @@ export type Destination =
     | { kind: 'device'; path: string; deviceId: string; name: string; icon?: string | null; selected: boolean }
     | { kind: 'pendingDevice'; pendingId: string; name: string; selected: boolean };
 export interface DeviceDiscoveryIssue {
-    discoveryId: string; code: 'DEVICE_OPEN_FAILED' | 'DEVICE_READ_FAILED';
+    discoveryId: string; code: 'DEVICE_OPEN_FAILED' | 'DEVICE_READ_FAILED' | 'LEGACY_MANIFEST_UNSUPPORTED';
     displayName?: string | null; retryable: boolean; revision: string;
 }
 export interface DaemonDestinationState {

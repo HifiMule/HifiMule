@@ -355,9 +355,9 @@ impl SessionState {
                 persist_local_manifest_bytes_with_sync(&path, &bytes, sync_manifest_directory)
                     .await?;
                 // MTP's local cache is authoritative; retain the existing best-effort mirror.
-                let _ = write_manifest_bytes(&self.io, &bytes).await;
+                let _ = publish_manifest_bytes(&self.io, &bytes).await;
             } else {
-                write_manifest_bytes(&self.io, &bytes).await?;
+                publish_manifest_bytes(&self.io, &bytes).await?;
             }
             Ok(())
         }

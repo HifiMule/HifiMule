@@ -146,79 +146,53 @@ export class InitDeviceModal {
         let selectedIcon = 'usb-drive';
 
         body.innerHTML = `
-            <div class="init-device-form">
-                <p style="margin-bottom: 1rem; opacity: 0.8;">
-                    ${t('device.init.intro')}
-                </p>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-input
-                        id="init-device-name-input" label="${t('device.init.name')}" required
-                        placeholder="${escapeAttr(t('device.init.default_name'))}"
-                        help-text="${escapeAttr(t('device.init.name_hint'))}"
-                        maxlength="40"
-                        value="${escapeAttr(this._defaultName ?? t('device.init.default_name'))}"
-                        clearable
-                    ></sl-input>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <label style="font-size: 0.8rem; opacity: 0.7; display: block; margin-bottom: 0.5rem;">
-                        ${t('device.init.icon')}
-                    </label>
-                    <div id="init-icon-picker" role="group" aria-label="${t('device.init.icon')}" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+            <div class="device-settings-form">
+                <p class="device-settings-description init-device-intro">${t('device.init.intro')}</p>
+                <sl-input
+                    id="init-device-name-input" label="${t('device.init.name')}" required
+                    placeholder="${escapeAttr(t('device.init.default_name'))}"
+                    help-text="${escapeAttr(t('device.init.name_hint'))}"
+                    maxlength="40"
+                    value="${escapeAttr(this._defaultName ?? t('device.init.default_name'))}"
+                    clearable
+                ></sl-input>
+                <div>
+                    <div id="init-icon-label" class="device-settings-label">${t('device.init.icon')}</div>
+                    <div id="init-icon-picker" class="device-settings-icon-picker" role="group" aria-labelledby="init-icon-label">
                         ${['usb-drive', 'phone-fill', 'watch', 'sd-card', 'headphones', 'music-note-list'].map(icon => `
-                            <button type="button" aria-pressed="${icon === 'usb-drive'}" class="init-icon-tile ${icon === 'usb-drive' ? 'selected' : ''}"
-                                 data-icon="${icon}"
-                                 style="display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
-                                        padding: 0.5rem 0.7rem; border-radius: var(--sl-border-radius-medium);
-                                        border: 2px solid ${icon === 'usb-drive' ? 'var(--sl-color-primary-500)' : 'var(--sl-color-neutral-200)'};
-                                        cursor: pointer; min-width: 52px; text-align: center; color: inherit; font: inherit;
-                                        background: ${icon === 'usb-drive' ? 'var(--sl-color-primary-50)' : 'transparent'};
-                                        transition: border-color 0.15s, background 0.15s;">
-                                <sl-icon name="${icon}" style="font-size: 1.5rem;"></sl-icon>
-                                <span style="font-size: 0.65rem; opacity: 0.7;">${deviceIconLabel(icon)}</span>
+                            <button type="button" aria-pressed="${icon === selectedIcon}" class="init-icon-tile ${icon === selectedIcon ? 'selected' : ''}"
+                                 data-icon="${icon}">
+                                <sl-icon name="${icon}" aria-hidden="true"></sl-icon>
+                                <span>${deviceIconLabel(icon)}</span>
                             </button>
                         `).join('')}
                     </div>
                 </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-select id="init-transcoding-profile" label="${t('basket.device.transcoding_profile')}" value="passthrough">
-                        ${profileOptions}
-                        <span slot="help-text" id="init-transcoding-desc">${escapeAttr(defaultPassthroughDesc)}</span>
-                    </sl-select>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-input
-                        id="init-folder-input" label="${t('device.init.music_folder')}"
-                        help-text="${escapeAttr(t('device.init.music_hint'))}"
-                        placeholder="${escapeAttr(t('device.init.music_placeholder'))}"
-                        value="${escapeAttr(defaultPassthrough?.defaultMusicFolder ?? '')}"
-                        clearable
-                    ></sl-input>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-input
-                        id="init-playlist-folder-input" label="${t('device.init.playlist_folder')}"
-                        placeholder="${escapeAttr(t('device.init.playlist_placeholder'))}"
-                        value="${escapeAttr(defaultPassthrough?.defaultPlaylistFolder ?? '')}"
-                        clearable
-                    ></sl-input>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-input id="init-audiobook-folder-input" label="${t('basket.device.audiobook_folder')}" placeholder="${t('basket.device.media_folder_inherit')}" value="${escapeAttr(defaultPassthrough?.defaultAudiobookFolder ?? '')}" clearable></sl-input>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-input id="init-podcast-folder-input" label="${t('basket.device.podcast_folder')}" placeholder="${t('basket.device.media_folder_inherit')}" value="${escapeAttr(defaultPassthrough?.defaultPodcastFolder ?? '')}" clearable></sl-input>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-checkbox id="init-device-reconcile" help-text="${escapeAttr(t('basket.device.reconcile_hint'))}">${t('basket.device.reconcile_before_sync')}</sl-checkbox>
-                </div>
-                <div style="margin-bottom: 1.25rem;">
-                    <sl-checkbox id="init-device-artwork" ${defaultPassthrough?.defaultFolderArtwork === true ? 'checked' : ''} help-text="${escapeAttr(t('basket.device.artwork_hint'))}">${t('basket.device.artwork')}</sl-checkbox>
-                </div>
+                <sl-select id="init-transcoding-profile" label="${t('basket.device.transcoding_profile')}" value="passthrough">
+                    ${profileOptions}
+                </sl-select>
+                <div id="init-transcoding-desc" class="device-settings-description">${escapeAttr(defaultPassthroughDesc)}</div>
+                <sl-input
+                    id="init-folder-input" label="${t('device.init.music_folder')}"
+                    help-text="${escapeAttr(t('device.init.music_hint'))}"
+                    placeholder="${escapeAttr(t('device.init.music_placeholder'))}"
+                    value="${escapeAttr(defaultPassthrough?.defaultMusicFolder ?? '')}"
+                    clearable
+                ></sl-input>
+                <sl-input id="init-audiobook-folder-input" label="${t('basket.device.audiobook_folder')}" placeholder="${t('basket.device.media_folder_inherit')}" value="${escapeAttr(defaultPassthrough?.defaultAudiobookFolder ?? '')}" clearable></sl-input>
+                <sl-input id="init-podcast-folder-input" label="${t('basket.device.podcast_folder')}" placeholder="${t('basket.device.media_folder_inherit')}" value="${escapeAttr(defaultPassthrough?.defaultPodcastFolder ?? '')}" clearable></sl-input>
+                <sl-input
+                    id="init-playlist-folder-input" label="${t('device.init.playlist_folder')}"
+                    placeholder="${escapeAttr(t('device.init.playlist_placeholder'))}"
+                    value="${escapeAttr(defaultPassthrough?.defaultPlaylistFolder ?? '')}"
+                    clearable
+                ></sl-input>
+                <sl-checkbox id="init-device-reconcile" help-text="${escapeAttr(t('basket.device.reconcile_hint'))}">${t('basket.device.reconcile_before_sync')}</sl-checkbox>
+                <sl-checkbox id="init-device-artwork" ${defaultPassthrough?.defaultFolderArtwork === true ? 'checked' : ''} help-text="${escapeAttr(t('basket.device.artwork_hint'))}">${t('basket.device.artwork')}</sl-checkbox>
 <sl-details summary="${t('rockbox.title')}"><p class="profile-help">${t('rockbox.help')}</p>
     <sl-checkbox id="init-rockbox-enabled" ${rockbox.enabled ? 'checked' : ''} >${t('rockbox.maintain')}</sl-checkbox>
     <sl-checkbox id="init-rockbox-ratings" ${rockbox.importRatings ? 'checked' : ''}  help-text="${escapeAttr(t('rockbox.ratings_help'))}">${t('rockbox.ratings')}</sl-checkbox>
-    <sl-select id="init-rockbox-format" label="${t('rockbox.format')}" value="${rockbox.format ?? '4.0'}" ><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
+    <sl-select id="init-rockbox-format" label="${t('rockbox.format')}" value="${escapeAttr(rockbox.format ?? '4.0')}" ><sl-option value="4.0">Rockbox 4.0</sl-option><sl-option value="3.15">Rockbox 3.15</sl-option></sl-select>
     <sl-input id="init-rockbox-prefix" label="${t('rockbox.prefix')}" value="${escapeAttr(rockbox.pathPrefix ?? '/')}"  help-text="${escapeAttr(t('rockbox.prefix_help'))}"></sl-input></sl-details>
                 <div style="padding: 0.75rem; background: rgba(255,255,255,0.04); border-radius: 6px; border: 1px solid rgba(255,255,255,0.08);">
                     <div style="font-size: 0.75rem; opacity: 0.55; margin-bottom: 0.25rem;">${t('device.init.linked_profile')}</div>
@@ -283,8 +257,7 @@ export class InitDeviceModal {
                     const el = t as HTMLElement;
                     const isSelected = el.dataset.icon === selectedIcon;
                     el.setAttribute('aria-pressed', String(isSelected));
-                    el.style.borderColor = isSelected ? 'var(--sl-color-primary-500)' : 'var(--sl-color-neutral-200)';
-                    el.style.background = isSelected ? 'var(--sl-color-primary-50)' : 'transparent';
+                    el.classList.toggle('selected', isSelected);
                 });
             });
         });
