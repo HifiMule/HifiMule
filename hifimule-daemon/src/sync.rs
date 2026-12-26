@@ -10714,176 +10714,107 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn test_execute_provider_sync_skips_incompatible_direct_response() {
-        let mut server = mockito::Server::new_async().await;
-        let _stream = server
-            .mock("GET", "/rest/stream.view")
-            .match_query(mockito::Matcher::AllOf(vec![
-                mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
-                mockito::Matcher::UrlEncoded("format".into(), "mp3".into()),
-            ]))
-            .with_status(200)
-            .with_header("content-type", "audio/flac")
-            .with_body(vec![1_u8, 2, 3, 4])
-            .expect(1)
+    async fn provider_sync_falls_back_when_server_transcode_output_is_unusable() {
+        let audio = include_bytes!("../tests/fixtures/generated-seek-flac.flac");
+        for (content_type, format, skip_reason) in [
+            (Some("audio/flac"), "mp3", None),
+            (None, "mp3", None),
+            (Some("audio/flac"), "wma", Some("incompatible")),
+            (None, "wma", Some("unconfirmed")),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let response = server
+                .mock("GET", "/rest/stream.view")
+                .match_query(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
+                    mockito::Matcher::UrlEncoded("format".into(), format.into()),
+                ]))
+                .with_status(200)
+                .with_body(audio)
+                .expect(1);
+            let stream = match content_type {
+                Some(content_type) => response.with_header("content-type", content_type),
+                None => response,
+            }
             .create_async()
             .await;
 
-        let dir = tempfile::tempdir().unwrap();
-        let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
-        let operation_manager = Arc::new(SyncOperationManager::new());
-        let operation_id = "op-skip-incompatible".to_string();
-        operation_manager
-            .create_operation(operation_id.clone(), 1)
-            .await;
-        let delta = SyncDelta {
-            provenance_updates: std::collections::HashMap::new(),
-            blocked: vec![],
-            adds: vec![add_item_with_provider_format(
-                "song-flac",
-                "flac",
-                "audio/flac",
-                4,
-            )],
-            deletes: vec![],
-            id_changes: vec![],
-            unchanged: 0,
-            playlists: vec![],
-            pity_fired_servers: vec![],
-        };
+            let dir = tempfile::tempdir().unwrap();
+            let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
+            let operation_manager = Arc::new(SyncOperationManager::new());
+            let operation_id = unique_operation_id("op-transcode-fallback");
+            operation_manager
+                .create_operation(operation_id.clone(), 1)
+                .await;
+            let delta = SyncDelta {
+                provenance_updates: Default::default(),
+                blocked: vec![],
+                adds: vec![add_item_with_provider_format(
+                    "song-flac",
+                    "flac",
+                    "audio/flac",
+                    audio.len() as u64,
+                )],
+                deletes: vec![],
+                id_changes: vec![],
+                unchanged: 0,
+                playlists: vec![],
+                pity_fired_servers: vec![],
+            };
 
-        let (synced, errors) = execute_test_provider_sync(
-            &delta,
-            dir.path(),
-            ProviderSyncSource {
-                local_encoding_servers: HashSet::new(),
-                provider: subsonic_provider(server.url()),
-                transcoding_profile: Some(generic_mp3_profile()),
-                providers_by_server: std::collections::HashMap::new(),
-            },
-            Arc::clone(&operation_manager),
-            operation_id.clone(),
-            Arc::clone(&manager),
-            device_io,
-        )
-        .await
-        .unwrap();
-
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(
-            synced.is_empty(),
-            "incompatible passthrough must be skipped"
-        );
-        assert!(
-            manager
-                .get_current_device()
-                .await
-                .unwrap()
-                .synced_items
-                .is_empty(),
-            "skipped items must stay out of the manifest"
-        );
-        let operation = operation_manager
-            .get_operation(&operation_id)
+            let mut profile = generic_mp3_profile();
+            if skip_reason.is_some() {
+                // This target can be requested from the server but has no local encoder.
+                profile["TranscodingProfiles"][0]["Container"] = format.into();
+                profile["TranscodingProfiles"][0]["AudioCodec"] = "wmav2".into();
+            }
+            let (synced, errors) = execute_test_provider_sync(
+                &delta,
+                dir.path(),
+                ProviderSyncSource {
+                    local_encoding_servers: HashSet::new(),
+                    provider: subsonic_provider(server.url()),
+                    transcoding_profile: Some(profile),
+                    providers_by_server: Default::default(),
+                },
+                Arc::clone(&operation_manager),
+                operation_id.clone(),
+                Arc::clone(&manager),
+                device_io,
+            )
             .await
             .unwrap();
-        assert_eq!(operation.files_completed, 1);
-        assert_eq!(operation.bytes_transferred, 0);
-        assert_eq!(operation.total_bytes, 0);
-        assert_eq!(operation.warnings.len(), 1);
-        assert!(
-            operation.warnings[0].contains("incompatible"),
-            "warning should explain incompatible output: {:?}",
-            operation.warnings
-        );
-        assert!(
-            operation.warnings[0].contains("try local encoding"),
-            "warning should suggest local encoding fallback: {:?}",
-            operation.warnings
-        );
-    }
 
-    #[tokio::test]
-    async fn test_execute_provider_sync_skips_unconfirmed_transcode_output() {
-        let mut server = mockito::Server::new_async().await;
-        let _stream = server
-            .mock("GET", "/rest/stream.view")
-            .match_query(mockito::Matcher::AllOf(vec![
-                mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
-                mockito::Matcher::UrlEncoded("format".into(), "mp3".into()),
-            ]))
-            .with_status(200)
-            .with_body(vec![1_u8, 2, 3, 4])
-            .expect(1)
-            .create_async()
-            .await;
+            stream.assert_async().await;
+            assert!(errors.is_empty(), "{format}/{content_type:?}: {errors:?}");
+            assert_eq!(
+                manager.get_current_device().await.unwrap().synced_items,
+                synced
+            );
+            let operation = operation_manager.get_operation(&operation_id).await.unwrap();
+            assert_eq!(operation.files_completed, 1);
+            if let Some(reason) = skip_reason {
+                assert!(synced.is_empty());
+                assert_eq!(operation.bytes_transferred, 0);
+                assert_eq!(operation.total_bytes, 0);
+                assert_eq!(operation.warnings.len(), 1);
+                assert!(
+                    operation.warnings[0].contains(reason),
+                    "{:?}",
+                    operation.warnings
+                );
+                assert!(operation.warnings[0].contains("try local encoding"));
+                continue;
+            }
 
-        let dir = tempfile::tempdir().unwrap();
-        let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
-        let operation_manager = Arc::new(SyncOperationManager::new());
-        let operation_id = "op-skip-unconfirmed".to_string();
-        operation_manager
-            .create_operation(operation_id.clone(), 1)
-            .await;
-        let delta = SyncDelta {
-            provenance_updates: std::collections::HashMap::new(),
-            blocked: vec![],
-            adds: vec![add_item_with_provider_format(
-                "song-flac",
-                "flac",
-                "audio/flac",
-                4,
-            )],
-            deletes: vec![],
-            id_changes: vec![],
-            unchanged: 0,
-            playlists: vec![],
-            pity_fired_servers: vec![],
-        };
-
-        let (synced, errors) = execute_test_provider_sync(
-            &delta,
-            dir.path(),
-            ProviderSyncSource {
-                local_encoding_servers: HashSet::new(),
-                provider: subsonic_provider(server.url()),
-                transcoding_profile: Some(generic_mp3_profile()),
-                providers_by_server: std::collections::HashMap::new(),
-            },
-            Arc::clone(&operation_manager),
-            operation_id.clone(),
-            Arc::clone(&manager),
-            device_io,
-        )
-        .await
-        .unwrap();
-
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(synced.is_empty(), "unconfirmed transcode must be skipped");
-        assert!(
-            manager
-                .get_current_device()
-                .await
-                .unwrap()
-                .synced_items
-                .is_empty(),
-            "unconfirmed output must stay out of the manifest"
-        );
-        let operation = operation_manager
-            .get_operation(&operation_id)
-            .await
-            .unwrap();
-        assert_eq!(operation.warnings.len(), 1);
-        assert!(
-            operation.warnings[0].contains("unconfirmed"),
-            "warning should explain unconfirmed output: {:?}",
-            operation.warnings
-        );
-        assert!(
-            operation.warnings[0].contains("try local encoding"),
-            "warning should suggest local encoding fallback: {:?}",
-            operation.warnings
-        );
+            assert_eq!(synced.len(), 1, "{content_type:?}");
+            assert!(synced[0].local_path.ends_with(".mp3"));
+            let path = dir.path().join(&synced[0].local_path);
+            let source = hifimule_daemon::source_audio::SourceDecoder::open(&path).unwrap();
+            assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::MP3);
+            assert_eq!(synced[0].size_bytes, path.metadata().unwrap().len());
+            assert!(operation.warnings.is_empty(), "{:?}", operation.warnings);
+        }
     }
 
     #[tokio::test]
