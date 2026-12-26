@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "license": "GPL-2.0-only",
+    "license": "GPL-3.0-or-later",
     "homepage": "https://github.com/HifiMule/HifiMule",
     "targets": ["deb", "appimage", "rpm"],
     "resources": {

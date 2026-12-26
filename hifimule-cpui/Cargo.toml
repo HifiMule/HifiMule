@@ -1,0 +1,31 @@
+[package]
+name = "hifimule-cpui"
+version.workspace = true
+description = "HifiMule UI on CPUI"
+authors = ["HifiMule"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "hifimule_cpui"
+
+[[bin]]
+name = "hifimule-cpui"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.45"
+# Pre-1.0 and young: minor versions may break the API, so upgrade on purpose.
+cpui = "=0.4.3"
+hifimule-i18n = { path = "../hifimule-i18n" }
+hifimule-lifecycle = { path = "../hifimule-lifecycle" }
+image = { workspace = true, features = ["webp"] }
+reqwest = { workspace = true, features = ["blocking"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+cpui-test = "=0.4.3"
+flate2 = "1"
+tempfile = "3.27.0"

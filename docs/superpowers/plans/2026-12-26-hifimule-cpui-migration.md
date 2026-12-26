@@ -1,0 +1,245 @@
+# HifiMule on CPUI: migration plan
+
+Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
+recommendations in section 2 stand. Phase 1 is implemented and waits for the go/no-go; phases 2 to 7
+have not started.
+
+### Phase 1 results
+
+Measured on an Apple M5 Pro, macOS 27.2, release build, window 1280 × 809 at scale 2, against
+`examples/fake_daemon.rs` with 5,000 albums and a 300 px cover each.
+
+| Criterion | Result |
+| --- | --- |
+| Scrolling at 2,500 px/s for 10 s | about 95 frames/s; work per frame median 10.8 ms, 99% 13.2 ms, worst 15.0 ms. Longest gap between frames 31.8 ms |
+| Memory, first 50 albums | 59 to 73 MB, against 132 to 138 MB for the installed 0.23.0 UI and its WebKit processes |
+| Memory, 5,000 albums loaded | 62 MB, against 685 MB |
+| Text and artwork look right | your call: `hifimule-cpui/tests/snapshots/macos` |
+| CI on Windows and Linux | job added, not run yet. Windows compiles and lints cleanly from the Mac, without linking or running; Linux is unverified |
+
+Memory is the footprint with the list at the top. The CPUI slice has only the library and the basket, so
+its figure will grow; the artwork cache alone may add up to 64 MB after scrolling. A 120 Hz display
+would need 8.3 ms a frame, which full-window scrolling at this size does not reach.
+
+CPUI 0.4.3 does not read the system's reduced-motion setting. The theme can turn motion off, so we read
+the setting ourselves in phase 6.
+
+## 1. Goal and scope
+
+Replace the Tauri/WebView UI with a native Rust UI built on
+[CPUI](https://github.com/DEEIX-AI/cpui), in a new crate `hifimule-cpui`, with the same screens and
+behaviour, talking to the existing `hifimule-daemon`, and shipped in installers that carry the daemon.
+
+**Same UI** means the same layout, wording, colours, features, keyboard paths and error states. It does
+not mean pixel identity: text rendering, control details and blur will differ (section 6).
+
+**Not in scope:** daemon features, RPC changes, redesign, mobile.
+
+`hifimule-ui` stays untouched and shippable until the last phase, so there is always a way back.
+
+### What exists today
+
+| Part | Size | Fate |
+|---|---|---|
+| TypeScript UI (`hifimule-ui/src`) | about 19,000 lines plus 3,258 of CSS | Rewritten in Rust |
+| Tauri shell (`src-tauri/src/lib.rs`) | about 1,600 lines | Startup, ownership and daemon launch logic ported; Tauri glue dropped |
+| `hifimule-lifecycle`, `hifimule-i18n` | shared crates | Reused as is (1,064 strings in 4 languages) |
+| `hifimule-daemon` | the backend | Reused; a few lines change in the debug UI launcher |
+| Installers | dmg, msi, nsis, deb, rpm, AppImage | Rebuilt without Tauri |
+
+There is no converter: every screen is rewritten by hand.
+
+## 2. Decisions for you
+
+My recommendation is what I will do if you validate without comment, except D1, which needs an answer.
+
+### D1. Licence (blocks distribution)
+
+HifiMule is declared `GPL-2.0-only`. CPUI is Apache-2.0 only. The FSF considers Apache-2.0
+incompatible with GPLv2, but compatible with GPLv3. Linking CPUI into a GPLv2-only program is
+therefore a problem as soon as binaries are distributed. This is not legal advice.
+
+- **A (recommended):** relicense to `GPL-3.0-or-later`. Git history shows you as the only author, so it
+  looks like your call alone. `rpodlib` and the other bundled parts need a check first.
+- **B:** keep GPLv2 and add a linking exception for CPUI.
+- **C:** develop on CPUI, but do not distribute until this is settled.
+
+The vendored `cpal` fork in the daemon is Apache-2.0 too, so the question already exists today.
+
+### D2. Accept CPUI's maturity?
+
+First release 28 November 2026, current version 0.4.3, 12 releases in 23 days, and minor versions may
+break the API. In its favour: Apache-2.0, published on crates.io, tested on macOS, Windows and Linux,
+with a headless UI test harness.
+
+**Recommended:** pin `=0.4.3` exactly, upgrade deliberately, and make phase 1 a real go/no-go gate.
+
+### D3. macOS minimum version
+
+The Tauri bundle declares macOS 10.15. CPUI requires **macOS 13**, which drops 10.15, 11 and 12.
+There is no workaround. Windows 10 and the Linux baseline are unaffected.
+
+### D4. Packaging tool
+
+- **A (recommended):** `cargo-packager`, the tool CPUI documents, for app, dmg, msi, nsis, deb and
+  AppImage, plus `nfpm` for **rpm**, which cargo-packager does not support.
+- **B:** drop rpm and use cargo-packager alone. Fedora users would lose their package.
+- **C:** keep the Tauri bundler just for packaging. Least installer change, but it keeps Node and Tauri
+  in the build and packages a non-Tauri app with a tool not designed for that.
+
+### D5. When does the old UI go?
+
+**Recommended:** both live side by side during the work, releases keep shipping Tauri, then one switch
+release ships CPUI. `hifimule-ui` is deleted only in a separate step you approve.
+
+## 3. Architecture
+
+```text
+hifimule-cpui (one process, no WebView, no Node)
+  main thread      CPUI event loop: draws screens from AppState
+  worker threads   RPC calls, image download and decode, polling
+        | results over a channel, then Waker::wake()
+        v
+  hifimule-daemon  JSON-RPC and /jellyfin/image on 127.0.0.1, bearer token
+```
+
+CPUI is immediate mode: each frame is a function of `AppState`. The UI thread never blocks on the
+network. Workers send messages, the app applies them in `update`, then redraws.
+
+```text
+hifimule-cpui/
+  Cargo.toml            cpui "=0.4.3" with jpeg and webp; dev-dependency cpui-test
+  src/main.rs           arguments, single UI ownership, window options
+  src/app.rs            AppState, routing, message handling
+  src/shell/            daemon discovery and launch, activation mailbox, launchd, tray support, logs
+  src/client/           typed RPC, owner validation, errors, stale-response guard
+  src/images.rs         bounded download queue and memory-limited decoded cache
+  src/state/            basket, basket estimate, autofill, playback, queue, sync capacity, snapshots
+  src/theme.rs          DESIGN.md tokens as a CPUI theme; bundled Inter font
+  src/widgets/          media card, capacity bar, play buttons, status, dialogs
+  src/screens/          splash, login, library, basket, playback, device, autofill, playlists, repair
+  packaging/            packager config, installer templates, icons, rpm config
+  tests/                screen tests and reference images
+```
+
+### Rules carried over from the current shell
+
+These are easy to lose and each gets a test:
+
+- One UI at a time through the existing ownership lock. A second launch activates the first.
+- Every request stays bound to the daemon instance verified at startup; never adopt a replacement.
+- Loopback only, no proxy, no redirects, bearer token, 16 MiB image limit.
+- Never log RPC parameters: they can carry passwords.
+- Answers from a previously selected server are discarded.
+- macOS: the daemon starts through `launchd`, not as a child. Otherwise it can lose Local Network
+  access once the UI exits.
+- `--smoke-id` acknowledgements remain, because the installer smoke tests depend on them.
+
+### Binary name
+
+Cargo cannot build two `hifimule-ui` executables in one workspace, so the crate builds `hifimule-cpui`.
+Packaging installs it **as `hifimule-ui`**. The daemon's release launcher, the installer upgrade logic
+and the smoke tests all look for that name, so they keep working. For development, the daemon's debug
+launcher gains an opt-in environment variable to open the CPUI build instead of `npm run tauri dev`.
+
+## 4. Sidecar and packaging
+
+The daemon does not need to change to be a sidecar, but the staging scripts do.
+
+1. **Staging.** `prepare-sidecar.mjs`, `bundle-macos-libs.mjs` and the Linux and Windows audio runtime
+   scripts write to hard-coded `hifimule-ui/src-tauri/...` folders. Give them a configurable output
+   folder, defaulting to today's, so both UIs can be packaged during the transition. Remove the
+   `npm ci` step from the CPUI path.
+2. **Contents.** `hifimule-ui`, `hifimule-daemon` and `mediacheck` go side by side, since the UI and
+   the daemon find each other in their own directory. FFmpeg and libmtp libraries keep their current
+   relative locations, as the daemon's library paths are compiled to them.
+3. **macOS.** Keep bundle id `hifimule.github.io`, the local network usage text and ad-hoc signing when
+   no certificate is configured. Sign inside out: libraries, daemon, mediacheck, then the app. Keep
+   Developer ID signing and notarization.
+4. **Windows.** Port the NSIS and WiX customisations: stop the daemon before upgrade, start at login,
+   record the install directory, set the shortcut identity. Remove WebView2. cargo-packager has no
+   documented NSIS hooks or MSI upgrade code setting, so we maintain our own templates. The MSI upgrade
+   code must be read from a released MSI and pinned, or upgrades would install a second copy.
+5. **Linux.** Remove the WebKitGTK and libsoup dependencies. GTK and AppIndicator **stay**, because the
+   daemon's tray uses them. Add the X11, Wayland, xkbcommon and fontconfig libraries. Keep the autostart
+   entry and the package name, so upgrades work.
+6. **CI.** Add a CPUI job that builds and tests on all three systems, then a manually triggered
+   candidate packaging run. The tag-driven release switches from `tauri-action` in phase 7 only.
+   Version bump, release contract tests and smoke tests follow.
+
+## 5. Phases
+
+Each phase ends with something runnable and a report to you. Commits stay yours: I stage the work and
+hand over the message.
+
+**Phase 1. Foundation and go/no-go gate**
+Crate skeleton, theme, Inter, startup, daemon launch, typed RPC, and one real slice: the splash screen,
+then a library grid with real artwork beside a resizable basket panel.
+*Continue only if:* a large library scrolls smoothly on your Mac, memory is measured and below the
+Tauri UI's, text and artwork look right to you, and CI builds on Windows and Linux. If not, we stop
+having spent little.
+
+**Phase 2. Packaging proof**
+A minimal installer per platform with the UI, daemon and mediacheck inside, passing the existing bundle
+verification scripts. This comes early on purpose: it is the second largest risk.
+
+**Phase 3. Connect and browse**
+Login for Jellyfin, Subsonic and Audiobookshelf, re-authentication, server hub, all browse modes,
+search, tracks, podcasts, details, context menus, and the startup failure and shutdown screens.
+
+**Phase 4. Basket, devices and sync**
+Basket with multi-server items, estimates, capacity bar, device setup and settings, device profiles,
+music scan, sync plan, progress, cancel, results, and repair, prune and relink.
+
+**Phase 5. Playback**
+Playback bar, queue, output choice, radio and selection settings, snapshots and exports, feedback.
+
+**Phase 6. Autofill, playlists and polish**
+Autofill editor, playlist curation, all four languages, keyboard and screen reader pass, reduced motion,
+compact windows, and a side-by-side review of every screen against Tauri.
+
+**Phase 7. Switch**
+Release workflow on CPUI, candidate installers, clean install and upgrade-from-0.23 tests on each
+platform, documentation. Deleting `hifimule-ui` is a separate step that needs your explicit approval.
+
+## 6. What will differ for users
+
+- **Unsynced local state.** The Tauri UI keeps the basket, language choice and pending snapshot saves in
+  the WebView's private storage. CPUI cannot reliably read that. New storage will be a file in the
+  HifiMule data folder. Baskets already saved to a device come back from the device; a basket that was
+  never saved to one must be rebuilt. If that matters, a last Tauri release can export this state.
+- **Blur** behind the playback bar and artwork badges becomes a solid translucent fill. CPUI has no
+  backdrop blur yet.
+- **Icons** come from CPUI's set where there is a match. The rest of the 37 or so icon names are redrawn
+  in the same style.
+- **Reduced motion.** I found no documentation that CPUI follows the system setting. If it does not, we
+  read it ourselves. Phase 1 confirms this.
+
+## 7. Testing
+
+- **Logic:** port the assertions of the existing UI tests (about 40 `.test.mjs` files in
+  `hifimule-ui/tests`, plus those in `scripts/tests`) to Rust unit tests alongside each state module.
+- **Screens:** `cpui-test` clicks and types by role and name, and compares reference images. A fake RPC
+  client supplies fixed data, so no daemon is needed.
+- **Shell:** port the existing Tauri shell tests for daemon startup, ownership and activation.
+- **End to end:** the current smoke scripts against real installers.
+- **Needs you:** real MTP and USB devices, your media servers, VoiceOver, and how it feels.
+
+What I can verify myself is this Mac. Windows and Linux are covered by CI plus your manual checks.
+
+## 8. Main risks
+
+| Risk | Response |
+|---|---|
+| CPUI changes or stalls, as a month-old project | Exact pin, thin wrappers in `widgets/`, phase 1 gate. Its licence allows a fork |
+| Large artwork grids are slow or memory-hungry on the CPU | Draw visible rows only, bounded cache, measured in phase 1 |
+| Upgrades leave two installs on Windows | Pinned upgrade code, tested from 0.23 in phase 7 |
+| Behaviour is lost in a 19,000-line rewrite | Port tests with each screen, side-by-side review in phase 6 |
+| The Tauri UI keeps changing meanwhile | Fixes only on `hifimule-ui` during the migration, each one listed for porting |
+
+## 9. Alternatives considered
+
+- **Keep Tauri.** No rewrite and no licence question, but WebView and Node stay.
+- **CPUI window hosting the existing web UI.** Not possible: CPUI has no web view.
+- **Direct replacement inside `hifimule-ui`.** Leaves nothing shippable for most of the work.
+- **New crate beside the old one (chosen).** Two UIs coexist for a while, but every step is reversible.
