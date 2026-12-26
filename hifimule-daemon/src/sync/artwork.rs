@@ -75,12 +75,14 @@ fn eligible_folder(
         return false;
     }
     let Some(root) = manifest.media_path(role).map(normalized_device_folder) else { return false };
-    let Some(root_identity) = identities.get(&root) else { return false };
     // Two-level roles require their creator folder below the root as well.
     let anchor = if !artist && role != MediaRole::Podcast {
         let Some((parent, _)) = folder.rsplit_once('/') else { return false };
         parent
     } else { folder };
+    // The whole device is the root, so every folder is already below it.
+    if root.is_empty() { return true; }
+    let Some(root_identity) = identities.get(&root) else { return false };
     if identities.get(anchor) == Some(root_identity) { return false; }
     let mut ancestor = anchor.rsplit_once('/').map(|(parent, _)| parent);
     while let Some(parent) = ancestor {
@@ -977,6 +979,18 @@ mod tests {
         assert!(!eligible_folder("Media/Books/Author/Title", MediaRole::Podcast, false, &manifest, &identities));
         assert!(!eligible_folder("Media/Books/Other", MediaRole::Podcast, false, &manifest, &identities));
         assert!(!eligible_folder("Outside/Author", MediaRole::Audiobook, true, &manifest, &identities));
+    }
+    #[test]
+    fn artwork_is_eligible_when_music_uses_the_whole_device() {
+        let manifest = DeviceManifest { podcast_path: Some("Podcasts".into()), ..Default::default() };
+        let identities: HashMap<String, String> = [
+            ("Podcasts", "podcasts"), ("Artist", "artist"), ("Artist/Album", "album"),
+        ].into_iter().map(|(path, id)| (path.into(), id.into())).collect();
+        assert!(eligible_folder("Artist", MediaRole::Music, true, &manifest, &identities));
+        assert!(eligible_folder("Artist/Album", MediaRole::Music, false, &manifest, &identities));
+        assert!(!eligible_folder("Artist", MediaRole::Music, false, &manifest, &identities));
+        assert!(!eligible_folder("Podcasts", MediaRole::Music, true, &manifest, &identities));
+        assert!(!eligible_folder("Artist", MediaRole::Podcast, false, &manifest, &identities));
     }
     async fn fixture(
         root: &Path,

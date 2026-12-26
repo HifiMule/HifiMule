@@ -483,6 +483,12 @@ impl DeviceManifest {
                 }
             })
     }
+    /// Device-relative music folder. Setup stores no managed path when the user
+    /// chose the entire device, so that case is the device root (`""`).
+    pub fn music_folder(&self) -> &str {
+        self.managed_paths.first().map_or("", String::as_str)
+    }
+
     pub fn media_path(&self, role: MediaRole) -> Option<&str> {
         let override_path = match role {
             MediaRole::Music => None,
@@ -491,7 +497,7 @@ impl DeviceManifest {
         };
         override_path
             .filter(|path| !path.trim().is_empty())
-            .or_else(|| self.managed_paths.first().map(String::as_str))
+            .or_else(|| Some(self.music_folder()))
     }
 
     pub fn media_paths(&self) -> Vec<&str> {
@@ -1005,10 +1011,9 @@ pub async fn cleanup_tmp_files(
     managed_paths: &[String],
 ) -> Result<usize> {
     let mut count = 0;
-    // Sweep device root ("") plus all managed paths. managed_paths never contains "" because
-    // initialize_device validates folder_path is non-empty before adding it.
+    // Sweep device root ("") plus all managed paths; music itself may use the root.
     let paths: Vec<&str> = std::iter::once("")
-        .chain(managed_paths.iter().map(|s| s.as_str()))
+        .chain(managed_paths.iter().map(|s| s.as_str()).filter(|path| !path.is_empty()))
         .collect();
     for path_str in paths {
         let entries = match device_io.list_files(path_str).await {
@@ -2630,6 +2635,7 @@ impl DeviceManager {
             .map(|m| {
                 m.media_paths()
                     .into_iter()
+                    .filter(|path| !path.is_empty())
                     .map(str::to_string)
                     .collect::<Vec<_>>()
             })
@@ -2744,9 +2750,13 @@ impl DeviceManager {
             None => return Ok(None),
         };
 
+        // Music may use the entire device, which also holds unrelated user files.
+        let media_paths = manifest.media_paths();
+        let whole_device = media_paths.contains(&"");
+
         // Collect all actual files on disk within managed paths
         let mut on_disk_files: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for managed_path in manifest.media_paths() {
+        for managed_path in media_paths {
             let full_path = device_path.join(managed_path);
             if let Ok(meta) = tokio::fs::symlink_metadata(&full_path).await {
                 if !meta.is_dir() {
@@ -2823,6 +2833,12 @@ impl DeviceManager {
         let orphaned: Vec<DiscrepancyItem> = on_disk_files
             .iter()
             .filter(|path| !manifest_paths.contains(path.as_str()))
+            // Only music can be relinked; leave out photos, trash and system files.
+            .filter(|path| {
+                !whole_device
+                    || (crate::device_music_scan::audio_file(path)
+                        && !path.split('/').any(|part| part.starts_with('.') || is_system_folder(part)))
+            })
             .map(|path| {
                 let file_name = Path::new(path)
                     .file_name()

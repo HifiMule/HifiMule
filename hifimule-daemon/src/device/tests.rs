@@ -2274,6 +2274,37 @@ async fn test_get_discrepancies_orphaned_file() {
 }
 
 #[tokio::test]
+async fn discrepancies_with_empty_music_folder_inspect_the_whole_device() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("Artist/Album")).unwrap();
+    fs::create_dir_all(root.join("DCIM")).unwrap();
+    fs::create_dir_all(root.join(".Trashes")).unwrap();
+    fs::create_dir_all(root.join(".38 Special")).unwrap();
+    fs::write(root.join(".38 Special/dotted.flac"), b"audio").unwrap();
+    fs::write(root.join("Artist/Album/kept.flac"), b"audio").unwrap();
+    fs::write(root.join("Artist/Album/moved.flac"), b"audio").unwrap();
+    fs::write(root.join("DCIM/photo.jpg"), b"photo").unwrap();
+    fs::write(root.join(".Trashes/trash.flac"), b"audio").unwrap();
+    let mut manifest = make_manifest("whole-device", "MSC");
+    manifest.managed_paths.clear();
+    manifest.synced_items = serde_json::from_str(r#"[
+        {"providerItemId":"kept","name":"Kept","localPath":"Artist/Album/kept.flac","sizeBytes":5,"syncedAt":"before"},
+        {"providerItemId":"dotted","name":"Dotted","localPath":".38 Special/dotted.flac","sizeBytes":5,"syncedAt":"before"},
+        {"providerItemId":"gone","name":"Gone","localPath":"Artist/Album/gone.flac","sizeBytes":5,"syncedAt":"before"}
+    ]"#).unwrap();
+    write_manifest(msc(root), &manifest).await.unwrap();
+    let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
+    manager.handle_device_detected(root.to_path_buf(), manifest, msc(root)).await.unwrap();
+
+    let found = manager.get_discrepancies().await.unwrap().unwrap();
+    let paths = |items: &[DiscrepancyItem]| items.iter().map(|i| i.local_path.clone()).collect::<Vec<_>>();
+    assert_eq!(paths(&found.missing), ["Artist/Album/gone.flac"]);
+    // Only music can be relinked; the user's other files are not HifiMule's concern.
+    assert_eq!(paths(&found.orphaned), ["Artist/Album/moved.flac"]);
+}
+
+#[tokio::test]
 async fn test_get_discrepancies_no_issues() {
     let dir = tempdir().unwrap();
     let root = dir.path();
