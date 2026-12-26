@@ -8,6 +8,7 @@ pub const APP_BG_END: Color = Color::hex(0x0a0d16);
 pub const LIBRARY_BG: Color = Color::hex(0x151d31).alpha(0.86);
 pub const HEADER_BG: Color = Color::hex(0x141d31).alpha(0.95);
 pub const BROWSE_BAR_BG: Color = Color::hex(0x1a273b).alpha(0.96);
+pub const BAR_BG: Color = Color::hex(0x151d31).alpha(0.96);
 pub const QUICK_NAV_BG: Color = Color::hex(0x1e293b).alpha(0.92);
 pub const BASKET_BG: Color = Color::hex(0x0c1221).alpha(0.94);
 pub const SURFACE: Color = Color::hex(0x24252b);

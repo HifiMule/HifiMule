@@ -1,7 +1,7 @@
 # HifiMule on CPUI: migration plan
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
-recommendations in section 2 stand. Phases 1 to 3 are implemented. Phases 4 to 7
+recommendations in section 2 stand. Phases 1 to 5 are implemented. Phases 6 and 7
 have not started.
 
 ### Phase 1 results
@@ -100,6 +100,31 @@ what a sync tells screen readers (6), and listening as a destination (5).
 
 Small differences that stay: profiles and repair open as wide panels at the side, since CPUI's dialogs
 have one width; the watch and memory card icons are stand-ins.
+
+### Phase 5 results
+
+The playback bar, the queue, the choice of output, radio and its settings, listening snapshots, their
+exports and like or dislike work.
+
+- **Real daemon.** Tried in an empty profile, with silent tracks from a small made-up Subsonic server and
+  a disk image as the player: playing an album, reordering the queue, pausing, going to the next track,
+  saving a snapshot, adding it to the basket, replacing the basket with it, and starting a radio. Nothing
+  was tried yet with a real music server, and nobody has listened to the sound.
+- **What that found.** The queue stayed empty: the daemon wants to know which track is current, and the
+  made-up daemon of the tests did not check it. Both are fixed.
+- **An older fault, in the daemon.** Confirming "Save to server playlists" froze it, for both interfaces.
+  Corrected in `66f1bd4f`. With that correction the playlist is made and confirmed.
+- **Compared with the current UI.** The bar, the queue page and the saved snapshots were put side by side
+  with it.
+- **Speed.** The scroll test on 5,000 artists: 8.2 ms of work per frame (median), 10.0 ms (99%).
+- **Systems.** Lint is clean on macOS, Windows and Linux. The tests pass on macOS and Linux; one test of the
+  auto-fill card failed once on Linux and not again in 98 repeats.
+
+A save that was not confirmed is kept in `ui-snapshot-save.json`, in the HifiMule data folder, and
+finished at the next start.
+
+Small differences that stay: dates read `2026-12-26 22:07` whatever the language, until phase 6; the
+browser's confirmation boxes are now dialogs of the program.
 
 ## 1. Goal and scope
 

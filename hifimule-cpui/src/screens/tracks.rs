@@ -9,6 +9,7 @@ use crate::state::tracks::{Part, Tracks};
 use crate::theme;
 use crate::widgets::item_row::{DISC, Marks, check, edge, item_row};
 use crate::widgets::media_card::{basket_button, playlist_button, playlist_menu};
+use crate::widgets::play_buttons::play_buttons;
 
 const ROW: f32 = 34.0;
 const TRACK_ROW: f32 = 60.0;
@@ -35,7 +36,7 @@ pub fn tracks(ui: &mut Ui<'_>, tracks: &Tracks, side: f32, cx: &mut Cx<'_>) {
         .w_fill()
         .px(side)
         .children(|ui| rule(ui, theme::BORDER_SOFT));
-    bulk_bar(ui, &tracks.selection, side, cx);
+    bulk_bar(ui, &tracks.selection, &tracks.tracks.items, side, cx);
     let body = ui.column().w_fill().h_fill().px(side).pt(8);
     body.children(|ui| list(ui, tracks, cx));
 }
@@ -65,13 +66,15 @@ fn picker(ui: &mut Ui<'_>, tracks: &Tracks, part: Part, cx: &mut Cx<'_>) {
                 ui.list(count).fill().row_height(ROW).show(|ui, row| {
                     near_end |= row + AHEAD >= count;
                     if row == 0 {
-                        if pick_row(ui, &cx.t(all), picked.is_none(), true) {
+                        if pick_row(ui, &cx.t(all), picked.is_none(), None, cx) {
                             cx.act(pick(None));
                         }
                     } else if let Some(item) = panel.items.get(row - 1) {
                         let current = picked.as_ref() == Some(&item.id);
-                        let pressed =
-                            ui.key(&item.id, |ui| pick_row(ui, &item.name, current, false));
+                        let pressed = ui.key(&item.id, |ui| {
+                            let album = (part == Part::Albums).then_some(item);
+                            pick_row(ui, &item.name, current, Some(album), cx)
+                        });
                         if pressed {
                             cx.act(pick(Some(item.id.clone())));
                         }
@@ -98,16 +101,29 @@ fn picker(ui: &mut Ui<'_>, tracks: &Tracks, part: Part, cx: &mut Cx<'_>) {
     });
 }
 
-fn pick_row(ui: &mut Ui<'_>, name: &str, current: bool, every: bool) -> bool {
+/// A row to pick. `item` is absent for the one that stands for all, and holds an album to play.
+fn pick_row(
+    ui: &mut Ui<'_>,
+    name: &str,
+    current: bool,
+    item: Option<Option<&Item>>,
+    cx: &mut Cx<'_>,
+) -> bool {
     let row = ui.row().w_fill().h(ROW).items_center();
     let row = row.bg(theme::ACCENT.alpha(if current { 0.1 } else { 0.0 }));
     let row = row.hover(|style| style.bg(theme::FILL_HOVER));
     let ((), row) = row.children_with_response(|ui| {
         edge(ui, if current { 0.8 } else { 0.0 });
-        ui.row().w_fill().pl(10).pr(12).children(|ui| {
-            let name = ui.text(name).text_size(14).truncate();
-            if every {
+        let row = ui.row().w_fill().pl(10).pr(12).items_center();
+        row.children(|ui| {
+            let name = ui.text(name).text_size(14).truncate().w_fill();
+            if item.is_none() {
                 name.italic();
+            } else {
+                drop(name);
+            }
+            if let Some(Some(album)) = item {
+                play_buttons(ui, album, cx);
             }
         });
     });
@@ -192,6 +208,7 @@ fn track_row(
                 subtitle.text_color(theme::INK.alpha(0.7));
             }
         });
+        play_buttons(ui, item, cx);
         basket_button(ui, item, DISC, cx);
         playlist_button(ui, item, cx);
     });

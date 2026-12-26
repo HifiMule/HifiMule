@@ -4,8 +4,11 @@ use std::ops::Range;
 
 use cpui::{IconName, Response, Theme, Ui};
 
+use super::player::Do;
 use super::{Action, Cx, empty, notice, rule, waiting};
+use crate::app::player::QUEUE_AT_ONCE;
 use crate::state::library::{Content, Item, Library, Mode, Target, View};
+use crate::state::player::Press;
 use crate::state::selection::Selection;
 use crate::text::Strings;
 use crate::theme;
@@ -13,6 +16,7 @@ use crate::widgets::item_row::{DISC, Marks, check, item_row, words};
 use crate::widgets::media_card::{
     artwork, basket_button, media_card, playlist_button, playlist_menu,
 };
+use crate::widgets::play_buttons::play_buttons;
 
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#";
 /// How tall a row of the list is.
@@ -84,7 +88,7 @@ pub fn library(
     if library.shows_quick_nav() {
         quick_nav(ui, library, sizes.side, cx);
     }
-    bulk_bar(ui, &library.selection, sizes.side, cx);
+    bulk_bar(ui, &library.selection, &library.shown.items, sizes.side, cx);
     if library.shown.items.is_empty() {
         placeholder(ui, library, cx);
         return None;
@@ -206,16 +210,29 @@ fn lines(library: &Library, columns: usize) -> Vec<Line> {
     lines
 }
 
-pub fn header(ui: &mut Ui<'_>, side: f32, text: &Strings, servers: impl FnOnce(&mut Ui<'_>)) {
+/// The servers have no place beside what plays.
+pub fn header(
+    ui: &mut Ui<'_>,
+    side: f32,
+    text: &Strings,
+    playing: bool,
+    servers: impl FnOnce(&mut Ui<'_>),
+) {
     let header = ui.row().w_fill().px(side).pt(32).pb(22.4).gap(16);
     header.bg(theme::HEADER_BG).children(|ui| {
         ui.column().w_fill().gap(4).children(|ui| {
+            if playing {
+                ui.title(text.get("playback.playing_title"));
+                return;
+            }
             ui.title(text.get("ui.library.title"));
             ui.text(text.get("ui.library.subtitle"))
                 .font_semibold()
                 .text_color(theme::INK.alpha(0.88));
         });
-        servers(ui);
+        if !playing {
+            servers(ui);
+        }
     });
     rule(ui, theme::BORDER_FAINT);
 }
@@ -411,7 +428,13 @@ fn quick_nav(ui: &mut Ui<'_>, library: &Library, side: f32, cx: &mut Cx<'_>) {
 }
 
 /// What can be done with the rows checked.
-pub fn bulk_bar(ui: &mut Ui<'_>, selection: &Selection, side: f32, cx: &mut Cx<'_>) {
+pub fn bulk_bar(
+    ui: &mut Ui<'_>,
+    selection: &Selection,
+    items: &[Item],
+    side: f32,
+    cx: &mut Cx<'_>,
+) {
     if selection.is_empty() {
         return;
     }
@@ -434,6 +457,7 @@ pub fn bulk_bar(ui: &mut Ui<'_>, selection: &Selection, side: f32, cx: &mut Cx<'
                     cx.act(Action::SelectionToPlaylist);
                 }
             }
+            queue_button(ui, selection, items, cx);
             ui.spacer();
             let clear = ui.button(cx.t("library.selection.clear")).small().link();
             if clear.clicked() {
@@ -441,6 +465,26 @@ pub fn bulk_bar(ui: &mut Ui<'_>, selection: &Selection, side: f32, cx: &mut Cx<'
             }
         });
     });
+}
+
+/// Adds what is checked to what plays next, if it is all tracks and not too many.
+fn queue_button(ui: &mut Ui<'_>, selection: &Selection, items: &[Item], cx: &mut Cx<'_>) {
+    let count = selection.len();
+    let label = if count > QUEUE_AT_ONCE {
+        let count = count.to_string();
+        let key = "playback.queue_limit_selection";
+        cx.text.with(key, &[("count", &count)])
+    } else {
+        cx.t("playback.add_selection_to_queue")
+    };
+    let tracks = selection
+        .of(items)
+        .all(|item| item.kind == "Audio" && (item.server_id.is_some() || cx.playing.server));
+    let waits = cx.playing.pressed.contains(&(Press::Queue, String::new()));
+    let add = ui.button(label).small().outline().loading(waits);
+    if add.disabled(count > QUEUE_AT_ONCE || !tracks).clicked() {
+        cx.act(Action::Player(Do::QueueSelection));
+    }
 }
 
 /// How a click on a row that can be checked is meant.
@@ -482,6 +526,7 @@ fn list_row(
             let thumb = ui.stack().size(36, 36).rounded(3).overflow_hidden();
             thumb.children(|ui| artwork(ui, item.cover.as_deref(), 36.0, item.kind, cx.images));
             words(ui, &item.name, item.subtitle.as_deref());
+            play_buttons(ui, item, cx);
             playlist_button(ui, item, cx);
             basket_button(ui, item, DISC, cx);
         })

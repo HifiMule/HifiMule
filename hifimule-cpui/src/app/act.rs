@@ -284,11 +284,12 @@ impl HifiMule {
                 self.spawn(|daemon| Message::Tray(daemon.tray_support()));
             }
             Action::HideTray => self.guidance = None,
+            Action::Player(act) => self.play(act),
         }
     }
 
     /// The rows checked on the screen shown, and what they are of.
-    fn selection(&mut self) -> (&mut Selection, &[Item]) {
+    pub(super) fn selection(&mut self) -> (&mut Selection, &[Item]) {
         if self.library.mode == Some(Mode::Tracks) {
             (&mut self.tracks.selection, &self.tracks.tracks.items)
         } else {

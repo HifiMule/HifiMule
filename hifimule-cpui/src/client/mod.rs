@@ -63,7 +63,17 @@ impl Client {
             request = request.timeout(hifimule_lifecycle::HEALTH_TIMEOUT);
         } else if matches!(
             method,
-            "get_daemon_state" | "sync_get_operation_status" | "playback.listSnapshots"
+            "get_daemon_state"
+                | "sync_get_operation_status"
+                | "playback.getSession"
+                | "playback.listOutputs"
+                | "playback.listLiveReports"
+                | "playback.getFeedback"
+                | "playback.saveSnapshot"
+                | "playback.getSnapshot"
+                | "playback.listSnapshots"
+                | "playback.listSnapshotEntries"
+                | "playback.getSnapshotPlaylistExport"
         ) {
             // Polling must settle, so that the next poll can recover.
             request = request.timeout(POLL_TIMEOUT);

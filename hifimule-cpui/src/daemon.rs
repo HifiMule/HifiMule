@@ -1,5 +1,6 @@
 //! What the interface needs from the world outside it, so that tests can stand in for it.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use hifimule_lifecycle::LifecycleStatus;
@@ -9,6 +10,7 @@ use crate::client::{Client, RpcError};
 use crate::shell::log::ui_log;
 use crate::shell::startup::StartupCoordinator;
 use crate::shell::tray_support::{TraySupport, probe};
+use crate::state::saves::KEPT;
 
 /// Every method but `status`, `retry` and `close` may block: call them from a worker thread.
 pub trait Daemon: Send + Sync + 'static {
@@ -25,6 +27,10 @@ pub trait Daemon: Send + Sync + 'static {
     /// What was last kept of a basket on this computer.
     fn kept_basket(&self) -> Option<Value>;
     fn keep_basket(&self, basket: &Value);
+    /// What was asked to be saved without it being known what came of it.
+    fn kept_save(&self) -> Result<Option<Value>, String>;
+    /// Keeps such a request, or forgets the last one.
+    fn keep_save(&self, request: Option<&Value>) -> Result<(), String>;
     /// The window shows that the daemon is quitting.
     fn report_shutdown(&self, shutdown: &str);
     fn acknowledge_activation(&self, request: &str);
@@ -57,15 +63,49 @@ impl LocalDaemon {
 /// Where the basket is kept, beside what the daemon keeps there.
 const BASKET: &str = "ui-basket.json";
 
+/// Where a request to save what is listened to is kept until its result is known.
+const SAVE: &str = "ui-snapshot-save.json";
+
 fn read_basket(folder: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(folder.join(BASKET)).ok()?).ok()
 }
 
 /// All of it or nothing: what was there before stays until the new one is complete.
+fn write_file(folder: &Path, name: &str, content: &Value) -> std::io::Result<()> {
+    let new = folder.join(format!("{name}.new"));
+    let mut file = std::fs::File::create(&new)?;
+    file.write_all(content.to_string().as_bytes())?;
+    // The name must not get there before the content does.
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&new, folder.join(name))
+}
+
 fn write_basket(folder: &Path, basket: &Value) -> std::io::Result<()> {
-    let new = folder.join(format!("{BASKET}.new"));
-    std::fs::write(&new, basket.to_string())?;
-    std::fs::rename(&new, folder.join(BASKET))
+    write_file(folder, BASKET, basket)
+}
+
+fn read_save(folder: &Path) -> Result<Option<Value>, String> {
+    let kept = match std::fs::read(folder.join(SAVE)) {
+        Ok(kept) => kept,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if kept.len() > KEPT {
+        return Err("the record is too long".into());
+    }
+    let kept = serde_json::from_slice(&kept).map_err(|error| error.to_string())?;
+    Ok(Some(kept))
+}
+
+fn write_save(folder: &Path, request: Option<&Value>) -> std::io::Result<()> {
+    match request {
+        Some(request) => write_file(folder, SAVE, request),
+        None => match std::fs::remove_file(folder.join(SAVE)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        },
+    }
 }
 
 impl Daemon for LocalDaemon {
@@ -118,6 +158,21 @@ impl Daemon for LocalDaemon {
         if let Err(error) = write_basket(app_data, basket) {
             ui_log(&format!("Could not keep the basket: {error}"));
         }
+    }
+
+    fn kept_save(&self) -> Result<Option<Value>, String> {
+        let folder = self.app_data.as_ref().ok_or("there is no data folder")?;
+        read_save(folder).inspect_err(|error| {
+            ui_log(&format!("Could not read the request to save: {error}"));
+        })
+    }
+
+    fn keep_save(&self, request: Option<&Value>) -> Result<(), String> {
+        let folder = self.app_data.as_ref().ok_or("there is no data folder")?;
+        write_save(folder, request).map_err(|error| {
+            ui_log(&format!("Could not keep the request to save: {error}"));
+            error.to_string()
+        })
     }
 
     fn report_shutdown(&self, shutdown: &str) {
@@ -179,6 +234,18 @@ mod tests {
         }
         std::fs::write(folder.join(BASKET), "{ half").unwrap();
         assert_eq!(read_basket(&folder), None);
+
+        assert_eq!(read_save(&folder), Ok(None));
+        write_save(&folder, None).unwrap();
+        let request = json!({ "version": 1 });
+        write_save(&folder, Some(&request)).unwrap();
+        assert_eq!(read_save(&folder), Ok(Some(request)));
+        write_save(&folder, None).unwrap();
+        assert_eq!(read_save(&folder), Ok(None));
+        std::fs::write(folder.join(SAVE), "{ half").unwrap();
+        assert!(read_save(&folder).is_err());
+        std::fs::write(folder.join(SAVE), " ".repeat(KEPT + 1)).unwrap();
+        assert!(read_save(&folder).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

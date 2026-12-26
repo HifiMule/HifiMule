@@ -94,6 +94,7 @@ impl HifiMule {
     fn begin_sync(&mut self, force: bool) {
         let ready = !self.desk.is_loading();
         let device = self.desk.devices.device_id().map(str::to_owned);
+        let ready = ready && !self.desk.is_exporting();
         if !ready || device.is_none() || !self.sync.begin(force) {
             return;
         }
@@ -111,6 +112,11 @@ impl HifiMule {
 
     pub(super) fn sync_cannot_go(&mut self) {
         self.sync_failed(&self.text.get("basket.save_failed"));
+    }
+
+    /// Something else was asked for before it began.
+    pub(super) fn sync_gives_way(&mut self) {
+        self.end_sync();
     }
 
     fn sync_failed(&mut self, message: &str) {

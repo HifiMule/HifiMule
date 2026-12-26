@@ -4,12 +4,16 @@ pub mod basket;
 pub mod device;
 pub mod library;
 pub mod login;
+pub mod player;
+pub mod playing;
 pub mod playlists;
 pub mod podcasts;
 pub mod profiles;
+pub mod radio;
 pub mod repair;
 pub mod servers;
 pub mod shutdown;
+pub mod snapshots;
 pub mod splash;
 pub mod sync;
 pub mod tracks;
@@ -25,6 +29,7 @@ use crate::state::manager::Next;
 use crate::state::tracks::Part;
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::play_buttons::Playing;
 
 /// What the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +136,7 @@ pub enum Action {
     CloseWindow,
     CheckTray,
     HideTray,
+    Player(player::Do),
 }
 
 /// What every screen needs beside its own state.
@@ -141,6 +147,7 @@ pub struct Cx<'a> {
     pub writes_playlists: bool,
     /// Items being looked up before they go into the basket.
     pub adding: &'a std::collections::HashSet<String>,
+    pub playing: Playing<'a>,
     pub actions: Vec<Action>,
 }
 

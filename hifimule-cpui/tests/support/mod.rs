@@ -41,6 +41,9 @@ pub struct Fake {
     pub opened_for: Mutex<Option<&'static str>>,
     /// The file of the basket on this computer.
     pub kept: Mutex<Option<Value>>,
+    /// The file of a request to save, and whether that file cannot be used.
+    pub kept_save: Mutex<Option<Value>>,
+    pub no_record: AtomicBool,
 }
 
 impl Default for Fake {
@@ -59,6 +62,8 @@ impl Default for Fake {
             started: AtomicBool::new(false),
             opened_for: Mutex::default(),
             kept: Mutex::default(),
+            kept_save: Mutex::default(),
+            no_record: AtomicBool::new(false),
         }
     }
 }
@@ -154,8 +159,11 @@ impl Daemon for Fake {
             let instead = self.instead.lock().unwrap().get(method).cloned();
             return instead.unwrap_or(Ok(json!({ "data": { "status": "ok", "shutdown": null } })));
         }
-        let call = (method.to_owned(), params.clone());
-        self.calls.lock().unwrap().push(call);
+        // So is this, twice.
+        if method != "playback.getSession" {
+            let call = (method.to_owned(), params.clone());
+            self.calls.lock().unwrap().push(call);
+        }
         while self.held.lock().unwrap().contains(method) {
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -187,6 +195,21 @@ impl Daemon for Fake {
 
     fn keep_basket(&self, basket: &Value) {
         *self.kept.lock().unwrap() = Some(basket.clone());
+    }
+
+    fn kept_save(&self) -> Result<Option<Value>, String> {
+        if self.no_record.load(Ordering::Relaxed) {
+            return Err("the disk is gone".into());
+        }
+        Ok(self.kept_save.lock().unwrap().clone())
+    }
+
+    fn keep_save(&self, request: Option<&Value>) -> Result<(), String> {
+        if self.no_record.load(Ordering::Relaxed) {
+            return Err("the disk is gone".into());
+        }
+        *self.kept_save.lock().unwrap() = request.cloned();
+        Ok(())
     }
 
     fn acknowledge_activation(&self, _request: &str) {}

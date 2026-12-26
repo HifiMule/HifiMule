@@ -6,7 +6,8 @@
 //! ```
 //!
 //! The number is of artists and of albums. Add `all` to answer them at once instead of page by page, as
-//! if "Load more" had been pressed to the end, and `empty` to begin without a server. Nothing is
+//! if "Load more" had been pressed to the end, `empty` to begin without a
+//! server, and `playing` to have something played and something saved. Nothing is
 //! read from or written to a real library.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -44,6 +45,11 @@ fn main() {
     } else {
         let more = [server("2", "books"), server("3", "podcasts")];
         library.servers.lock().unwrap().extend(more);
+    }
+    if said("playing") {
+        let mut player = world::player::Player::playing(120, 3);
+        player.save("Evening", &world::player::uuid(90));
+        *library.player.lock().unwrap() = player;
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut owner = OwnerGuard::acquire(&folder).unwrap();
@@ -90,7 +96,7 @@ fn serve(stream: TcpStream, owner: &OwnerDescriptor, library: &World) -> std::io
         } else {
             let request: Value = serde_json::from_slice(&body).unwrap_or_default();
             let method = request["method"].as_str().unwrap_or_default();
-            if method != "daemon.health" {
+            if !matches!(method, "daemon.health" | "playback.getSession") {
                 println!("{method}");
             }
             let answer = match answer(method, &request["params"], owner, library) {

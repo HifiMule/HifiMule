@@ -19,6 +19,7 @@ use crate::state::capacity::{Capacity, Size, Storage};
 use crate::state::devices::{Devices, Folders, Pipeline, Place};
 use crate::state::estimate::{Estimate, Estimates};
 use crate::state::keeper::{Keeper, Rescue, Saved};
+use crate::state::snapshots::Into;
 use crate::text::describe_error;
 
 /// Between two looks at the devices.
@@ -36,12 +37,14 @@ pub(super) enum Going {
     /// The device in the setup dialog.
     Setup,
     Sync,
+    /// Something saved goes into the basket of this device.
+    Export(String, Into),
 }
 
 /// What a request that changes the device was for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wrote {
-    Place,
+    Place(Place),
     Pipeline,
     AutoSync,
 }
@@ -68,10 +71,12 @@ pub struct Desk {
     /// The basket of this device is being read.
     reading: Option<String>,
     going: Option<Going>,
+    /// The basket is being made from something saved: nothing else changes it.
+    pub(super) exporting: bool,
     /// What was chosen here, while the basket is read again after a conflict.
     rescue: Option<Rescue>,
     /// Requests under way that change what the daemon says.
-    writes: usize,
+    pub(super) writes: usize,
     save_timed: bool,
     /// Counts what makes earlier looks at the devices outdated.
     turn: Arc<AtomicU64>,
@@ -93,6 +98,18 @@ impl Desk {
 
     pub fn is_going(&self) -> bool {
         matches!(self.going, Some(Going::To(_)))
+    }
+
+    /// What waits to go into the basket stays out of it.
+    pub(super) fn stop_export(&mut self) {
+        let waits = |going: &mut Going| matches!(going, Going::Export(..));
+        if self.going.take_if(waits).is_some() {
+            self.exporting = false;
+        }
+    }
+
+    pub fn is_exporting(&self) -> bool {
+        self.exporting
     }
 
     /// Stands for the present selection and all that its size depends on.
@@ -356,6 +373,12 @@ impl HifiMule {
     }
 
     /// The basket of the device chosen, read again.
+    /// What was chosen here and did not get to the device is looked at against what it holds.
+    pub(super) fn read_again(&mut self) {
+        self.desk.rescue = self.desk.keeper.rescue(&self.basket);
+        self.reread();
+    }
+
     fn reread(&mut self) {
         self.desk.keeper.forget();
         self.basket.forget();
@@ -420,6 +443,10 @@ impl HifiMule {
 
     /// Whether something can be chosen; says why if not.
     pub(super) fn admits(&mut self) -> bool {
+        if self.desk.exporting {
+            self.say(self.text.get("playback.snapshots.basket.planning"));
+            return false;
+        }
         let open = self.desk.is_open();
         if !open {
             self.complain(self.text.get("basket.no_device_connected"));
@@ -467,12 +494,16 @@ impl HifiMule {
                     // What the device holds is not what was seen when the sync was asked for.
                     self.sync_cannot_go();
                 }
-                self.desk.rescue = self.desk.keeper.rescue(&self.basket);
-                return self.reread();
+                if matches!(self.desk.going, Some(Going::Export(..))) {
+                    self.desk.going = None;
+                    self.export_cannot_go("basket.changed_elsewhere");
+                }
+                return self.read_again();
             }
             Saved::Failed => match self.desk.going.take() {
                 Some(Going::Setup) => self.setup_cannot_go(),
                 Some(Going::Sync) => self.sync_cannot_go(),
+                Some(Going::Export(..)) => self.export_cannot_go("basket.save_failed"),
                 _ => self.complain(self.text.get("basket.save_failed")),
             },
             Saved::Done => {}
@@ -553,11 +584,19 @@ impl HifiMule {
     }
 
     pub(super) fn go_to(&mut self, going: Going) {
-        self.desk.going = Some(going);
+        match self.desk.going.replace(going) {
+            Some(Going::Export(..)) => {
+                self.export_cannot_go("playback.snapshots.basket.unavailable");
+            }
+            Some(Going::Setup) => self.setup_cannot_go(),
+            Some(Going::Sync) => self.sync_gives_way(),
+            Some(Going::To(_)) | None => {}
+        }
         self.go();
     }
 
-    fn go(&mut self) {
+    /// Does what waits, if it can be done now.
+    pub(super) fn go(&mut self) {
         // One change at a time: the last one asked for is the one that stays.
         if self.desk.going.is_none() || self.desk.writes > 0 {
             return;
@@ -568,10 +607,12 @@ impl HifiMule {
         }
         match self.desk.going.take() {
             Some(Going::To(place)) => {
-                self.write(Wrote::Place, "destination.select", place.select());
+                let params = place.select();
+                self.write(Wrote::Place(place), "destination.select", params);
             }
             Some(Going::Setup) => self.setup_can_go(),
             Some(Going::Sync) => self.sync_can_go(),
+            Some(Going::Export(device, into)) => self.export_can_go(&device, into),
             None => {}
         }
     }
@@ -585,10 +626,17 @@ impl HifiMule {
         self.desk.writes -= 1;
         if let Err(error) = answer {
             self.complain(match wrote {
-                Wrote::Place => self.text.get("destination.selection_failed"),
+                Wrote::Place(_) => self.text.get("destination.selection_failed"),
                 Wrote::Pipeline => self.text.get("basket.autofill.save_failed"),
                 Wrote::AutoSync => describe_error(&error, &self.text),
             });
+        } else if let Wrote::Place(place) = wrote {
+            match place {
+                Place::Playback => self.show_playing(),
+                // The device was chosen to put what is shown into its basket.
+                _ if self.player.shown && self.browser.of().is_some() => {}
+                _ => self.show_library(),
+            }
         }
         self.desk.refresh();
         self.go();

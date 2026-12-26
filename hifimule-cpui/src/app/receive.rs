@@ -13,6 +13,7 @@ use crate::state::devices::Devices;
 use crate::state::library::{Content, Mode, Request};
 use crate::state::login::{Login, Outcome, Purpose};
 use crate::state::podcasts::{self, trouble};
+use crate::state::saves::{Kept, Saves};
 use crate::state::servers::Servers;
 use crate::state::shutdown::Shutdown;
 use crate::state::tracks;
@@ -45,6 +46,7 @@ pub(super) fn begin(daemon: &dyn Daemon) -> Result<Box<Start>, RpcError> {
         servers,
         entry,
         devices,
+        kept: Kept::read(daemon.kept_save()),
     }))
 }
 
@@ -64,9 +66,14 @@ fn entry(daemon: &dyn Daemon, state: Value) -> Result<(Servers, Entry), RpcError
         let snapshots = saved["data"]["snapshots"].as_array()?;
         Some(!snapshots.is_empty())
     });
+    let kept = || Kept::read(daemon.kept_save());
     let entry = match saved {
         Some(true) => Entry::Main,
-        Some(false) => Entry::FirstLogin,
+        Some(false) => match kept() {
+            Kept::Nothing => Entry::FirstLogin,
+            Kept::Pending(_) => Entry::Main,
+            Kept::Broken => Entry::Unreadable,
+        },
         None => Entry::Unreadable,
     };
     Ok((servers, entry))
@@ -184,12 +191,13 @@ impl HifiMule {
             Message::Scan(turn, news) => self.scan_news(turn, news),
             Message::Sync(turn, news) => self.sync_news(turn, news),
             Message::Repair(turn, news) => self.repair_news(turn, news),
+            Message::Player(news) => self.player_news(*news),
             Message::OpenedFor(destination) => {
-                self.profiles_wanted |= destination == Some("profiles");
+                self.wanted = destination.or(self.wanted);
             }
-            Message::Activate(request, profiles) => {
+            Message::Activate(request, destination) => {
                 self.activations.push(request);
-                self.profiles_wanted |= profiles;
+                self.wanted = destination.or(self.wanted);
             }
         }
     }
@@ -238,18 +246,24 @@ impl HifiMule {
     fn open_hub(&mut self, start: Start) {
         self.phase = Phase::Hub;
         self.shutdown = None;
+        // Another start of the daemon does not change what this window asked for.
+        if !self.saves.is_pending() && !self.saves.is_busy() {
+            self.saves = Saves::new(start.kept);
+        }
         self.enter((start.servers, start.entry));
         self.set_devices(start.devices);
         if !self.watching {
             self.watching = true;
             self.watch_health();
             self.watch_devices();
+            self.watch_player();
             self.spawn(|daemon| Message::Tray(daemon.tray_support()));
         }
     }
 
     /// Shows the servers known now, and the library of the one selected from its start.
     fn enter(&mut self, (servers, entry): (Servers, Entry)) {
+        let had_servers = !self.servers.list.is_empty();
         self.servers = servers;
         self.entry = entry;
         self.server_turn += 1;
@@ -263,6 +277,12 @@ impl HifiMule {
             self.open_login(Login::new(Purpose::First));
         } else if matches!(&self.login, Some(login) if login.purpose == Purpose::First) {
             self.login = None;
+        }
+        // Without a server what was saved is all there is.
+        if entry == Entry::Main && self.servers.list.is_empty() {
+            self.show_playing();
+        } else if self.player.shown && !had_servers {
+            self.show_library();
         }
         self.load_modes();
         // Which items can be changed, and whose they are, depends on the server.

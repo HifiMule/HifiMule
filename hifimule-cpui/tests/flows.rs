@@ -12,7 +12,7 @@ use hifimule_cpui::state::library::{Mode, View};
 use hifimule_cpui::state::login::Purpose;
 use serde_json::{Value, json};
 use support::world::server;
-use support::{Fake, Screens, idle, open, rpc_error, setup, wait};
+use support::{Fake, Screens, idle, open, rpc_error, sees_soon, setup, wait};
 
 type App = Harness<Screens>;
 
@@ -361,10 +361,10 @@ fn a_show_is_added_with_all_its_episodes_counted() {
     harness.click(Role::Button, "Add to basket — Show 0");
     wait(&mut harness, "the show", |app| app.basket().has("show0"));
     let item = &harness.app.0.basket().items()[0];
-    assert_eq!(
-        (item.child_count, item.size_bytes),
-        (60, 60 * 1800 * 16_000)
-    );
+    assert_eq!(item.child_count, 60);
+    // Counted from how long the episodes last, until the daemon's own estimate is there.
+    let counted = [60 * 1800 * 16_000, 60 * (8 << 20)];
+    assert!(counted.contains(&item.size_bytes), "{}", item.size_bytes);
     assert_eq!(item.server_id.as_deref(), Some("portable-1"));
 }
 
@@ -583,9 +583,10 @@ fn saved_lists_open_the_window_without_a_server() {
     let daemon = Arc::new(Fake::with_servers(&[]));
     let saved = json!({ "data": { "snapshots": [{}] } });
     daemon.answer_with("playback.listSnapshots", Ok(saved));
-    let harness = show(&daemon);
+    let mut harness = show(&daemon);
     assert!(harness.app.0.login().is_none());
-    assert!(sees(&harness, "Select a server to browse your library."));
+    assert!(harness.app.0.player().shown);
+    sees_soon(&mut harness, "Save the accepted main-session");
 }
 
 #[test]

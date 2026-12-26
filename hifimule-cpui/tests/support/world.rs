@@ -6,7 +6,10 @@ use serde_json::{Value, json};
 
 #[path = "devices.rs"]
 pub mod devices;
+#[path = "player.rs"]
+pub mod player;
 use devices::Devices;
+use player::Player;
 
 pub struct World {
     pub albums: usize,
@@ -19,6 +22,7 @@ pub struct World {
     pub selected: Mutex<Option<String>>,
     pub writes_playlists: bool,
     pub devices: Mutex<Devices>,
+    pub player: Mutex<Player>,
 }
 
 /// A server, by what it holds: `music`, `books` or `podcasts`.
@@ -46,6 +50,7 @@ impl Default for World {
             selected: Mutex::new(Some("1".into())),
             writes_playlists: true,
             devices: Mutex::default(),
+            player: Mutex::default(),
         }
     }
 }
@@ -165,12 +170,33 @@ impl World {
 
     /// `None` for a method nothing is made up for.
     pub fn answer(&self, method: &str, params: &Value) -> Option<Value> {
+        if method == "playback.commitSnapshotBasketExport" {
+            return Some(json!({ "data": self.commit(params) }));
+        }
         let devices = self.devices.lock().unwrap().answer(method, params);
-        devices.or_else(|| {
+        let player = || self.player.lock().unwrap().answer(method, params);
+        devices.or_else(player).or_else(|| {
             let mut answer = self.library(method, params)?;
             let selected = self.selected.lock().unwrap().clone().unwrap_or_default();
             own(&mut answer, &format!("portable-{selected}"));
             Some(answer)
+        })
+    }
+
+    /// Puts one saved item into the basket of the device chosen.
+    fn commit(&self, params: &Value) -> Value {
+        let mut devices = self.devices.lock().unwrap();
+        let id = params["targetDeviceId"].as_str().unwrap();
+        let item = json!({
+            "id": "saved", "name": "Saved song", "type": "Audio", "serverId": "portable-1",
+            "childCount": 1, "sizeTicks": 1, "sizeBytes": 1_048_576,
+        });
+        let hash = devices.put(id, vec![item.clone()]);
+        json!({
+            "operationId": params["operationId"], "snapshotId": params["snapshotId"],
+            "targetDeviceId": id, "action": params["action"], "state": "commitConfirmed",
+            "preBasketHash": params["expectedBasketHash"], "postBasketHash": hash,
+            "basketItems": [item], "reason": null,
         })
     }
 
@@ -237,7 +263,6 @@ impl World {
                 }
                 json!({})
             }
-            "playback.listSnapshots" => json!({ "data": { "snapshots": [] } }),
             "browse.listModes" => json!({ "modes": match self.holds() {
                 "books" => json!(["albums", "authors", "series", "collections"]),
                 "podcasts" => json!(["podcasts", "recentEpisodes"]),

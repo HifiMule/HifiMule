@@ -7,6 +7,7 @@ use crate::images::{Art, Images};
 use crate::screens::{Action, Cx};
 use crate::state::library::Item;
 use crate::theme;
+use crate::widgets::play_buttons::play_buttons;
 
 /// The space around what a card holds.
 const PADDING: f32 = 20.0;
@@ -54,7 +55,10 @@ pub fn media_card_with(
             if let Some(year) = item.year {
                 ui.text(year).text_size(12).text_color(theme::INK_DIM);
             }
-            playlist_button(ui, item, cx);
+            ui.flow().w_fill().children(|ui| {
+                play_buttons(ui, item, cx);
+                playlist_button(ui, item, cx);
+            });
             more(ui, cx);
         });
         cover

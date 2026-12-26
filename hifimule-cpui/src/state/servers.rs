@@ -141,6 +141,12 @@ impl Servers {
         })
     }
 
+    /// Those with music, which the player can name.
+    pub fn music(&self) -> impl Iterator<Item = &Server> {
+        let servers = self.list.iter();
+        servers.filter(|server| server.server_id.is_some() && server.library_role.is_none())
+    }
+
     pub fn current(&self) -> Option<&Server> {
         let id = self.selected.as_deref()?;
         self.list.iter().find(|server| server.id == id)

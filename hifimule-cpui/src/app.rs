@@ -3,9 +3,13 @@
 mod act;
 pub mod desk;
 mod draw;
+pub mod player;
+pub mod queue;
+pub mod radio;
 mod receive;
 pub mod repair;
 pub mod setup;
+pub mod snapshots;
 pub mod sync;
 
 use std::collections::HashSet;
@@ -33,17 +37,23 @@ use crate::state::estimate::Estimate;
 use crate::state::library::{Item, Library, Page, Request};
 use crate::state::login::{Login, Outcome};
 use crate::state::manager::Manager;
+use crate::state::player::Player;
 use crate::state::podcasts::{self, Podcasts};
+use crate::state::queue::Queue;
+use crate::state::radio::Settings;
 use crate::state::repair::Repair;
+use crate::state::saves::{Kept, Saves};
 use crate::state::scan::Scan;
 use crate::state::servers::{Server, Servers};
 use crate::state::setup::Setup;
 use crate::state::shutdown::Shutdown;
+use crate::state::snapshots::Browser;
 use crate::state::sync::Sync;
 use crate::state::tracks::{self, Tracks};
 use crate::text::Strings;
 use crate::theme;
 use desk::{Desk, Wrote};
+use player::{Looks, PlayerNews};
 use repair::RepairNews;
 use setup::{ManagerNews, ScanNews, SetupNews};
 use sync::SyncNews;
@@ -103,10 +113,11 @@ pub enum Message {
     Scan(u64, ScanNews),
     Sync(u64, SyncNews),
     Repair(u64, RepairNews),
+    Player(Box<PlayerNews>),
     /// What the window was opened for.
     OpenedFor(Option<&'static str>),
-    /// A second launch asks for this one to come forward, and maybe to show the profiles.
-    Activate(String, bool),
+    /// A second launch asks for this one to come forward, and maybe for more than that.
+    Activate(String, Option<&'static str>),
 }
 
 /// What the main window opens with.
@@ -114,6 +125,8 @@ pub struct Start {
     servers: Servers,
     entry: Entry,
     devices: Devices,
+    /// What was asked to be saved before this window.
+    kept: Kept,
 }
 
 /// A change of servers.
@@ -193,6 +206,14 @@ pub struct HifiMule {
     repair: Option<Repair>,
     repair_turn: u64,
     repair_device: Option<String>,
+    player: Player,
+    looks: Looks,
+    queue: Queue,
+    radio: Settings,
+    /// The settings of the radio are what the page is opened for.
+    settings_wanted: bool,
+    saves: Saves,
+    browser: Browser,
     images: Images,
     shutdown: Option<Shutdown>,
     shutdown_reported: bool,
@@ -208,7 +229,7 @@ pub struct HifiMule {
     /// Requests to come forward that no window could answer yet.
     activations: Vec<String>,
     /// Asked for from the tray; shown once there is something to show them over.
-    profiles_wanted: bool,
+    wanted: Option<&'static str>,
     /// The size of the main window, from the screen the splash is on.
     hub_size: (f32, f32),
 }
@@ -306,6 +327,13 @@ impl HifiMule {
             repair: None,
             repair_turn: 0,
             repair_device: None,
+            player: Player::default(),
+            looks: Looks::default(),
+            queue: Queue::default(),
+            radio: Settings::default(),
+            settings_wanted: false,
+            saves: Saves::default(),
+            browser: Browser::default(),
             images,
             shutdown: None,
             shutdown_reported: false,
@@ -317,7 +345,7 @@ impl HifiMule {
             basket_width: None,
             grid: None,
             activations: Vec::new(),
-            profiles_wanted: false,
+            wanted: None,
             hub_size: hub_size((1440.0, 900.0)),
         };
         app.start_copies();

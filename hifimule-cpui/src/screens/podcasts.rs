@@ -12,6 +12,7 @@ use crate::widgets::item_row::{DISC, Marks, item_row, words};
 use crate::widgets::media_card::{
     artwork, basket_button, media_card, media_card_with, quiet_button,
 };
+use crate::widgets::play_buttons::play_buttons;
 
 /// One line of a page.
 enum Line<'a> {
@@ -252,6 +253,7 @@ fn episode_row(ui: &mut Ui<'_>, episode: &Episode, unfolded: bool, cx: &mut Cx<'
     ui.column().w_fill().children(|ui| {
         item_row(ui, ROW, marks(&item, cx), |ui, _| {
             start(ui, &item, item.subtitle.as_deref(), cx);
+            play_buttons(ui, &item, cx);
             basket_button(ui, &item, DISC, cx);
             fold(ui, episode, unfolded, cx);
         });

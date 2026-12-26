@@ -535,3 +535,22 @@ fn a_size_measured_before_a_change_limits_nothing_after_it() {
     assert_eq!(asked["itemIds"].as_array().unwrap().len(), 2);
     assert_eq!(asked["autoFill"][0].get("maxBytes"), None);
 }
+
+#[test]
+fn a_sync_that_something_else_took_the_place_of_can_be_started_again() {
+    let daemon = ready();
+    let mut harness = shown(&daemon);
+    harness.click(Role::Button, "Albums");
+    idle(&mut harness);
+    daemon.hold("manifest_save_basket");
+    harness.click(Role::Button, "Add to basket — Album 1");
+    start(&mut harness);
+    harness.frame();
+    assert!(harness.app.0.sync().is_busy());
+    harness.click(Role::Button, "Show Playing");
+    harness.frame();
+    assert!(!harness.app.0.sync().is_busy());
+    daemon.release("manifest_save_basket");
+    wait(&mut harness, "the page", |app| app.player().shown);
+    assert_eq!(daemon.called("sync_prepare"), 0);
+}

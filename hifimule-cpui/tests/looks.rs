@@ -13,6 +13,7 @@ use hifimule_cpui::shell::tray_support::TraySupport;
 use hifimule_lifecycle::LifecycleErrorCode;
 use serde_json::{Value, json};
 use support::world::devices::{Devices, GIB, device, file};
+use support::world::player::{Player, uuid};
 use support::{Fake, Screens, idle, launch, open, open_library, sees_soon, setup, wait};
 
 /// From one run to the next, the edges of a few icons come out a shade apart.
@@ -94,6 +95,56 @@ fn press(harness: &mut Harness<Screens>, name: &str) {
     harness.click(Role::Button, name);
     idle(harness);
     harness.frame();
+}
+
+fn listening() -> Fake {
+    let daemon = stocked(|_| {});
+    let mut player = Player::playing(6, 2);
+    player.save("Evening", &uuid(90));
+    *daemon.world.player.lock().unwrap() = player;
+    daemon
+}
+
+/// The queue, with a name for what is saved that does not depend on the time.
+fn show_playing(harness: &mut Harness<Screens>) {
+    sees_soon(harness, "Song 2");
+    harness.click(Role::Button, "Show Playing");
+    sees_soon(harness, "3 queued");
+    shows(harness, "the settings", |app| app.radio().is_loaded());
+    harness.click(Role::TextInput, "Snapshot name");
+    harness.shortcut(cpui::Shortcut::command('a'));
+    harness.type_text("Tonight");
+    harness.key(Key::Tab);
+}
+
+#[test]
+fn what_plays_and_what_follows() {
+    look("playing", listening(), show_playing);
+}
+
+#[test]
+fn what_was_saved() {
+    look("saved", listening(), |harness| {
+        show_playing(harness);
+        press(harness, "Saved snapshots");
+        sees_soon(harness, "Evening · 6 tracks");
+        let rows = harness.all(Role::Button);
+        let saved = |name: Option<&str>| name.is_some_and(|name| name.starts_with("Evening"));
+        let rect = rows.iter().find(|row| saved(row.name())).unwrap().rect();
+        harness.click_at((rect.x + 20.0, rect.y + rect.h / 2.0));
+        sees_soon(harness, "Song 5");
+    });
+}
+
+#[test]
+fn where_it_is_heard() {
+    look("outputs", listening(), |harness| {
+        sees_soon(harness, "Song 2");
+        press(harness, "Audio output");
+        shows(harness, "the outputs", |app| {
+            app.player().outputs.list.len() == 2
+        });
+    });
 }
 
 #[test]

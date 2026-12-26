@@ -269,7 +269,7 @@ fn the_tray_opens_the_profiles() {
     );
     let mut harness = Harness::with(setup(1280, 860), Screens(app));
     // Asked for while the daemon still starts.
-    mailbox.send(Message::Activate("r1".into(), true));
+    mailbox.send(Message::Activate("r1".into(), Some("profiles")));
     harness.app.0.start();
     wait(&mut harness, "the manager", |app| app.manager().is_some());
     sees_soon(&mut harness, "Device profiles");

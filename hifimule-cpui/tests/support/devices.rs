@@ -195,6 +195,13 @@ impl Devices {
         })
     }
 
+    /// Sets the basket of a device, and returns what now stands for it.
+    pub fn put(&mut self, id: &str, items: Vec<Value>) -> Value {
+        let basket = self.baskets.entry(id.to_owned()).or_default();
+        *basket = (items, basket.1 + 1);
+        json!(self.hash(id))
+    }
+
     pub fn answer(&mut self, method: &str, params: &Value) -> Option<Value> {
         Some(match method {
             "destination.select" => {

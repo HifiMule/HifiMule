@@ -3,14 +3,17 @@
 use cpui::{Gradient, IconName, Key, ToastPosition, Ui};
 
 use super::{Entry, HifiMule, Message};
+use crate::app::snapshots::Keep;
 use crate::screens::library::Sizes;
+use crate::screens::player::Do;
 use crate::screens::{
-    Action, Cx, basket, device, library, login, playlists, podcasts, profiles, repair, servers,
-    shutdown, sync, tracks, tray,
+    Action, Cx, basket, device, library, login, player, playing, playlists, podcasts, profiles,
+    repair, servers, shutdown, snapshots, sync, tracks, tray,
 };
 use crate::state::library::Mode;
 use crate::state::login::Purpose;
 use crate::theme;
+use crate::widgets::play_buttons::Playing;
 
 impl HifiMule {
     pub fn hub(&mut self, ui: &mut Ui<'_>) {
@@ -22,8 +25,12 @@ impl HifiMule {
             return self.quitting(ui);
         }
         self.shutdown_reported = false;
-        if std::mem::take(&mut self.profiles_wanted) {
-            self.open_profiles(None, false);
+        match self.wanted.take() {
+            Some("profiles") => self.open_profiles(None, false),
+            // Before the first login there is no player to show.
+            Some("output") if self.entry != Entry::FirstLogin => self.show_outputs(true),
+            Some("settings") if self.entry != Entry::FirstLogin => self.play(Do::ShowSettings),
+            _ => {}
         }
         // At the bottom they would lie on the buttons of the basket and of the panels.
         ui.set_toast_position(ToastPosition::TopRight);
@@ -46,6 +53,9 @@ impl HifiMule {
         };
         self.dialogs(ui, &mut actions);
         self.probe_when_due(ui);
+        for due in [self.outputs_due(), self.radio_due()].into_iter().flatten() {
+            ui.request_repaint_after(due);
+        }
         for action in actions {
             self.act(action, ui);
             ui.request_repaint();
@@ -64,12 +74,21 @@ impl HifiMule {
         let mut hub = Vec::new();
         let mut on_basket = Vec::new();
         let text = self.text.clone();
+        let target = self.target();
+        let syncing = self.sync.is_busy();
+        let playing = Playing {
+            pressed: &self.player.pressed.clone(),
+            radio_starting: self.player.radio_starting,
+            playlists: self.plays_playlists(),
+            server: self.server().is_some(),
+        };
         let mut cx = Cx {
             basket: &self.basket,
             images: &mut self.images,
             text: &text,
             writes_playlists: self.servers.writes_playlists,
             adding: &self.adding,
+            playing,
             actions: Vec::new(),
         };
         let background = Gradient::linear(45.0, theme::APP_BG_START, theme::APP_BG_END);
@@ -81,7 +100,8 @@ impl HifiMule {
                 .first(|ui| {
                     ui.column().fill().bg(theme::LIBRARY_BG).children(|ui| {
                         let sizes = Sizes::of(ui);
-                        library::header(ui, sizes.side, &text, |ui| {
+                        let shown = self.player.shown;
+                        library::header(ui, sizes.side, &text, shown, |ui| {
                             let failed = self.refresh_failed;
                             servers::server_hub(
                                 ui,
@@ -93,40 +113,62 @@ impl HifiMule {
                             );
                         });
                         self.grid = None;
-                        if self.entry == Entry::Unreadable {
-                            let message = cx.t("playback.snapshots.loadError");
-                            let retry = cx.t("playback.retry");
-                            let icon = IconName::Warning;
-                            if crate::screens::notice(ui, icon, &message, Some(&retry)) {
-                                cx.act(Action::RefreshServers);
+                        ui.column().fill().min_h(0).children(|ui| {
+                            if self.player.shown {
+                                let page = playing::Playing {
+                                    player: &self.player,
+                                    queue: &mut self.queue,
+                                    radio: &mut self.radio,
+                                    saves: &self.saves,
+                                    browser: &mut self.browser,
+                                    syncing,
+                                    target,
+                                    servers: &self.servers,
+                                    text: &text,
+                                    actions: &mut cx.actions,
+                                };
+                                return playing::playing(ui, page);
                             }
-                            return;
-                        }
-                        if self.servers.current().is_none() {
-                            return crate::screens::empty(ui, &cx.t("library.selectServerEmpty"));
-                        }
-                        if !self.library.modes.is_empty() {
-                            library::tabs(ui, &self.library, &mut cx);
-                        }
-                        match self.library.mode {
-                            Some(Mode::Tracks) => {
-                                tracks::tracks(ui, &self.tracks, sizes.side, &mut cx)
+                            if self.entry == Entry::Unreadable {
+                                let message = cx.t("playback.snapshots.loadError");
+                                let retry = cx.t("playback.retry");
+                                let icon = IconName::Warning;
+                                if crate::screens::notice(ui, icon, &message, Some(&retry)) {
+                                    cx.act(Action::RefreshServers);
+                                }
+                                return;
                             }
-                            Some(mode @ (Mode::Podcasts | Mode::RecentEpisodes)) => {
-                                let view = self.library.view;
-                                podcasts::podcasts(
+                            if self.servers.current().is_none() {
+                                return crate::screens::empty(
                                     ui,
-                                    &mut self.podcasts,
-                                    mode,
-                                    view,
-                                    sizes,
-                                    &mut cx,
+                                    &cx.t("library.selectServerEmpty"),
                                 );
                             }
-                            _ => {
-                                self.grid = library::library(ui, &mut self.library, sizes, &mut cx);
+                            if !self.library.modes.is_empty() {
+                                library::tabs(ui, &self.library, &mut cx);
                             }
-                        }
+                            match self.library.mode {
+                                Some(Mode::Tracks) => {
+                                    tracks::tracks(ui, &self.tracks, sizes.side, &mut cx)
+                                }
+                                Some(mode @ (Mode::Podcasts | Mode::RecentEpisodes)) => {
+                                    let view = self.library.view;
+                                    podcasts::podcasts(
+                                        ui,
+                                        &mut self.podcasts,
+                                        mode,
+                                        view,
+                                        sizes,
+                                        &mut cx,
+                                    );
+                                }
+                                _ => {
+                                    self.grid =
+                                        library::library(ui, &mut self.library, sizes, &mut cx);
+                                }
+                            }
+                        });
+                        player::bar(ui, &mut self.player, &self.servers, &text, &mut hub);
                     });
                 })
                 .second(|ui| {
@@ -163,6 +205,7 @@ impl HifiMule {
             && self.scan.is_none()
             && self.sync.question().is_none()
             && self.repair.is_none()
+            && self.browser.exports.question.is_none()
             && !self.clearing;
         match &mut self.login {
             Some(login) if login.purpose != Purpose::First => {
@@ -231,12 +274,16 @@ impl HifiMule {
             Some(manager) => profiles::manager(ui, manager, &text, actions),
             None => ui.close_dialog(profiles::DIALOG),
         }
+        snapshots::question(ui, &self.browser.exports, &text, actions);
         if let Some(guidance) = &self.guidance {
             tray::guidance(ui, guidance, &text, actions);
         }
         let checked = !(self.library.selection.is_empty() && self.tracks.selection.is_empty());
         // An open menu takes the key before this can.
-        if none_open && checked && ui.take_key(Key::Escape) {
+        let saved = self.player.shown && self.browser.is_open();
+        if none_open && saved && !self.player.outputs.open && ui.take_key(Key::Escape) {
+            actions.push(Action::Player(Do::Keep(Keep::Live)));
+        } else if none_open && checked && ui.take_key(Key::Escape) {
             actions.push(Action::ClearSelection);
         }
     }

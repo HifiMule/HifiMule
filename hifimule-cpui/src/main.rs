@@ -53,8 +53,16 @@ fn main() {
         let (mailbox, stopping) = (mailbox.clone(), stopping.clone());
         std::thread::spawn(move || {
             watch(&app_data, baseline, &stopping, |request| {
-                let profiles = request.open_device_profiles;
-                mailbox.send(Message::Activate(request.request_id, profiles));
+                let destination = if request.open_device_profiles {
+                    Some("profiles")
+                } else if request.open_audio_output {
+                    Some("output")
+                } else if request.open_playback_settings {
+                    Some("settings")
+                } else {
+                    None
+                };
+                mailbox.send(Message::Activate(request.request_id, destination));
             });
         })
     });
