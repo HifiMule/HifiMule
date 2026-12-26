@@ -374,6 +374,8 @@ impl Database {
             tx.execute("INSERT INTO playback_server_export_parts(operation_id,ordinal,server_id,source_label,state,track_ids_json,expected_count)VALUES(?1,?2,?3,?4,'pending',?5,?6)",params![p.operation_id,ordinal as i64,part.server_id,part.source_label,serde_json::to_string(&part.track_ids).unwrap(),part.track_ids.len() as i64]).map_err(storage)?;
         }
         tx.commit().map_err(storage)?;
+        // get_server_export locks the same non-reentrant mutex.
+        drop(conn);
         self.get_server_export(ExportLocator {
             schema_version: 1,
             operation_id: p.operation_id,
@@ -478,6 +480,8 @@ impl Database {
         )
         .map_err(storage)?;
         tx.commit().map_err(storage)?;
+        // get_server_export locks the same non-reentrant mutex.
+        drop(conn);
         self.get_server_export(ExportLocator {
             schema_version: 1,
             operation_id: operation_id.into(),
@@ -553,6 +557,44 @@ fn validate_request(version: u32, snapshot_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    /// Runs `call` on its own thread, so re-locking the database mutex fails the
+    /// test instead of hanging the whole suite.
+    fn without_deadlock<T: Send + 'static>(
+        db: &Arc<Database>,
+        call: impl FnOnce(&Database) -> T + Send + 'static,
+    ) -> T {
+        let (sender, receiver) = mpsc::channel();
+        let db = Arc::clone(db);
+        std::thread::spawn(move || {
+            let _ = sender.send(call(&db));
+        });
+        match receiver.recv_timeout(Duration::from_secs(5)) {
+            Ok(value) => value,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("database call deadlocked: it did not return within 5 seconds")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("database call panicked"),
+        }
+    }
+    fn seed_interleaved_snapshot(db: &Database) -> String {
+        let snapshot = Uuid::new_v4().to_string();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute("INSERT INTO playback_listening_snapshots(snapshot_id,operation_id,schema_version,policy_version,canonical_request,name,created_at,instance_id,session_id,queue_revision,entry_count)VALUES(?1,?2,1,1,'{}','n','2026-09-29T00:00:00Z',?3,?4,0,4)",params![snapshot,Uuid::new_v4().to_string(),Uuid::new_v4().to_string(),Uuid::new_v4().to_string()]).unwrap();
+            for (ordinal, server, track) in [
+                (0, "server-a", "same"),
+                (1, "server-b", "same"),
+                (2, "server-a", "same"),
+                (3, "server-b", "last"),
+            ] {
+                conn.execute("INSERT INTO playback_listening_snapshot_entries(snapshot_id,ordinal,occurrence_id,server_id,track_id,origin,source_label)VALUES(?1,?2,?3,?4,?5,'upcoming',?4)",params![snapshot,ordinal,Uuid::new_v4().to_string(),server,track]).unwrap();
+            }
+        }
+        snapshot
+    }
     #[test]
     fn export_name_validation_is_bounded_and_strict() {
         assert!(validate_export_name("Discoveries").is_ok());
@@ -587,19 +629,7 @@ mod tests {
     fn plan_partitions_interleaved_sources_without_deduplicating_repeats() {
         let db = Database::memory().unwrap();
         db.init_playback().unwrap();
-        let snapshot = Uuid::new_v4().to_string();
-        {
-            let conn = db.conn.lock().unwrap();
-            conn.execute("INSERT INTO playback_listening_snapshots(snapshot_id,operation_id,schema_version,policy_version,canonical_request,name,created_at,instance_id,session_id,queue_revision,entry_count)VALUES(?1,?2,1,1,'{}','n','2026-09-29T00:00:00Z',?3,?4,0,4)",params![snapshot,Uuid::new_v4().to_string(),Uuid::new_v4().to_string(),Uuid::new_v4().to_string()]).unwrap();
-            for (ordinal, server, track) in [
-                (0, "server-a", "same"),
-                (1, "server-b", "same"),
-                (2, "server-a", "same"),
-                (3, "server-b", "last"),
-            ] {
-                conn.execute("INSERT INTO playback_listening_snapshot_entries(snapshot_id,ordinal,occurrence_id,server_id,track_id,origin,source_label)VALUES(?1,?2,?3,?4,?5,'upcoming',?4)",params![snapshot,ordinal,Uuid::new_v4().to_string(),server,track]).unwrap();
-            }
-        }
+        let snapshot = seed_interleaved_snapshot(&db);
         let plan = db
             .plan_server_export(PlanExportParams {
                 schema_version: 1,
@@ -610,5 +640,50 @@ mod tests {
         assert_eq!(plan.parts.len(), 2);
         assert_eq!(plan.parts[0].track_ids, vec!["same", "same"]);
         assert_eq!(plan.parts[1].track_ids, vec!["same", "last"]);
+    }
+    #[test]
+    fn starting_an_export_returns_the_stored_operation_without_deadlocking() {
+        let db = Arc::new(Database::memory().unwrap());
+        db.init_playback().unwrap();
+        let snapshot_id = seed_interleaved_snapshot(&db);
+        let operation_id = Uuid::new_v4().to_string();
+        let params = StartExportParams {
+            schema_version: 1,
+            operation_id: operation_id.clone(),
+            snapshot_id,
+            name: "Discoveries".into(),
+        };
+        let started = without_deadlock(&db, move |db| db.create_server_export(params)).unwrap();
+        assert_eq!(started.operation_id, Some(operation_id));
+        assert_eq!(started.status, AggregateState::Running);
+        assert_eq!(started.parts.len(), 2);
+        assert!(started.parts.iter().all(|p| p.state == PartState::Pending));
+    }
+    #[test]
+    fn transitioning_a_part_returns_the_updated_part_without_deadlocking() {
+        let db = Arc::new(Database::memory().unwrap());
+        db.init_playback().unwrap();
+        let operation_id = Uuid::new_v4().to_string();
+        // Seeded directly so this test does not depend on create_server_export.
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute("INSERT INTO playback_server_exports(operation_id,schema_version,snapshot_id,name,canonical_request)VALUES(?1,1,?2,'Discoveries','{}')",params![operation_id,Uuid::new_v4().to_string()]).unwrap();
+            conn.execute("INSERT INTO playback_server_export_parts(operation_id,ordinal,server_id,source_label,state,track_ids_json,expected_count)VALUES(?1,0,'server-a','Server A','pending','[\"track\"]',1)",params![operation_id]).unwrap();
+        }
+        let part = without_deadlock(&db, move |db| {
+            db.transition_export_part(
+                &operation_id,
+                "server-a",
+                PartState::Pending,
+                PartState::Creating,
+                None,
+                0,
+                None,
+            )
+        })
+        .unwrap();
+        assert_eq!(part.server_id, "server-a");
+        assert_eq!(part.state, PartState::Creating);
+        assert_eq!(part.attempt, 1);
     }
 }
