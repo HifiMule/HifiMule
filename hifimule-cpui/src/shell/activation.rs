@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hifimule_lifecycle::{LifecycleErrorCode, UiInstanceGuard};
+use hifimule_lifecycle::{LifecycleErrorCode, UiActivationRequest, UiInstanceGuard};
 
 use super::log::ui_log;
 
@@ -82,17 +82,17 @@ pub fn watch(
     app_data: &Path,
     baseline: Option<String>,
     stopping: &Arc<AtomicBool>,
-    mut activate: impl FnMut(String),
+    mut activate: impl FnMut(UiActivationRequest),
 ) {
     let mut handled = baseline;
     let mut last_error = None;
     while !stopping.load(Ordering::Relaxed) {
-        match hifimule_lifecycle::read_ui_activation_request(app_data) {
-            Ok(Some(request)) if handled.as_deref() != Some(&request) => {
+        match hifimule_lifecycle::read_ui_activation_detail(app_data) {
+            Ok(Some(request)) if handled.as_ref() != Some(&request.request_id) => {
                 last_error = None;
-                handled = Some(request.clone());
+                handled = Some(request.request_id.clone());
                 let answered = hifimule_lifecycle::read_ui_activation_ack(app_data);
-                if answered.ok().flatten().as_deref() != Some(&request) {
+                if answered.ok().flatten().as_ref() != Some(&request.request_id) {
                     activate(request);
                 }
             }
@@ -131,8 +131,9 @@ mod tests {
             let (path, stopping) = (path.clone(), stopping.clone());
             move || {
                 watch(&path, baseline, &stopping, |request| {
-                    hifimule_lifecycle::acknowledge_ui_activation(&path, &request).unwrap();
-                    seen.send(request).unwrap();
+                    hifimule_lifecycle::acknowledge_ui_activation(&path, &request.request_id)
+                        .unwrap();
+                    seen.send(request.request_id).unwrap();
                 });
             }
         });

@@ -6,8 +6,9 @@ use cpui::Ui;
 use serde_json::{Value, json};
 
 use super::{Change, HifiMule, Message};
+use crate::client::RpcError;
 use crate::screens::Action;
-use crate::screens::playlists::ToPlaylist;
+use crate::screens::playlists::{SaveAs, ToPlaylist};
 use crate::screens::servers::{Edit, Removal};
 use crate::state::library::{Item, Mode};
 use crate::state::login::{Login, PROBE_AFTER, Purpose, Submission, connect};
@@ -63,6 +64,62 @@ impl HifiMule {
                 self.library.selection.clear();
             }
             Action::ToggleBasket(item) => self.toggle(item),
+            Action::TakeOut(id) => {
+                if self.admits() {
+                    self.basket.remove(&id);
+                    self.basket_changed();
+                }
+            }
+            Action::ClearBasket => self.clearing = true,
+            Action::ConfirmClear => {
+                self.clearing = false;
+                if self.admits() {
+                    self.basket.clear();
+                    self.basket_changed();
+                }
+            }
+            Action::Choose(place) => self.choose(place),
+            Action::StartSync(force) => self.start_sync(force),
+            Action::RetrySync => self.retry_sync(),
+            Action::CancelSync => self.cancel_sync(),
+            Action::CheckSync => self.look_at_sync(true),
+            Action::FinishSync => self.finish_sync(),
+            Action::AcceptRisk => self.accept_risk(),
+            Action::DeclineRisk => self.decline_risk(),
+            Action::TurnBlocked(forward) => self.turn_blocked(forward),
+            Action::OpenRepair => self.open_repair(),
+            Action::CloseRepair => self.close_repair(),
+            Action::Prune(ids) => self.prune(ids),
+            Action::PruneAll => {
+                let all = self.repair.as_ref().map(|repair| repair.all_missing());
+                self.prune(all.unwrap_or_default());
+            }
+            Action::Relink(path) => self.link(path),
+            Action::RelinkTo(id, path) => self.link_to(id, path),
+            Action::ClearDirty => self.clear_dirty(),
+            Action::SetUp(pending) => self.set_up(pending),
+            Action::DeviceSettings => self.device_settings(),
+            Action::SendSetup => self.send_setup(),
+            Action::RetrySetup => self.retry_setup(),
+            Action::CloseSetup => self.setup = None,
+            Action::KeepFiles => self.keep_files(),
+            Action::EditProfile(id) => self.open_profiles(Some(id), false),
+            Action::NewProfile(near) => self.open_profiles(Some(near), true),
+            Action::Manage(next) => self.manager_go(next),
+            Action::KeepEditing => {
+                if let Some(manager) = &mut self.manager {
+                    manager.asking = None;
+                }
+            }
+            Action::SaveProfile => self.save_profile(),
+            Action::StartScan => self.start_scan(),
+            Action::CancelScan => self.cancel_scan(),
+            Action::FinishScan => self.finish_scan(),
+            Action::CloseScan => self.close_scan(),
+            Action::StopFilling(server) => self.stop_filling(server),
+            Action::AutoSync(enabled) => self.auto_sync(enabled),
+            Action::SaveBasketAs => self.start_save_as(),
+            Action::ConfirmSaveAs => self.save_as(),
             Action::Check(row) => {
                 let (selection, items) = self.selection();
                 selection.toggle(row, items);
@@ -250,19 +307,30 @@ impl HifiMule {
     }
 
     pub(super) fn add(&mut self, item: Item) {
-        let item = self.owned(item);
-        self.basket.add(&item);
+        if self.admits() {
+            let item = self.owned(item);
+            if self.basket.add(&item) {
+                self.basket_changed();
+            }
+        }
     }
 
     fn toggle(&mut self, item: Item) {
+        if !self.admits() {
+            return;
+        }
         if item.kind == "PodcastShow" && !self.basket.has(&item.id) {
             return self.fetch_show(item.id);
         }
         let item = self.owned(item);
         self.basket.toggle(&item);
+        self.basket_changed();
     }
 
     fn add_selection(&mut self) {
+        if !self.admits() {
+            return;
+        }
         let (selection, items) = self.selection();
         let items: Vec<Item> = selection.of(items).cloned().collect();
         selection.clear();
@@ -271,6 +339,9 @@ impl HifiMule {
         for item in items {
             let item = self.owned(item);
             added += usize::from(self.basket.add(&item));
+        }
+        if added > 0 {
+            self.basket_changed();
         }
         let (count, skipped) = (added.to_string(), (all - added).to_string());
         let text = &self.text;
@@ -333,6 +404,74 @@ impl HifiMule {
         state.error = None;
         let params = json!({ "name": name, "itemIds": state.items });
         self.write_playlist(true, "playlist.create", params);
+    }
+
+    /// Offers to make a playlist of what is chosen on the server browsed.
+    fn start_save_as(&mut self) {
+        let Some(server) = self.servers.current() else {
+            return;
+        };
+        let portable = server.server_id.clone().unwrap_or_default();
+        let ids = self.basket.ids_on(&portable);
+        self.playlist_turn += 1;
+        self.save_as = Some(SaveAs {
+            items: ids.iter().map(|id| (*id).to_owned()).collect(),
+            others: (ids.len() < self.basket.items().len()).then(|| server.label(&self.text)),
+            server: portable,
+            fills: !self.desk.fills().is_empty(),
+            name: String::new(),
+            busy: false,
+            error: None,
+        });
+    }
+
+    fn save_as(&mut self) {
+        let Some(state) = self.save_as.as_mut().filter(|state| !state.busy) else {
+            return;
+        };
+        let name = state.name.trim();
+        let missing = if name.is_empty() {
+            Some("basket.playlist.name_required")
+        } else if state.items.is_empty() {
+            Some("basket.playlist.empty_error")
+        } else {
+            None
+        };
+        if let Some(missing) = missing {
+            state.error = Some(self.text.get(missing));
+            return;
+        }
+        let owned = state.items.iter();
+        let owned = owned.map(|id| json!({ "id": id, "serverId": state.server }));
+        let params = json!({
+            "name": name, "itemIds": state.items, "items": owned.collect::<Vec<_>>(),
+        });
+        state.busy = true;
+        state.error = None;
+        let turn = self.playlist_turn;
+        self.spawn(move |daemon| Message::SavedAs(turn, daemon.call("playlist.create", params)));
+    }
+
+    pub(super) fn saved_as(&mut self, turn: u64, answer: Result<Value, RpcError>) {
+        if answer.is_ok() {
+            self.library.forget_playlists();
+        }
+        if self.playlist_turn != turn || self.save_as.is_none() {
+            return;
+        }
+        match answer.map_err(|error| self.explain(&error)) {
+            Ok(_) => {
+                self.save_as = None;
+                self.say(self.text.get("playlist.context.created_success"));
+            }
+            Err(message) => {
+                if let Some(state) = &mut self.save_as {
+                    let values = [("message", &*message)];
+                    state.error = Some(self.text.with("basket.playlist.error", &values));
+                    state.busy = false;
+                }
+            }
+        }
     }
 
     fn save_server(&mut self) {

@@ -1,8 +1,12 @@
 //! The application: its windows, its state, and the messages that change it.
 
 mod act;
+pub mod desk;
 mod draw;
 mod receive;
+pub mod repair;
+pub mod setup;
+pub mod sync;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,20 +21,32 @@ use crate::client::RpcError;
 use crate::daemon::Daemon;
 use crate::images::{CACHE_BYTES, Images, decode_square};
 use crate::mailbox::Mailbox;
-use crate::screens::playlists::ToPlaylist;
+use crate::screens::playlists::{SaveAs, ToPlaylist};
 use crate::screens::servers::{Edit, Removal};
 use crate::screens::splash::{self, Splash};
 use crate::screens::tray::Guidance;
 use crate::shell::tray_support::TraySupport;
 use crate::state::basket::Basket;
+use crate::state::capacity::Storage;
+use crate::state::devices::{Devices, Folders};
+use crate::state::estimate::Estimate;
 use crate::state::library::{Item, Library, Page, Request};
 use crate::state::login::{Login, Outcome};
+use crate::state::manager::Manager;
 use crate::state::podcasts::{self, Podcasts};
+use crate::state::repair::Repair;
+use crate::state::scan::Scan;
 use crate::state::servers::{Server, Servers};
+use crate::state::setup::Setup;
 use crate::state::shutdown::Shutdown;
+use crate::state::sync::Sync;
 use crate::state::tracks::{self, Tracks};
 use crate::text::Strings;
 use crate::theme;
+use desk::{Desk, Wrote};
+use repair::RepairNews;
+use setup::{ManagerNews, ScanNews, SetupNews};
+use sync::SyncNews;
 
 const TITLE: &str = "HifiMule Hub";
 const IMAGE_WORKERS: usize = 6;
@@ -49,7 +65,7 @@ pub enum Message {
     /// The daemon was found, started or given up on.
     StartupChanged,
     /// Its state arrived.
-    Loaded(Result<(Servers, Entry), RpcError>),
+    Loaded(Result<Box<Start>, RpcError>),
     /// Its state arrived again, after a change of servers.
     Reloaded(u64, Result<(Servers, Entry), RpcError>),
     /// A change of servers was made, or failed.
@@ -65,14 +81,39 @@ pub enum Message {
     Playlists(u64, Result<Vec<(String, String)>, RpcError>),
     /// A playlist was made (true) or added to.
     PlaylistDone(u64, bool, Result<(), RpcError>),
-    Basket(Result<Value, String>),
+    Devices(u64, Box<Devices>),
+    /// The room on the device chosen, and its folders.
+    Facts(u64, Option<Storage>, Option<Folders>),
+    /// What a device holds, and what was kept of it here.
+    Basket(String, Result<(Value, Option<Value>), RpcError>),
+    BasketAgain(String),
+    SaveDue,
+    Saved(u64, Result<Value, RpcError>),
+    Estimated(String, Result<Estimate, RpcError>),
+    Measure,
+    Wrote(Wrote, Result<Value, RpcError>),
+    SavedAs(u64, Result<Value, RpcError>),
     Image(u64, String, Option<Bitmap>),
     Health(Result<Value, RpcError>),
     QuitRetried(Result<(), RpcError>),
     Tray(TraySupport),
     LinkFailed,
-    /// A second launch asks for this one to come forward.
-    Activate(String),
+    Setup(u64, SetupNews),
+    Manager(u64, ManagerNews),
+    Scan(u64, ScanNews),
+    Sync(u64, SyncNews),
+    Repair(u64, RepairNews),
+    /// What the window was opened for.
+    OpenedFor(Option<&'static str>),
+    /// A second launch asks for this one to come forward, and maybe to show the profiles.
+    Activate(String, bool),
+}
+
+/// What the main window opens with.
+pub struct Start {
+    servers: Servers,
+    entry: Entry,
+    devices: Devices,
 }
 
 /// A change of servers.
@@ -134,6 +175,24 @@ pub struct HifiMule {
     to_playlist: Option<ToPlaylist>,
     playlist_turn: u64,
     basket: Basket,
+    desk: Desk,
+    clearing: bool,
+    save_as: Option<SaveAs>,
+    setup: Option<Setup>,
+    /// Which opening of the dialog an answer is for; the same for the two below.
+    setup_turn: u64,
+    manager: Option<Manager>,
+    manager_turn: u64,
+    scan: Option<Scan>,
+    scan_turn: u64,
+    sync: Sync,
+    /// The device the sync was asked for.
+    sync_device: Option<String>,
+    /// The selection its size was asked for.
+    sync_key: String,
+    repair: Option<Repair>,
+    repair_turn: u64,
+    repair_device: Option<String>,
     images: Images,
     shutdown: Option<Shutdown>,
     shutdown_reported: bool,
@@ -148,6 +207,8 @@ pub struct HifiMule {
     grid: Option<Response>,
     /// Requests to come forward that no window could answer yet.
     activations: Vec<String>,
+    /// Asked for from the tray; shown once there is something to show them over.
+    profiles_wanted: bool,
     /// The size of the main window, from the screen the splash is on.
     hub_size: (f32, f32),
 }
@@ -201,7 +262,7 @@ impl HifiMule {
             });
         }
         let logo = Bitmap::from_png(include_bytes!("../assets/logo-splash.png"));
-        HifiMule {
+        let mut app = HifiMule {
             daemon,
             mailbox,
             messages,
@@ -230,6 +291,21 @@ impl HifiMule {
             to_playlist: None,
             playlist_turn: 0,
             basket: Basket::default(),
+            desk: Desk::default(),
+            clearing: false,
+            save_as: None,
+            setup: None,
+            setup_turn: 0,
+            manager: None,
+            manager_turn: 0,
+            scan: None,
+            scan_turn: 0,
+            sync: Sync::default(),
+            sync_device: None,
+            sync_key: String::new(),
+            repair: None,
+            repair_turn: 0,
+            repair_device: None,
             images,
             shutdown: None,
             shutdown_reported: false,
@@ -241,8 +317,11 @@ impl HifiMule {
             basket_width: None,
             grid: None,
             activations: Vec::new(),
+            profiles_wanted: false,
             hub_size: hub_size((1440.0, 900.0)),
-        }
+        };
+        app.start_copies();
+        app
     }
 
     pub fn is_hub(&self) -> bool {
@@ -317,7 +396,7 @@ impl HifiMule {
         match status.state {
             LifecycleState::Ready => {
                 self.phase = Phase::Loading;
-                self.spawn(|daemon| Message::Loaded(receive::load(daemon)));
+                self.spawn(|daemon| Message::Loaded(receive::begin(daemon)));
             }
             LifecycleState::Starting => {}
             _ => {
@@ -395,6 +474,7 @@ impl App for HifiMule {
 
 impl Drop for HifiMule {
     fn drop(&mut self) {
+        self.close_desk();
         self.images.queue().close();
         self.daemon.close();
     }

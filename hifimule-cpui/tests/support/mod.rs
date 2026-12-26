@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cpui::accesskit::Role;
 use cpui::{App, Ui};
-use cpui_test::{Harness, Setup};
+use cpui_test::{Element, Harness, Setup};
 use hifimule_cpui::app::HifiMule;
 use hifimule_cpui::client::RpcError;
 use hifimule_cpui::daemon::Daemon;
@@ -36,6 +37,10 @@ pub struct Fake {
     pub shutdowns: Mutex<Vec<String>>,
     pub tray: Mutex<TraySupport>,
     pub started: AtomicBool,
+    /// What the window was opened for.
+    pub opened_for: Mutex<Option<&'static str>>,
+    /// The file of the basket on this computer.
+    pub kept: Mutex<Option<Value>>,
 }
 
 impl Default for Fake {
@@ -52,6 +57,8 @@ impl Default for Fake {
             shutdowns: Mutex::default(),
             tray: Mutex::new(TraySupport::NotApplicable),
             started: AtomicBool::new(false),
+            opened_for: Mutex::default(),
+            kept: Mutex::default(),
         }
     }
 }
@@ -170,7 +177,17 @@ impl Daemon for Fake {
         Ok(cover::cover(id))
     }
 
-    fn report_ready(&self) {}
+    fn report_ready(&self) -> Option<&'static str> {
+        *self.opened_for.lock().unwrap()
+    }
+
+    fn kept_basket(&self) -> Option<Value> {
+        self.kept.lock().unwrap().clone()
+    }
+
+    fn keep_basket(&self, basket: &Value) {
+        *self.kept.lock().unwrap() = Some(basket.clone());
+    }
 
     fn acknowledge_activation(&self, _request: &str) {}
 
@@ -235,7 +252,10 @@ pub fn wait(harness: &mut Harness<Screens>, what: &str, done: impl Fn(&HifiMule)
 pub fn open_library(daemon: &Arc<Fake>, setup: Setup) -> Harness<Screens> {
     let mut harness = launch(daemon, setup);
     wait(&mut harness, "the first page", |app| {
-        app.is_hub() && !app.library().loading && !app.library().shown.items.is_empty()
+        app.is_hub()
+            && !app.library().loading
+            && !app.library().shown.items.is_empty()
+            && !app.desk().is_loading()
     });
     harness
 }
@@ -256,8 +276,47 @@ pub fn idle(harness: &mut Harness<Screens>) {
 pub fn open(daemon: &Arc<Fake>, setup: Setup) -> Harness<Screens> {
     let mut harness = launch(daemon, setup);
     wait(&mut harness, "the main window", |app| {
-        app.is_hub() && !app.library().loading
+        app.is_hub() && !app.library().loading && !app.desk().is_loading()
     });
     idle(&mut harness);
     harness
+}
+
+/// All elements of a role that have this name.
+pub fn named(harness: &Harness<Screens>, role: Role, name: &str) -> Vec<Element> {
+    let mut all = harness.all(role);
+    all.retain(|element| element.name() == Some(name));
+    all
+}
+
+/// Whether these words are told anywhere, or are part of what is.
+pub fn sees(harness: &Harness<Screens>, words: &str) -> bool {
+    let roles = [
+        Role::Label,
+        Role::Heading,
+        Role::Dialog,
+        Role::Alert,
+        Role::AlertDialog,
+        Role::Status,
+        Role::Button,
+        Role::Switch,
+        Role::Image,
+    ];
+    roles.iter().any(|role| {
+        harness.all(*role).iter().any(|element| {
+            let told = [element.name(), element.node.value()];
+            told.iter().flatten().any(|told| told.contains(words))
+        })
+    })
+}
+
+/// Waits for these words.
+pub fn sees_soon(harness: &mut Harness<Screens>, words: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sees(harness, words) {
+        assert!(Instant::now() < deadline, "never told: {words}");
+        harness.app.0.receive();
+        harness.frame();
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }

@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Change, Entry, HifiMule, Message, Notice, Phase};
+use super::{Change, Entry, HifiMule, Message, Notice, Phase, Start};
 use crate::client::RpcError;
 use crate::daemon::Daemon;
 use crate::screens::tray::Guidance;
+use crate::state::devices::Devices;
 use crate::state::library::{Content, Mode, Request};
 use crate::state::login::{Login, Outcome, Purpose};
 use crate::state::podcasts::{self, trouble};
@@ -23,7 +24,7 @@ const LOGIN_EXPIRED: i64 = -8;
 const HEALTH_EVERY: Duration = Duration::from_secs(1);
 
 /// An answer that is not what was asked for.
-fn malformed(message: String) -> RpcError {
+pub(super) fn malformed(message: String) -> RpcError {
     RpcError {
         code: "MALFORMED".into(),
         message,
@@ -31,9 +32,27 @@ fn malformed(message: String) -> RpcError {
     }
 }
 
+fn daemon_state(daemon: &dyn Daemon) -> Result<Value, RpcError> {
+    daemon.call("get_daemon_state", json!({ "includeManifest": false }))
+}
+
 /// Asks the daemon for its state, and for what to open on.
-pub(super) fn load(daemon: &dyn Daemon) -> Result<(Servers, Entry), RpcError> {
-    let state = daemon.call("get_daemon_state", json!({ "includeManifest": false }))?;
+pub(super) fn begin(daemon: &dyn Daemon) -> Result<Box<Start>, RpcError> {
+    let state = daemon_state(daemon)?;
+    let devices = Devices::read(&state).map_err(malformed)?;
+    let (servers, entry) = entry(daemon, state)?;
+    Ok(Box::new(Start {
+        servers,
+        entry,
+        devices,
+    }))
+}
+
+fn load(daemon: &dyn Daemon) -> Result<(Servers, Entry), RpcError> {
+    entry(daemon, daemon_state(daemon)?)
+}
+
+fn entry(daemon: &dyn Daemon, state: Value) -> Result<(Servers, Entry), RpcError> {
     let servers = Servers::read(state).map_err(malformed)?;
     if !servers.list.is_empty() {
         return Ok((servers, Entry::Main));
@@ -70,7 +89,7 @@ impl HifiMule {
     fn apply(&mut self, message: Message) {
         match message {
             Message::StartupChanged => self.startup_changed(),
-            Message::Loaded(Ok(state)) => self.open_hub(state),
+            Message::Loaded(Ok(start)) => self.open_hub(*start),
             Message::Loaded(Err(error)) => {
                 let code = error.code.as_str().unwrap_or("STATE_LOAD_TIMEOUT");
                 self.fail(code.to_owned());
@@ -132,11 +151,16 @@ impl HifiMule {
                 }
             }
             Message::PlaylistDone(turn, made, answer) => self.playlist_done(turn, made, answer),
-            Message::Basket(answer) => {
-                if let Err(error) = answer.and_then(|items| self.basket.hydrate(items)) {
-                    crate::shell::log::ui_log(&format!("Could not read the basket: {error}"));
-                }
-            }
+            Message::Devices(turn, devices) => self.take_devices(turn, *devices),
+            Message::Facts(turn, storage, folders) => self.take_facts(turn, storage, folders),
+            Message::Basket(device, answer) => self.take_basket(device, answer),
+            Message::BasketAgain(device) => self.basket_again(device),
+            Message::SaveDue => self.save_due(),
+            Message::Saved(turn, answer) => self.saved(turn, answer),
+            Message::Estimated(key, answer) => self.estimated(&key, answer),
+            Message::Measure => self.measure(),
+            Message::Wrote(wrote, answer) => self.wrote(wrote, answer),
+            Message::SavedAs(turn, answer) => self.saved_as(turn, answer),
             Message::Image(generation, id, bitmap) => {
                 self.images.insert(generation, &id, bitmap);
             }
@@ -155,7 +179,18 @@ impl HifiMule {
                 Some(guidance) => guidance.note = Some("traySetup.linkFailed"),
                 None => self.complain(self.text.get("error.unknown_rpc")),
             },
-            Message::Activate(request) => self.activations.push(request),
+            Message::Setup(turn, news) => self.setup_news(turn, news),
+            Message::Manager(turn, news) => self.manager_news(turn, news),
+            Message::Scan(turn, news) => self.scan_news(turn, news),
+            Message::Sync(turn, news) => self.sync_news(turn, news),
+            Message::Repair(turn, news) => self.repair_news(turn, news),
+            Message::OpenedFor(destination) => {
+                self.profiles_wanted |= destination == Some("profiles");
+            }
+            Message::Activate(request, profiles) => {
+                self.activations.push(request);
+                self.profiles_wanted |= profiles;
+            }
         }
     }
 
@@ -168,7 +203,7 @@ impl HifiMule {
     }
 
     /// What went wrong, in words. An expired login is asked for again.
-    fn explain(&mut self, error: &RpcError) -> String {
+    pub(super) fn explain(&mut self, error: &RpcError) -> String {
         if error.code == json!(LOGIN_EXPIRED)
             && self.login.is_none()
             && let Some(server) = self.servers.current()
@@ -200,20 +235,15 @@ impl HifiMule {
         self.probe = None;
     }
 
-    fn open_hub(&mut self, state: (Servers, Entry)) {
+    fn open_hub(&mut self, start: Start) {
         self.phase = Phase::Hub;
         self.shutdown = None;
-        self.enter(state);
-        self.spawn(|daemon| {
-            let answer = daemon.call("manifest_get_basket", json!({}));
-            Message::Basket(match answer {
-                Ok(mut result) => Ok(result["basketItems"].take()),
-                Err(error) => Err(error.message),
-            })
-        });
+        self.enter((start.servers, start.entry));
+        self.set_devices(start.devices);
         if !self.watching {
             self.watching = true;
             self.watch_health();
+            self.watch_devices();
             self.spawn(|daemon| Message::Tray(daemon.tray_support()));
         }
     }
@@ -226,6 +256,7 @@ impl HifiMule {
         self.images.clear();
         self.adding.clear();
         self.to_playlist = None;
+        self.save_as = None;
         self.tracks.reset();
         self.podcasts.reset();
         if entry == Entry::FirstLogin {
@@ -234,6 +265,8 @@ impl HifiMule {
             self.login = None;
         }
         self.load_modes();
+        // Which items can be changed, and whose they are, depends on the server.
+        self.measure();
     }
 
     pub(super) fn load_modes(&mut self) {
@@ -398,14 +431,14 @@ impl HifiMule {
                 self.removal = None;
                 let count = self.basket.remove_from(&server);
                 if count > 0 {
+                    self.basket_changed();
                     let (count, name) = (count.to_string(), server.label(&self.text));
                     let values = [("count", &*count), ("server", &name)];
                     self.say(self.text.with("serverHub.items_removed", &values));
                 }
             }
             (Change::Select | Change::Logout, Some(message)) => self.complain(message),
-            (Change::Logout, None) => self.basket.clear(),
-            (Change::Select, None) => {}
+            (Change::Select | Change::Logout, None) => {}
         }
         // Also after a failure: what the daemon says is what is shown.
         self.reload_servers();

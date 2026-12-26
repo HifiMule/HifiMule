@@ -9,7 +9,7 @@ use hifimule_cpui::state::library::Mode;
 use hifimule_lifecycle::LifecycleErrorCode;
 use serde_json::json;
 use support::world::World;
-use support::{Fake, Screens, idle, launch, open_library, setup, wait};
+use support::{Fake, Screens, idle, launch, open_library, sees_soon, setup, wait};
 
 #[test]
 fn a_failed_start_is_explained_and_can_be_retried() {
@@ -73,7 +73,7 @@ fn a_card_goes_into_the_basket_and_out_again() {
     harness.click(Role::Button, "Add to basket — Album 1");
     harness.frame();
     assert!(harness.app.0.basket().has("album1"));
-    assert!(harness.find(Role::Label, "10 tracks - Album").is_some());
+    sees_soon(&mut harness, "Album - ~10 tracks - ~80 MB");
     harness.click(Role::Button, "Remove Album 1 from basket");
     assert!(harness.app.0.basket().items().is_empty());
     harness.frame();
@@ -86,12 +86,14 @@ fn a_card_goes_into_the_basket_and_out_again() {
 #[test]
 fn a_devices_saved_basket_is_shown() {
     let daemon = Arc::new(Fake::default());
-    let saved = json!([{"id": "p", "name": "Road trip", "type": "Playlist",
-                        "childCount": 30, "sizeBytes": 314_572_800}]);
-    daemon.answer_with("manifest_get_basket", Ok(json!({ "basketItems": saved })));
+    let saved = json!({"id": "p", "name": "Road trip", "type": "Playlist", "childCount": 30,
+                       "serverId": "portable-1", "sizeTicks": 0, "sizeBytes": 0});
+    let mut devices = daemon.world.devices.lock().unwrap();
+    devices.baskets.insert("player".into(), (vec![saved], 0));
+    drop(devices);
     let mut harness = open_library(&daemon, setup(1280, 860));
     wait(&mut harness, "the basket", |app| app.basket().has("p"));
-    assert!(harness.find(Role::Label, "30 tracks | 300 MB").is_some());
+    sees_soon(&mut harness, "30 tracks | 240 MB");
 }
 
 #[test]
@@ -186,9 +188,18 @@ fn the_keyboard_reaches_a_card_and_adds_it() {
 fn an_artists_albums_are_not_counted_as_tracks() {
     let daemon = Arc::new(Fake::default());
     let mut harness = open_library(&daemon, setup(1280, 860));
+    // Until the daemon has counted.
+    daemon.hold("basket.estimate");
     harness.click(Role::Button, "Add to basket — Artist 0");
     harness.frame();
     assert!(harness.find(Role::Label, "… tracks | …").is_some());
+    assert!(
+        harness
+            .find(Role::Label, "Artist - ~… tracks - ~…")
+            .is_some()
+    );
+    daemon.release("basket.estimate");
+    sees_soon(&mut harness, "4 tracks | 32 MB");
 }
 
 #[test]

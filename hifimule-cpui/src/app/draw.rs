@@ -1,11 +1,12 @@
 //! The main window.
 
-use cpui::{Gradient, IconName, Key, Ui};
+use cpui::{Gradient, IconName, Key, ToastPosition, Ui};
 
-use super::{Entry, HifiMule};
+use super::{Entry, HifiMule, Message};
 use crate::screens::library::Sizes;
 use crate::screens::{
-    Action, Cx, basket, library, login, playlists, podcasts, servers, shutdown, tracks, tray,
+    Action, Cx, basket, device, library, login, playlists, podcasts, profiles, repair, servers,
+    shutdown, sync, tracks, tray,
 };
 use crate::state::library::Mode;
 use crate::state::login::Purpose;
@@ -15,13 +16,17 @@ impl HifiMule {
     pub fn hub(&mut self, ui: &mut Ui<'_>) {
         if !self.ready_reported {
             self.ready_reported = true;
-            let daemon = self.daemon.clone();
-            std::thread::spawn(move || daemon.report_ready());
+            self.spawn(|daemon| Message::OpenedFor(daemon.report_ready()));
         }
         if self.shutdown.is_some() {
             return self.quitting(ui);
         }
         self.shutdown_reported = false;
+        if std::mem::take(&mut self.profiles_wanted) {
+            self.open_profiles(None, false);
+        }
+        // At the bottom they would lie on the buttons of the basket and of the panels.
+        ui.set_toast_position(ToastPosition::TopRight);
         for notice in self.notices.drain(..) {
             let toast = ui.toast(notice.text);
             if notice.failed {
@@ -56,8 +61,8 @@ impl HifiMule {
         };
         let mut width = self.basket_width.unwrap_or(window * 0.32).clamp(min, max);
         let declared = width;
-        let mut removed = None;
         let mut hub = Vec::new();
+        let mut on_basket = Vec::new();
         let text = self.text.clone();
         let mut cx = Cx {
             basket: &self.basket,
@@ -125,18 +130,23 @@ impl HifiMule {
                     });
                 })
                 .second(|ui| {
-                    removed = basket::basket(ui, cx.basket, cx.images, &text);
+                    let panel = basket::Panel {
+                        basket: cx.basket,
+                        desk: &mut self.desk,
+                        sync: &self.sync,
+                        servers: &self.servers,
+                        text: &text,
+                        actions: &mut on_basket,
+                    };
+                    basket::basket(ui, panel, cx.images);
                 });
         });
         let mut actions = cx.actions;
         actions.append(&mut hub);
+        actions.append(&mut on_basket);
         // Until it is dragged, the basket keeps its share of the window.
         if width != declared {
             self.basket_width = Some(width);
-        }
-        if let Some(id) = removed {
-            self.basket.remove(&id);
-            ui.request_repaint();
         }
         actions
     }
@@ -146,7 +156,14 @@ impl HifiMule {
         let none_open = self.login.is_none()
             && self.edit.is_none()
             && self.removal.is_none()
-            && self.to_playlist.is_none();
+            && self.to_playlist.is_none()
+            && self.save_as.is_none()
+            && self.setup.is_none()
+            && self.manager.is_none()
+            && self.scan.is_none()
+            && self.sync.question().is_none()
+            && self.repair.is_none()
+            && !self.clearing;
         match &mut self.login {
             Some(login) if login.purpose != Purpose::First => {
                 login::login_dialog(ui, login, &text, actions);
@@ -177,6 +194,42 @@ impl HifiMule {
                 }
             }
             None => ui.close_dialog(playlists::DIALOG),
+        }
+        match &mut self.save_as {
+            Some(state) => {
+                if playlists::save_dialog(ui, state, &text, actions) {
+                    self.save_as = None;
+                }
+            }
+            None => ui.close_dialog(playlists::SAVE_DIALOG),
+        }
+        if self.clearing {
+            let items = self.basket.items().len();
+            if basket::clear_dialog(ui, items, &text, actions) {
+                self.clearing = false;
+            }
+        } else {
+            ui.close_dialog(basket::CLEAR_DIALOG);
+        }
+        match &mut self.setup {
+            Some(setup) => device::setup_dialog(ui, setup, &text, actions),
+            None => ui.close_dialog(device::DIALOG),
+        }
+        match &self.scan {
+            Some(scan) => device::scan_dialog(ui, scan, &text, actions),
+            None => ui.close_dialog(device::SCAN_DIALOG),
+        }
+        match self.sync.question() {
+            Some(question) => sync::risk(ui, question, &text, actions),
+            None => ui.close_dialog(sync::DIALOG),
+        }
+        match &mut self.repair {
+            Some(repair) => repair::repair(ui, repair, &text, actions),
+            None => ui.close_dialog(repair::DIALOG),
+        }
+        match &mut self.manager {
+            Some(manager) => profiles::manager(ui, manager, &text, actions),
+            None => ui.close_dialog(profiles::DIALOG),
         }
         if let Some(guidance) = &self.guidance {
             tray::guidance(ui, guidance, &text, actions);

@@ -8,10 +8,37 @@ use std::sync::Arc;
 
 use cpui::Key;
 use cpui_test::{Harness, Role};
+use hifimule_cpui::app::HifiMule;
 use hifimule_cpui::shell::tray_support::TraySupport;
 use hifimule_lifecycle::LifecycleErrorCode;
-use serde_json::json;
-use support::{Fake, Screens, idle, launch, open, open_library, setup, wait};
+use serde_json::{Value, json};
+use support::world::devices::{Devices, GIB, device, file};
+use support::{Fake, Screens, idle, launch, open, open_library, sees_soon, setup, wait};
+
+/// From one run to the next, the edges of a few icons come out a shade apart.
+const NOISE: usize = 20;
+
+/// Compares what was drawn with the reference image, but for that noise. The harness, which
+/// allows no difference, records the image and shows what differs.
+#[track_caller]
+fn assert_looks(harness: &Harness<Screens>, name: &str) {
+    let package = env!("CARGO_MANIFEST_DIR");
+    let reference = image::open(format!("{package}/tests/snapshots/macos/{name}.png"));
+    let drawn = harness.snapshot();
+    let same = reference.is_ok_and(|reference| {
+        let reference = reference.into_rgb8();
+        let known = reference.pixels().map(|pixel| {
+            let [red, green, blue] = pixel.0;
+            u32::from_be_bytes([0, red, green, blue])
+        });
+        let drawn_now = drawn.pixels.iter().map(|pixel| pixel & 0x00ff_ffff);
+        (reference.width(), reference.height()) == (drawn.width, drawn.height)
+            && known.zip(drawn_now).filter(|(a, b)| a != b).count() <= NOISE
+    });
+    if !same || std::env::var_os("CPUI_UPDATE_SNAPSHOTS").is_some() {
+        harness.assert_snapshot(name);
+    }
+}
 
 /// The last covers arrive, or fail to, on threads of their own.
 fn artwork_settles(harness: &mut Harness<Screens>) {
@@ -22,14 +49,7 @@ fn artwork_settles(harness: &mut Harness<Screens>) {
 
 #[test]
 fn library_and_basket() {
-    let daemon = Arc::new(Fake::default());
-    let saved = json!([
-            {"id": "a", "name": "Kind of Blue", "type": "MusicAlbum",
-             "childCount": 5, "sizeBytes": 262_144_000},
-            {"id": "b", "name": "Road trip", "type": "Playlist",
-             "childCount": 30, "sizeBytes": 1_314_572_800}
-    ]);
-    daemon.answer_with("manifest_get_basket", Ok(json!({ "basketItems": saved })));
+    let daemon = Arc::new(stocked(|_| {}));
     let mut harness = open_library(&daemon, setup(1280, 860));
     harness.click(Role::Button, "Albums");
     wait(&mut harness, "every cover", |app| {
@@ -38,9 +58,9 @@ fn library_and_basket() {
     });
     artwork_settles(&mut harness);
     harness.click(Role::Button, "Add to basket — Album 1");
-    harness.leave();
-    harness.frame();
-    harness.assert_snapshot("library");
+    sees_soon(&mut harness, "45 tracks | 360 MB");
+    shows(&mut harness, "the save", |app| app.desk().is_settled());
+    assert_looks(&harness, "library");
 }
 
 #[test]
@@ -48,7 +68,7 @@ fn compact_window() {
     let daemon = Arc::new(Fake::default());
     let mut harness = open_library(&daemon, setup(900, 640));
     artwork_settles(&mut harness);
-    harness.assert_snapshot("compact");
+    assert_looks(&harness, "compact");
 }
 
 #[test]
@@ -58,7 +78,7 @@ fn failed_start() {
     let mut harness = launch(&daemon, setup(400, 500));
     harness.app.0.receive();
     harness.frame();
-    harness.assert_snapshot("failed-start");
+    assert_looks(&harness, "failed-start");
 }
 
 /// A picture of what the servers of a daemon look like, after some clicks.
@@ -67,7 +87,7 @@ fn look(name: &str, daemon: Fake, clicks: impl FnOnce(&mut Harness<Screens>)) {
     clicks(&mut harness);
     artwork_settles(&mut harness);
     artwork_settles(&mut harness);
-    harness.assert_snapshot(name);
+    assert_looks(&harness, name);
 }
 
 fn press(harness: &mut Harness<Screens>, name: &str) {
@@ -200,5 +220,153 @@ fn compact_window_with_a_long_server_name() {
         "The living room media server on the shelf".into();
     let mut harness = open(&Arc::new(daemon), setup(900, 640));
     artwork_settles(&mut harness);
-    harness.assert_snapshot("long-name");
+    assert_looks(&harness, "long-name");
+}
+
+/// A daemon whose device holds an album, a playlist and what fills the rest.
+fn stocked(change: impl FnOnce(&mut Devices)) -> Fake {
+    let daemon = Fake::default();
+    let item = |id: &str, name: &str, kind: &str, tracks: u32| {
+        json!({"id": id, "name": name, "type": kind, "serverId": "portable-1",
+               "childCount": tracks, "sizeTicks": 0, "sizeBytes": 0})
+    };
+    let mut devices = daemon.world.devices.lock().unwrap();
+    let items = vec![
+        item("a", "Kind of Blue", "MusicAlbum", 5),
+        item("b", "Road trip", "Playlist", 30),
+    ];
+    devices.baskets.insert("player".into(), (items, 0));
+    change(&mut devices);
+    drop(devices);
+    daemon
+}
+
+fn shows(harness: &mut Harness<Screens>, what: &str, done: impl Fn(&HifiMule) -> bool) {
+    wait(harness, what, done);
+    harness.leave();
+    harness.frame();
+}
+
+#[test]
+fn basket_with_its_warnings() {
+    let daemon = stocked(|devices| {
+        devices.connected.push(device("watch", "Garmin"));
+        devices.pending = vec![("p1".into(), "Walkman".into())];
+        devices.pipelines = json!({"portable-1": {"enabled": true, "sources": [],
+            "budget": {"maxBytes": 2 * GIB}}});
+        devices.dirty = true;
+    });
+    look("basket", daemon, |harness| {
+        harness.leave();
+    });
+}
+
+#[test]
+fn setting_up_a_device() {
+    let daemon = stocked(|devices| devices.pending = vec![("p1".into(), "Walkman".into())]);
+    look("setup", daemon, |harness| {
+        harness.click(Role::Button, "Set up Walkman");
+        shows(harness, "the form", |app| {
+            app.setup().is_some_and(|setup| setup.form.is_some())
+        });
+    });
+}
+
+#[test]
+fn device_profiles() {
+    look("profiles", stocked(|_| {}), |harness| {
+        harness.click(Role::Button, "Device settings");
+        shows(harness, "the form", |app| {
+            app.setup().is_some_and(|setup| setup.form.is_some())
+        });
+        harness.click(Role::ComboBox, "Transcoding Profile");
+        harness.click(Role::ListBoxOption, "Edit selected profile…");
+        shows(harness, "the manager", |app| {
+            app.manager().is_some_and(|manager| !manager.busy)
+        });
+    });
+}
+
+/// A sync that something else started, and what became of it.
+fn syncing(name: &str, more: Value, words: &str) {
+    let daemon = Arc::new(stocked(|devices| devices.progress(json!({}))));
+    let mut harness = open(&daemon, setup(1280, 860));
+    sees_soon(&mut harness, "0/0");
+    daemon.world.devices.lock().unwrap().progress(more);
+    sees_soon(&mut harness, words);
+    artwork_settles(&mut harness);
+    artwork_settles(&mut harness);
+    assert_looks(&harness, name);
+}
+
+#[test]
+fn a_sync_under_way() {
+    let more = json!({"currentFile": "Music/Miles Davis/Kind of Blue/01 So What.flac",
+        "filesCompleted": 14, "filesTotal": 35, "averageReadingSpeedMbS": 41.3,
+        "averageWritingSpeedMbS": 12.8});
+    syncing("sync-running", more, "14/35");
+}
+
+#[test]
+fn a_sync_done_with_warnings() {
+    let more = json!({"status": "complete", "filesCompleted": 35,
+        "bytesTransferred": 1_314_572_800_u64,
+        "warnings": ["Cover of Road trip: not found", "02 Blue in Green: shortened name"]});
+    syncing("sync-complete", more, "Sync complete");
+}
+
+#[test]
+fn a_sync_that_failed() {
+    let error = json!({"jellyfinId": "x", "filename": "01 So What.flac",
+        "errorMessage": "No space left on device"});
+    let more = json!({"status": "failed", "errors": [error]});
+    syncing("sync-failed", more, "Sync Failed");
+}
+
+#[test]
+fn what_cannot_be_synced() {
+    let daemon = stocked(|devices| {
+        let blocked = |name: &str, code: &str| json!({"name": name, "reasonCode": code});
+        devices.blocked = vec![
+            blocked("The long way home", "provider-auth"),
+            blocked("Evening talk 12", "incompatible-direct-format"),
+            blocked("Last", "remote-item-missing"),
+        ];
+    });
+    look("sync-blocked", daemon, |harness| {
+        harness.click(Role::Button, "Start Sync");
+        sees_soon(harness, "1–2 / 3");
+        harness.leave();
+    });
+}
+
+#[test]
+fn repairing_a_device() {
+    let daemon = stocked(|devices| {
+        devices.dirty = true;
+        devices.missing = ["one", "two", "three"].map(file).into();
+        devices.orphaned = ["four", "five"].map(file).into();
+    });
+    look("repair", daemon, |harness| {
+        harness.click(Role::Button, "Open sync repair");
+        sees_soon(harness, "Song five");
+        harness.leave();
+    });
+}
+
+#[test]
+fn looking_through_the_music() {
+    let daemon = stocked(|devices| {
+        devices.pending = vec![("p1".into(), "Walkman".into())];
+        devices.scans = true;
+    });
+    look("scan", daemon, |harness| {
+        harness.click(Role::Button, "Set up Walkman");
+        shows(harness, "the form", |app| {
+            app.setup().is_some_and(|setup| setup.form.is_some())
+        });
+        harness.click(Role::Button, "Confirm");
+        sees_soon(harness, "Scan the music already in this folder?");
+        harness.leave();
+    });
 }

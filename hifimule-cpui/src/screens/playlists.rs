@@ -7,6 +7,63 @@ use super::{Action, dialog};
 use crate::text::Strings;
 
 pub const DIALOG: &str = "playlist";
+pub const SAVE_DIALOG: &str = "save-playlist";
+
+/// The basket on its way to becoming a playlist.
+#[derive(Debug, Clone)]
+pub struct SaveAs {
+    pub items: Vec<String>,
+    /// Whose items they are.
+    pub server: String,
+    /// Its name, if the basket holds items of others too: they stay out.
+    pub others: Option<String>,
+    /// Auto-fill adds tracks that are not known yet.
+    pub fills: bool,
+    pub name: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+/// Returns true when the dialog is closed.
+pub fn save_dialog(
+    ui: &mut Ui<'_>,
+    state: &mut SaveAs,
+    text: &Strings,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let mut cancelled = false;
+    let title = text.get("basket.playlist.create_title");
+    let busy = state.busy;
+    let closed = dialog(ui, SAVE_DIALOG, &title, busy, |ui| {
+        ui.column().w_fill().gap(12).children(|ui| {
+            if let Some(server) = &state.others {
+                ui.alert(text.with("basket.playlist.cross_server_notice", &[("server", server)]));
+            }
+            if state.fills {
+                ui.alert(text.get("basket.playlist.auto_fill_notice"));
+            }
+            let count = state.items.len().to_string();
+            ui.text(text.with("basket.playlist.item_count", &[("count", &count)]))
+                .muted();
+            let mut entered = false;
+            let field = ui.field(text.get("basket.playlist.name_label")).required();
+            field.children(|ui| {
+                let input = ui.text_input(&mut state.name).w_fill().autofocus();
+                let input = input.placeholder(text.get("basket.playlist.name_placeholder"));
+                entered = input.disabled(busy).submitted();
+            });
+            if let Some(error) = &state.error {
+                ui.alert(error).danger();
+            }
+            let (cancel, create) = buttons(ui, text, "basket.playlist.create_btn", false, busy);
+            cancelled = cancel;
+            if create || entered {
+                actions.push(Action::ConfirmSaveAs);
+            }
+        });
+    });
+    closed || cancelled
+}
 
 /// The items on their way to a playlist.
 #[derive(Debug, Clone)]

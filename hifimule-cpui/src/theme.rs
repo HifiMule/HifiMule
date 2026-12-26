@@ -20,6 +20,7 @@ pub const INK_DIM: Color = Color::hex(0xb0bac6);
 pub const QUIET: Color = Color::hex(0x8e8e9a);
 pub const CHIP_BG: Color = Color::hex(0x0a101e).alpha(0.62);
 pub const DANGER: Color = Color::hex(0xef4444);
+pub const AMBER: Color = Color::hex(0xebb334);
 pub const BORDER: Color = WHITE.alpha(0.1);
 pub const BORDER_SOFT: Color = WHITE.alpha(0.08);
 pub const BORDER_FAINT: Color = WHITE.alpha(0.06);

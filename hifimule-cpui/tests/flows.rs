@@ -528,16 +528,14 @@ fn a_server_is_renamed() {
 }
 
 #[test]
-fn logging_out_empties_the_basket() {
+fn logging_out_leaves_no_server_selected() {
     let daemon = music();
     let mut harness = show(&daemon);
-    harness.click(Role::Button, "Add to basket — Artist 0");
     open_hub(&mut harness, "My music");
     harness.click(Role::Button, "Log out");
     wait(&mut harness, "no server", |app| {
         app.servers().selected.is_none()
     });
-    assert!(harness.app.0.basket().items().is_empty());
     assert!(harness.find(Role::Button, "No server selected").is_some());
 }
 

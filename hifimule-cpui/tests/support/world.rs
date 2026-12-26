@@ -4,6 +4,10 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
+#[path = "devices.rs"]
+pub mod devices;
+use devices::Devices;
+
 pub struct World {
     pub albums: usize,
     pub artists: usize,
@@ -14,6 +18,7 @@ pub struct World {
     pub servers: Mutex<Vec<Value>>,
     pub selected: Mutex<Option<String>>,
     pub writes_playlists: bool,
+    pub devices: Mutex<Devices>,
 }
 
 /// A server, by what it holds: `music`, `books` or `podcasts`.
@@ -40,6 +45,7 @@ impl Default for World {
             servers: Mutex::new(vec![server("1", "music")]),
             selected: Mutex::new(Some("1".into())),
             writes_playlists: true,
+            devices: Mutex::default(),
         }
     }
 }
@@ -89,6 +95,23 @@ fn episode(i: usize) -> Value {
         "title": format!("Episode {i}"), "description": "<p>We talk about <i>it</i>.</p>",
         "durationSeconds": 1800.0, "publishedAt": "2026-02-03T08:00:00Z", "coverArtId": "show0",
     })
+}
+
+/// Items are made up for the server `s`; they are the selected one's.
+fn own(value: &mut Value, server: &str) {
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if name == "serverId" && value == "s" {
+                    *value = server.into();
+                } else {
+                    own(value, server);
+                }
+            }
+        }
+        Value::Array(values) => values.iter_mut().for_each(|value| own(value, server)),
+        _ => {}
+    }
 }
 
 fn all(count: usize, entry: fn(usize) -> Value) -> Vec<Value> {
@@ -142,14 +165,30 @@ impl World {
 
     /// `None` for a method nothing is made up for.
     pub fn answer(&self, method: &str, params: &Value) -> Option<Value> {
+        let devices = self.devices.lock().unwrap().answer(method, params);
+        devices.or_else(|| {
+            let mut answer = self.library(method, params)?;
+            let selected = self.selected.lock().unwrap().clone().unwrap_or_default();
+            own(&mut answer, &format!("portable-{selected}"));
+            Some(answer)
+        })
+    }
+
+    fn library(&self, method: &str, params: &Value) -> Option<Value> {
         let books = self.holds() == "books";
         let total = |all: usize| if params["letter"].is_null() { all } else { 2 };
         Some(match method {
-            "get_daemon_state" => json!({
-                "servers": self.list_servers(),
-                "selectedServerId": *self.selected.lock().unwrap(),
-                "supportsPlaylistWrite": self.writes_playlists && self.holds() == "music",
-            }),
+            "get_daemon_state" => {
+                let mut state = self.devices.lock().unwrap().state();
+                let selected = self.selected.lock().unwrap().clone();
+                let portable = selected.as_ref().map(|id| format!("portable-{id}"));
+                state["servers"] = self.list_servers();
+                state["selectedServerId"] = json!(selected);
+                state["selectedServerPortableId"] = json!(portable);
+                state["supportsPlaylistWrite"] =
+                    (self.writes_playlists && self.holds() == "music").into();
+                state
+            }
             "server.list" => self.list_servers(),
             "server.probe" => json!({ "serverType": self.server_type }),
             "server.connect" | "server.audiobookshelf.commit" => {
@@ -199,7 +238,6 @@ impl World {
                 json!({})
             }
             "playback.listSnapshots" => json!({ "data": { "snapshots": [] } }),
-            "manifest_get_basket" => json!({ "basketItems": [] }),
             "browse.listModes" => json!({ "modes": match self.holds() {
                 "books" => json!(["albums", "authors", "series", "collections"]),
                 "podcasts" => json!(["podcasts", "recentEpisodes"]),

@@ -68,10 +68,38 @@ Signing in, switching between servers and browsing them work against the made-up
 
 Left to later phases, where the plan puts them: play, preview, queue and radio buttons, and offline
 content on the first screen (5); playlist curation and opening a whole card with the keyboard (6). The
-basket is kept in memory only, and needs no device, until phase 4.
+basket was kept in memory only, and needed no device, until phase 4.
 
 Small differences that stay: the letter bar takes one line where the current one wraps to two, the name
 in the server button is centred, and some icons come from CPUI's own set.
+
+### Phase 4 results
+
+The basket, device setup and settings, device profiles, the music scan, syncing and repair work.
+
+- **Real daemon.** Tried in an empty profile, with a disk image as the player and a small made-up
+  Subsonic server: setting the player up, adding an album, syncing it, a sync that fails, one that is
+  cancelled, and a repair that removes, re-links and clears. Nothing was tried yet with a real music
+  server or a real player, nor over MTP.
+- **What that found.** The daemon tells the time of the last sync as a number, where text was expected:
+  the program no longer started once a device had been synced. Fixed, with a test.
+- **An older fault, in the daemon.** With the music folder left empty, which the form allows, every sync
+  fails with "Cannot resolve configured music folder". Both interfaces are affected. Not changed here.
+- **The device that is meant.** The daemon selects a device that is plugged in by itself, and several of
+  its requests name none. The program therefore asks which one is selected just before a sync, a repair
+  or an auto-fill change, and once more when the plan of a sync is made. For repair and auto-fill a few
+  milliseconds remain, which only a change in the daemon can close. The current UI has no such check.
+- **Systems.** Lint is clean on macOS, Windows and Linux. The tests pass on macOS and Linux.
+- **Speed.** The scroll test on 5,000 artists: 9.8 ms of work per frame (median), 12.2 ms (99%).
+  That includes the changes made to cards and rows in phase 3.
+
+What is chosen but not saved yet is kept in `ui-basket.json`, in the HifiMule data folder.
+
+Left to later phases: setting up auto-fill (what is set up already shows, runs and can be turned off),
+what a sync tells screen readers (6), and listening as a destination (5).
+
+Small differences that stay: profiles and repair open as wide panels at the side, since CPUI's dialogs
+have one width; the watch and memory card icons are stand-ins.
 
 ## 1. Goal and scope
 

@@ -53,7 +53,8 @@ fn main() {
         let (mailbox, stopping) = (mailbox.clone(), stopping.clone());
         std::thread::spawn(move || {
             watch(&app_data, baseline, &stopping, |request| {
-                mailbox.send(Message::Activate(request));
+                let profiles = request.open_device_profiles;
+                mailbox.send(Message::Activate(request.request_id, profiles));
             });
         })
     });
