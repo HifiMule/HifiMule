@@ -44,7 +44,7 @@ jobs:
 
       - name: Download candidate MSI artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-windows-x64
           path: ./candidate
@@ -94,7 +94,7 @@ jobs:
 
       - name: Download candidate deb artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-linux-x64
           path: ./candidate
@@ -145,7 +145,7 @@ jobs:
 
       - name: Download candidate DMG artifact
         if: inputs.candidate_version != ''
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-${{ matrix.row }}
           path: ./candidate
