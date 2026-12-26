@@ -1,6 +1,8 @@
 //! The screens. Each draws state and says what the user asked for.
 
+pub mod autofill;
 pub mod basket;
+pub mod curation;
 pub mod device;
 pub mod library;
 pub mod login;
@@ -90,6 +92,8 @@ pub enum Action {
     /// Auto-fill from a server.
     StopFilling(String),
     AutoSync(bool),
+    Fill(crate::app::autofill::Fill),
+    Curate(crate::app::curation::Curate),
     SaveBasketAs,
     ConfirmSaveAs,
     Check(usize),
@@ -145,6 +149,8 @@ pub struct Cx<'a> {
     pub images: &'a mut Images,
     pub text: &'a Strings,
     pub writes_playlists: bool,
+    /// Playlists are listed, and can be changed.
+    pub curates: bool,
     /// Items being looked up before they go into the basket.
     pub adding: &'a std::collections::HashSet<String>,
     pub playing: Playing<'a>,

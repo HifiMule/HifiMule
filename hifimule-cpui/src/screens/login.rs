@@ -7,6 +7,7 @@ use crate::state::login::{Login, Provider, Purpose, Step, sends_cleartext};
 use crate::state::servers::{NAME_LENGTH, type_label};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::failure::failure;
 
 pub const DIALOG: &str = "login";
 
@@ -133,7 +134,7 @@ fn account(ui: &mut Ui<'_>, login: &mut Login, text: &Strings, actions: &mut Vec
 
 fn error(ui: &mut Ui<'_>, login: &Login) {
     if let Some(error) = &login.error {
-        ui.alert(error).danger();
+        failure(ui, error);
     }
 }
 

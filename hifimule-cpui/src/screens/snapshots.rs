@@ -140,7 +140,7 @@ fn saved(ui: &mut Ui<'_>, page: &mut Playing<'_>) {
     match &of {
         Some(summary) => {
             ui.heading(&summary.name);
-            let about = format!("{} · {}", summary.when(), summary.count(page.text));
+            let about = format!("{} · {}", summary.when(page.text), summary.count(page.text));
             dim(ui, &about);
             basket(ui, page);
             playlists(ui, page);
@@ -178,7 +178,12 @@ fn saved(ui: &mut Ui<'_>, page: &mut Playing<'_>) {
 }
 
 fn summary(ui: &mut Ui<'_>, row: &Summary, page: &mut Playing<'_>) {
-    let label = format!("{} · {} · {}", row.name, row.count(page.text), row.when());
+    let label = format!(
+        "{} · {} · {}",
+        row.name,
+        row.count(page.text),
+        row.when(page.text)
+    );
     if ui.button(label).outline().w_fill().clicked() {
         page.keep(Keep::Open(row.clone()));
     }

@@ -1,7 +1,7 @@
 //! What the workers bring back, and what follows from it.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -23,6 +23,8 @@ use crate::text::describe_error;
 const LOGIN_EXPIRED: i64 = -8;
 /// Between two looks at whether the daemon is quitting.
 const HEALTH_EVERY: Duration = Duration::from_secs(1);
+/// How long what the system was told about the person in front of it is taken to be so.
+const ASK_AGAIN: Duration = Duration::from_secs(3);
 
 /// An answer that is not what was asked for.
 pub(super) fn malformed(message: String) -> RpcError {
@@ -182,6 +184,10 @@ impl HifiMule {
                 self.check_health();
             }
             Message::Tray(found) => self.guidance = Guidance::after(self.guidance.take(), found),
+            Message::Comfort(comfort) => {
+                self.comfort = comfort;
+                self.comfort_due = Some(Instant::now() + ASK_AGAIN);
+            }
             Message::LinkFailed => match &mut self.guidance {
                 Some(guidance) => guidance.note = Some("traySetup.linkFailed"),
                 None => self.complain(self.text.get("error.unknown_rpc")),
@@ -191,6 +197,8 @@ impl HifiMule {
             Message::Scan(turn, news) => self.scan_news(turn, news),
             Message::Sync(turn, news) => self.sync_news(turn, news),
             Message::Repair(turn, news) => self.repair_news(turn, news),
+            Message::Curation(turn, news) => self.curation_news(turn, news),
+            Message::Filler(turn, news) => self.filler_news(turn, news),
             Message::Player(news) => self.player_news(*news),
             Message::OpenedFor(destination) => {
                 self.wanted = destination.or(self.wanted);
@@ -271,6 +279,8 @@ impl HifiMule {
         self.adding.clear();
         self.to_playlist = None;
         self.save_as = None;
+        self.close_filler();
+        self.drop_curation();
         self.tracks.reset();
         self.podcasts.reset();
         if entry == Entry::FirstLogin {

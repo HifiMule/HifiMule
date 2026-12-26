@@ -1,7 +1,9 @@
 //! What the screens show, free of drawing and of the network.
 
+pub mod autofill;
 pub mod basket;
 pub mod capacity;
+pub mod curation;
 pub mod description;
 pub mod devices;
 pub mod estimate;

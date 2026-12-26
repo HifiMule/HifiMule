@@ -3,6 +3,7 @@
 use hifimule_cpui::client::RpcError;
 use hifimule_cpui::state::description::{Span, describe};
 use hifimule_cpui::state::podcasts::{Answer, Podcasts, Request, trouble};
+use hifimule_cpui::text::Strings;
 use serde_json::{Value, json};
 
 fn show(id: usize) -> Value {
@@ -125,10 +126,13 @@ fn an_episode_says_its_show_and_date_and_a_guess_of_its_size() {
     unknown["durationSeconds"] = Value::Null;
     let page = json!({"episodes": [episode(1), unknown], "total": 2, "sourceCount": 2});
     answer(&mut podcasts, &request, page);
-    let item = podcasts.recent.episodes[0].item();
+    let item = podcasts.recent.episodes[0].item(&Strings::ENGLISH);
     assert_eq!((item.kind, item.size), ("PodcastEpisode", 1_600_000));
     assert!(item.subtitle.unwrap().starts_with("Show 1 · "));
-    assert_eq!(podcasts.recent.episodes[1].item().size, 3600 * 16_000);
+    assert_eq!(
+        podcasts.recent.episodes[1].item(&Strings::ENGLISH).size,
+        3600 * 16_000
+    );
 }
 
 #[test]

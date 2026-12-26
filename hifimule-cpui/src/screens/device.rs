@@ -11,6 +11,7 @@ use crate::state::scan::{Scan, Stage as ScanStage};
 use crate::state::setup::{Form, ICONS, Purpose, Setup, Stage};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::failure::failure;
 
 pub const DIALOG: &str = "device";
 pub const SCAN_DIALOG: &str = "music-scan";
@@ -44,8 +45,7 @@ pub fn setup_dialog(ui: &mut Ui<'_>, setup: &mut Setup, text: &Strings, actions:
                 Stage::Sending if new => waiting(ui, &text.get("device.init.submitting")),
                 Stage::Unreadable(error) => {
                     let error = [("message", &**error)];
-                    ui.alert(text.with("device.init.load_error", &error))
-                        .danger();
+                    failure(ui, text.with("device.init.load_error", &error));
                     close = again(ui, text, actions);
                 }
                 Stage::SignedOut => {
@@ -53,7 +53,7 @@ pub fn setup_dialog(ui: &mut Ui<'_>, setup: &mut Setup, text: &Strings, actions:
                     close = again(ui, text, actions);
                 }
                 Stage::Failed(error) => {
-                    ui.alert(text.get("device.init.failed")).danger();
+                    failure(ui, text.get("device.init.failed"));
                     ui.text(error).selectable();
                     close = again(ui, text, actions);
                 }
@@ -124,7 +124,7 @@ fn form_fields(
         column.children(|ui| fields(ui, form, user, text, actions));
     });
     if let Some(error) = error {
-        ui.alert(error).danger();
+        failure(ui, error);
     }
     let confirm = if new {
         "device.init.confirm"
@@ -403,7 +403,7 @@ pub fn scan_dialog(ui: &mut Ui<'_>, scan: &Scan, text: &Strings, actions: &mut V
 
 fn trouble(ui: &mut Ui<'_>, scan: &Scan) {
     if let Some(error) = &scan.error {
-        ui.alert(error).danger();
+        failure(ui, error);
     }
 }
 

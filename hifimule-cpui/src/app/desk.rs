@@ -80,6 +80,8 @@ pub struct Desk {
     save_timed: bool,
     /// Counts what makes earlier looks at the devices outdated.
     turn: Arc<AtomicU64>,
+    /// What a server can fill from is being looked up, to set it.
+    pub configuring: bool,
     look: Option<Sender<()>>,
     copies: Option<Sender<Value>>,
     writer: Option<JoinHandle<()>>,

@@ -29,7 +29,7 @@ const SEED: Rules = Rules {
     integer: true,
     min: 0.0,
     max: 4_294_967_295.0,
-    decimals: None,
+    ..numeric::AMOUNT
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

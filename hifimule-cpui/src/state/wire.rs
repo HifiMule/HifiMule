@@ -117,15 +117,15 @@ fn estimated_size(seconds: Option<f64>) -> u64 {
 }
 
 /// `Today`, `3 days ago`, or the date, with its year unless it is this one.
-fn played(when: &str, today: NaiveDate) -> Option<String> {
+fn played(when: &str, today: NaiveDate, text: &Strings) -> Option<String> {
     let when = DateTime::parse_from_rfc3339(when).ok()?;
     let day = when.with_timezone(&Local).date_naive();
     Some(match (today - day).num_days() {
-        0 => "Today".to_owned(),
-        1 => "Yesterday".to_owned(),
-        days @ 2..7 => format!("{days} days ago"),
-        _ if day.year() == today.year() => day.format("%b %-d").to_string(),
-        _ => day.format("%b %-d, %Y").to_string(),
+        0 => text.get("library.played.today"),
+        1 => text.get("library.played.yesterday"),
+        days @ 2..7 => text.with("library.played.days_ago", &[("count", &days.to_string())]),
+        _ if day.year() == today.year() => text.day_of_year(day),
+        _ => text.day(day),
     })
 }
 
@@ -224,12 +224,13 @@ impl Reader<'_> {
             format!("{album} · {unknown}")
         } else {
             let more = match mode {
-                Mode::FrequentlyPlayed => track
-                    .play_count
-                    .map(|count| format!("{count} play{}", if count == 1 { "" } else { "s" })),
+                Mode::FrequentlyPlayed => track.play_count.map(|count| match count {
+                    1 => self.text.get("library.plays_one"),
+                    _ => (self.text).with("library.plays_other", &[("count", &count.to_string())]),
+                }),
                 Mode::RecentlyPlayed => {
                     let when = track.last_played_at.as_deref();
-                    when.and_then(|when| played(when, Local::now().date_naive()))
+                    when.and_then(|when| played(when, Local::now().date_naive(), self.text))
                 }
                 _ => None,
             };
@@ -327,7 +328,13 @@ impl Reader<'_> {
             id: genre.id,
             name: genre.name,
             kind: "MusicGenre",
-            subtitle: genre.track_count.map(|count| format!("{count} tracks")),
+            subtitle: genre.track_count.map(|count| match count {
+                1 => self.text.get("playlist.stats.tracks_one"),
+                _ => (self.text).with(
+                    "playlist.stats.tracks_other",
+                    &[("count", &count.to_string())],
+                ),
+            }),
             count: genre.track_count.unwrap_or(0),
             ..Item::default()
         });
@@ -368,7 +375,7 @@ impl Reader<'_> {
             albums: field(&mut result, "albums")?,
             tracks: field(&mut result, "tracks")?,
         };
-        let mut page = Page::whole(favorites.by_artist());
+        let mut page = Page::whole(favorites.by_artist(self.text));
         page.favorites = Some(Arc::new(favorites));
         Ok(page)
     }
@@ -382,14 +389,52 @@ pub(super) struct Favorites {
     tracks: Vec<Track>,
 }
 
-/// Lists only favorites: what is inside a favorite is asked of the server instead.
+/// For music, of which nothing is told in words.
 const MUSIC: Reader<'static> = Reader {
     content: Content::Music,
     text: &Strings::ENGLISH,
 };
 
+/// What a name is sorted by: neither its case nor its accents count.
+pub fn fold(name: &str) -> String {
+    let mut folded = String::with_capacity(name.len());
+    for letter in name.chars().flat_map(char::to_lowercase) {
+        let letter = match letter {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' => 'i',
+            'ł' => 'l',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ř' => 'r',
+            'ś' | 'š' | 'ş' => 's',
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            'æ' => {
+                folded.push('a');
+                'e'
+            }
+            'œ' => {
+                folded.push('o');
+                'e'
+            }
+            'ß' => {
+                folded.push('s');
+                's'
+            }
+            // An accent on its own, after its letter.
+            '\u{300}'..='\u{36f}' => continue,
+            other => other,
+        };
+        folded.push(letter);
+    }
+    folded
+}
+
 fn by_name(mut items: Vec<Item>) -> Vec<Item> {
-    items.sort_by_cached_key(|item| item.name.to_lowercase());
+    items.sort_by_cached_key(|item| fold(&item.name));
     items
 }
 
@@ -399,7 +444,7 @@ impl Favorites {
     }
 
     /// The artists of every favorite, whether they are one themselves or not.
-    fn by_artist(&self) -> Vec<Item> {
+    fn by_artist(&self, text: &Strings) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         let mut seen: HashSet<&str> = HashSet::new();
         for artist in &self.artists {
@@ -439,7 +484,7 @@ impl Favorites {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 kind: "MusicArtist",
-                subtitle: Some("Favorite items".to_owned()),
+                subtitle: Some(text.get("library.favorites.inside")),
                 count: albums.len() as u32,
                 cover: cover(art.clone(), id),
                 basket: Some((format!("favorites:artist:{id}"), "FavoriteArtist")),
@@ -512,12 +557,14 @@ mod tests {
     fn a_recent_play_is_told_by_the_day() {
         let day = |day| NaiveDate::from_ymd_opt(2026, 5, day).unwrap();
         // Noon, so that no time zone in use moves it to another day here.
-        let at = |date: &str, today| played(&format!("{date}T12:00:00+00:00"), today).unwrap();
+        let at = |date: &str, today| {
+            played(&format!("{date}T12:00:00+00:00"), today, &Strings::ENGLISH).unwrap()
+        };
         assert_eq!(at("2026-05-20", day(20)), "Today");
         assert_eq!(at("2026-05-20", day(21)), "Yesterday");
         assert_eq!(at("2026-05-20", day(24)), "4 days ago");
         assert_eq!(at("2026-05-03", day(24)), "May 3");
         assert_eq!(at("2025-12-31", day(24)), "Dec 31, 2025");
-        assert_eq!(played("yesterday", day(1)), None);
+        assert_eq!(played("yesterday", day(1), &Strings::ENGLISH), None);
     }
 }

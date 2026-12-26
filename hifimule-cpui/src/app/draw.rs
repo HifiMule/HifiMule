@@ -1,15 +1,18 @@
 //! The main window.
 
-use cpui::{Gradient, IconName, Key, ToastPosition, Ui};
+use std::time::Instant;
+
+use cpui::{Gradient, IconName, Key, Theme, ToastPosition, Ui};
 
 use super::{Entry, HifiMule, Message};
 use crate::app::snapshots::Keep;
 use crate::screens::library::Sizes;
 use crate::screens::player::Do;
 use crate::screens::{
-    Action, Cx, basket, device, library, login, player, playing, playlists, podcasts, profiles,
-    repair, servers, shutdown, snapshots, sync, tracks, tray,
+    Action, Cx, autofill, basket, curation, device, library, login, player, playing, playlists,
+    podcasts, profiles, repair, servers, shutdown, snapshots, sync, tracks, tray,
 };
+use crate::shell::comfort;
 use crate::state::library::Mode;
 use crate::state::login::Purpose;
 use crate::theme;
@@ -34,6 +37,10 @@ impl HifiMule {
         }
         // At the bottom they would lie on the buttons of the basket and of the panels.
         ui.set_toast_position(ToastPosition::TopRight);
+        self.settle_in(ui);
+        for (matter, words) in self.news() {
+            ui.toast(words).key(matter);
+        }
         for notice in self.notices.drain(..) {
             let toast = ui.toast(notice.text);
             if notice.failed {
@@ -53,12 +60,45 @@ impl HifiMule {
         };
         self.dialogs(ui, &mut actions);
         self.probe_when_due(ui);
+        self.search_when_due(ui);
         for due in [self.outputs_due(), self.radio_due()].into_iter().flatten() {
             ui.request_repaint_after(due);
         }
         for action in actions {
             self.act(action, ui);
             ui.request_repaint();
+        }
+    }
+
+    /// Follows what the system asks of the interface. It is read again whenever the window comes
+    /// forward: that is where one returns from the settings.
+    fn settle_in(&mut self, ui: &mut Ui<'_>) {
+        let in_front = ui.window_focused();
+        let now = Instant::now();
+        if in_front && !self.in_front && self.comfort_due.is_some() {
+            self.comfort_due = Some(now);
+        }
+        self.in_front = in_front;
+        // Nothing says when it changes. Until the answer is there it is not asked again.
+        if let Some(due) = self.comfort_due.filter(|_| in_front) {
+            if due <= now {
+                self.comfort_due = None;
+                self.spawn(|daemon| Message::Comfort(daemon.comfort()));
+            } else {
+                ui.request_repaint_after(due - now);
+            }
+        }
+        comfort::set_reader(self.comfort.reader);
+        let theme = ui.theme();
+        if self.comfort.still && theme.motion > 0.0 {
+            ui.set_theme(Theme {
+                motion: 0.0,
+                ..theme
+            });
+            self.stilled = true;
+        } else if self.stilled && !self.comfort.still {
+            ui.set_theme(theme::theme());
+            self.stilled = false;
         }
     }
 
@@ -87,6 +127,7 @@ impl HifiMule {
             images: &mut self.images,
             text: &text,
             writes_playlists: self.servers.writes_playlists,
+            curates: self.servers.writes_playlists && self.library.mode == Some(Mode::Playlists),
             adding: &self.adding,
             playing,
             actions: Vec::new(),
@@ -98,77 +139,92 @@ impl HifiMule {
             split
                 .min_rest(480)
                 .first(|ui| {
-                    ui.column().fill().bg(theme::LIBRARY_BG).children(|ui| {
-                        let sizes = Sizes::of(ui);
-                        let shown = self.player.shown;
-                        library::header(ui, sizes.side, &text, shown, |ui| {
-                            let failed = self.refresh_failed;
-                            servers::server_hub(
-                                ui,
-                                &self.servers,
-                                failed,
-                                self.switching,
-                                &text,
-                                &mut hub,
-                            );
-                        });
-                        self.grid = None;
-                        ui.column().fill().min_h(0).children(|ui| {
-                            if self.player.shown {
-                                let page = playing::Playing {
-                                    player: &self.player,
-                                    queue: &mut self.queue,
-                                    radio: &mut self.radio,
-                                    saves: &self.saves,
-                                    browser: &mut self.browser,
-                                    syncing,
-                                    target,
-                                    servers: &self.servers,
-                                    text: &text,
-                                    actions: &mut cx.actions,
-                                };
-                                return playing::playing(ui, page);
-                            }
-                            if self.entry == Entry::Unreadable {
-                                let message = cx.t("playback.snapshots.loadError");
-                                let retry = cx.t("playback.retry");
-                                let icon = IconName::Warning;
-                                if crate::screens::notice(ui, icon, &message, Some(&retry)) {
-                                    cx.act(Action::RefreshServers);
-                                }
-                                return;
-                            }
-                            if self.servers.current().is_none() {
-                                return crate::screens::empty(
+                    // A row that clips takes the width there is, whatever is in it: a column
+                    // would grow with its content, push the basket out of the window, and
+                    // tell what adapts to its width that there is room.
+                    ui.row().fill().overflow_hidden().children(|ui| {
+                        let width = ui.available_width();
+                        let area = ui.column().w(width).h_fill().bg(theme::LIBRARY_BG);
+                        area.children(|ui| {
+                            let sizes = Sizes::of(ui);
+                            let shown = self.player.shown;
+                            library::header(ui, sizes.side, &text, shown, |ui, narrow| {
+                                let failed = self.refresh_failed;
+                                servers::server_hub(
                                     ui,
-                                    &cx.t("library.selectServerEmpty"),
+                                    &self.servers,
+                                    failed,
+                                    self.switching,
+                                    narrow,
+                                    &text,
+                                    &mut hub,
                                 );
-                            }
-                            if !self.library.modes.is_empty() {
-                                library::tabs(ui, &self.library, &mut cx);
-                            }
-                            match self.library.mode {
-                                Some(Mode::Tracks) => {
-                                    tracks::tracks(ui, &self.tracks, sizes.side, &mut cx)
+                            });
+                            self.grid = None;
+                            ui.column().fill().min_h(0).children(|ui| {
+                                if self.player.shown {
+                                    let page = playing::Playing {
+                                        player: &self.player,
+                                        queue: &mut self.queue,
+                                        radio: &mut self.radio,
+                                        saves: &self.saves,
+                                        browser: &mut self.browser,
+                                        syncing,
+                                        target,
+                                        servers: &self.servers,
+                                        text: &text,
+                                        actions: &mut cx.actions,
+                                    };
+                                    return playing::playing(ui, page);
                                 }
-                                Some(mode @ (Mode::Podcasts | Mode::RecentEpisodes)) => {
-                                    let view = self.library.view;
-                                    podcasts::podcasts(
+                                if self.entry == Entry::Unreadable {
+                                    let message = cx.t("playback.snapshots.loadError");
+                                    let retry = cx.t("playback.retry");
+                                    let icon = IconName::Warning;
+                                    if crate::screens::notice(ui, icon, &message, Some(&retry)) {
+                                        cx.act(Action::RefreshServers);
+                                    }
+                                    return;
+                                }
+                                if self.servers.current().is_none() {
+                                    return crate::screens::empty(
                                         ui,
-                                        &mut self.podcasts,
-                                        mode,
-                                        view,
-                                        sizes,
-                                        &mut cx,
+                                        &cx.t("library.selectServerEmpty"),
                                     );
                                 }
-                                _ => {
-                                    self.grid =
-                                        library::library(ui, &mut self.library, sizes, &mut cx);
+                                if !self.library.modes.is_empty() {
+                                    library::tabs(ui, &self.library, &mut cx);
                                 }
-                            }
+                                if let Some(playlist) = &mut self.curation {
+                                    let actions = &mut cx.actions;
+                                    let area = ui.column().fill().px(sizes.side).pt(8);
+                                    return area.children(|ui| {
+                                        curation::curation(ui, playlist, sizes, &text, actions);
+                                    });
+                                }
+                                match self.library.mode {
+                                    Some(Mode::Tracks) => {
+                                        tracks::tracks(ui, &self.tracks, sizes.side, &mut cx)
+                                    }
+                                    Some(mode @ (Mode::Podcasts | Mode::RecentEpisodes)) => {
+                                        let view = self.library.view;
+                                        podcasts::podcasts(
+                                            ui,
+                                            &mut self.podcasts,
+                                            mode,
+                                            view,
+                                            sizes,
+                                            &mut cx,
+                                        );
+                                    }
+                                    _ => {
+                                        self.grid =
+                                            library::library(ui, &mut self.library, sizes, &mut cx);
+                                    }
+                                }
+                            });
+                            player::bar(ui, &mut self.player, &self.servers, &text, &mut hub);
                         });
-                        player::bar(ui, &mut self.player, &self.servers, &text, &mut hub);
                     });
                 })
                 .second(|ui| {
@@ -203,6 +259,8 @@ impl HifiMule {
             && self.setup.is_none()
             && self.manager.is_none()
             && self.scan.is_none()
+            && self.filler.is_none()
+            && self.curation.is_none()
             && self.sync.question().is_none()
             && self.repair.is_none()
             && self.browser.exports.question.is_none()
@@ -262,6 +320,11 @@ impl HifiMule {
             Some(scan) => device::scan_dialog(ui, scan, &text, actions),
             None => ui.close_dialog(device::SCAN_DIALOG),
         }
+        match &mut self.filler {
+            Some(filler) => autofill::filler(ui, filler, &text, actions),
+            None => ui.close_dialog(autofill::DIALOG),
+        }
+        curation::dialogs(ui, self.curation.as_mut(), &text, actions);
         match self.sync.question() {
             Some(question) => sync::risk(ui, question, &text, actions),
             None => ui.close_dialog(sync::DIALOG),

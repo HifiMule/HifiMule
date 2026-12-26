@@ -29,6 +29,10 @@ fn playing(daemon: &Arc<Fake>) -> App {
     sees_soon(&mut harness, "Song 1");
     harness.click(Role::Button, "Show Playing");
     sees_soon(&mut harness, "3 queued");
+    // Until the device is no longer told to be the one chosen, a press on it does nothing.
+    wait(&mut harness, "the queue at rest", |app| {
+        app.desk().devices.selected_path.is_none() && !app.queue().is_busy()
+    });
     harness
 }
 

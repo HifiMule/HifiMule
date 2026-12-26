@@ -103,5 +103,5 @@ fn main() {
         work: Vec::new(),
         gaps: Vec::new(),
     };
-    cpui::run(splash_options(), gate).unwrap();
+    cpui::run(splash_options(&Strings::system()), gate).unwrap();
 }

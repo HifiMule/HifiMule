@@ -1,8 +1,9 @@
 //! A row that stands for an item, wherever items are listed one under the other.
 
-use cpui::{Color, Response, Ui};
+use cpui::{Color, Response, Sizing, Ui};
 
 use crate::theme;
+use crate::widgets::press::under;
 
 /// The size of the disc that adds a row to the basket.
 pub const DISC: f32 = 24.0;
@@ -18,13 +19,15 @@ pub struct Marks {
     pub line: bool,
 }
 
-/// A row `height` tall. `content` is told whether the pointer is on it.
+/// A row `height` tall. `content` is told whether the pointer is on it. One that `opens`
+/// something has the name of that, and says whether it was opened with the keyboard.
 pub fn item_row(
     ui: &mut Ui<'_>,
     height: f32,
     marks: Marks,
+    opens: Option<&str>,
     content: impl FnOnce(&mut Ui<'_>, bool),
-) -> Response {
+) -> (bool, Response) {
     let hovered = ui.local("hovered", || false);
     let ground = match marks {
         Marks { checked: true, .. } => theme::ACCENT.alpha(0.18),
@@ -32,12 +35,17 @@ pub fn item_row(
         Marks { kept: true, .. } => theme::ACCENT.alpha(0.08),
         _ => theme::FILL_HOVER.alpha(0.0),
     };
-    let ((), row) = ui.column().w_fill().children_with_response(|ui| {
-        let row = ui.row().w_fill().h(height - 1.0).items_center().bg(ground);
-        row.children(|ui| {
-            edge(ui, if marks.checked { 0.8 } else { 0.0 });
-            let row = ui.row().w_fill().h_fill().pl(6).pr(12).gap(12);
-            row.items_center().children(|ui| content(ui, hovered));
+    let (pressed, row) = ui.column().w_fill().children_with_response(|ui| {
+        let row = ui.stack().w_fill().h(height - 1.0).bg(ground);
+        let pressed = row.children(|ui| {
+            let pressed =
+                opens.is_some_and(|name| under(ui, name, Sizing::Grow(1.0), height - 1.0));
+            ui.row().fill().items_center().children(|ui| {
+                edge(ui, if marks.checked { 0.8 } else { 0.0 });
+                let row = ui.row().w_fill().h_fill().pl(6).pr(12).gap(12);
+                row.items_center().children(|ui| content(ui, hovered));
+            });
+            pressed
         });
         let line = if marks.line {
             theme::BORDER_SOFT
@@ -45,9 +53,10 @@ pub fn item_row(
             Color::hex(0).alpha(0.0)
         };
         crate::screens::rule(ui, line);
+        pressed
     });
     ui.local_mut("hovered", || false, |kept| *kept = row.hovered());
-    row
+    (pressed, row)
 }
 
 /// The mark at the start of a row that is chosen.

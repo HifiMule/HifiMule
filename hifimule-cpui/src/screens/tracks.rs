@@ -10,6 +10,7 @@ use crate::theme;
 use crate::widgets::item_row::{DISC, Marks, check, edge, item_row};
 use crate::widgets::media_card::{basket_button, playlist_button, playlist_menu};
 use crate::widgets::play_buttons::play_buttons;
+use crate::widgets::press::under;
 
 const ROW: f32 = 34.0;
 const TRACK_ROW: f32 = 60.0;
@@ -112,22 +113,30 @@ fn pick_row(
     let row = ui.row().w_fill().h(ROW).items_center();
     let row = row.bg(theme::ACCENT.alpha(if current { 0.1 } else { 0.0 }));
     let row = row.hover(|style| style.bg(theme::FILL_HOVER));
-    let ((), row) = row.children_with_response(|ui| {
-        edge(ui, if current { 0.8 } else { 0.0 });
-        let row = ui.row().w_fill().pl(10).pr(12).items_center();
-        row.children(|ui| {
-            let name = ui.text(name).text_size(14).truncate().w_fill();
-            if item.is_none() {
-                name.italic();
-            } else {
-                drop(name);
-            }
-            if let Some(Some(album)) = item {
-                play_buttons(ui, album, cx);
-            }
-        });
+    let (pressed, row) = row.children_with_response(|ui| {
+        let stack = ui.stack().w_fill().h(ROW);
+        stack.children(|ui| {
+            let pressed = under(ui, name, Sizing::Grow(1.0), ROW);
+            let row = ui.row().w_fill().h(ROW).items_center();
+            row.children(|ui| {
+                edge(ui, if current { 0.8 } else { 0.0 });
+                let row = ui.row().w_fill().pl(10).pr(12).items_center();
+                row.children(|ui| {
+                    let name = ui.text(name).text_size(14).truncate().w_fill();
+                    if item.is_none() {
+                        name.italic();
+                    } else {
+                        drop(name);
+                    }
+                    if let Some(Some(album)) = item {
+                        play_buttons(ui, album, cx);
+                    }
+                });
+            });
+            pressed
+        })
     });
-    row.clicked()
+    pressed || row.clicked()
 }
 
 /// The end of a list whose next page is loading, or could not be.
@@ -197,7 +206,7 @@ fn track_row(
         checked,
         ..Marks::default()
     };
-    let row = item_row(ui, TRACK_ROW, marks, |ui, hovered| {
+    let (_, row) = item_row(ui, TRACK_ROW, marks, None, |ui, hovered| {
         if check(ui, &item.name, checked, hovered || !none) {
             cx.act(Action::Check(index));
         }

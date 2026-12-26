@@ -374,7 +374,7 @@ fn the_folders_of_the_device_can_be_unfolded() {
     let mut harness = open_library(&daemon, setup(1280, 860));
     sees_soon(&mut harness, "1 managed | 1 protected");
     assert!(!sees(&harness, "Photos"));
-    let title = harness.get(Role::Button, "Device Folders").center();
+    let title = harness.get(Role::Button, "DEVICE FOLDERS").center();
     harness.click_at(title);
     harness.frame();
     assert!(sees(&harness, "Photos") && sees(&harness, "Protected"));

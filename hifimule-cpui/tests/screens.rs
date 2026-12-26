@@ -175,9 +175,13 @@ fn the_keyboard_reaches_a_card_and_adds_it() {
     let mut harness = albums(&daemon);
     for _ in 0..60 {
         harness.key(Key::Tab);
-        harness.key(Key::Enter);
-        idle(&mut harness);
-        if !harness.app.0.basket().items().is_empty() {
+        harness.frame();
+        let on = harness.focused();
+        let name = on.as_ref().and_then(|on| on.name()).unwrap_or_default();
+        if name.starts_with("Add to basket") {
+            harness.key(Key::Enter);
+            idle(&mut harness);
+            assert_eq!(harness.app.0.basket().items().len(), 1);
             return;
         }
     }

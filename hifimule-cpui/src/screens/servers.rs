@@ -1,11 +1,13 @@
 //! The servers: which one is browsed, their settings, and their removal.
 
-use cpui::{Align, IconName, Side, Theme, Ui};
+use cpui::{Align, IconName, Side, Sizing, Theme, Ui};
 
 use super::{Action, dialog, icon_picker, server_icon};
 use crate::state::servers::{NAME_LENGTH, Server, Servers};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::failure::failure;
+use crate::widgets::press::under;
 
 pub const EDIT_DIALOG: &str = "edit-server";
 pub const REMOVE_DIALOG: &str = "remove-server";
@@ -48,6 +50,7 @@ pub fn server_hub(
     servers: &Servers,
     refresh_failed: bool,
     busy: bool,
+    whole_line: bool,
     text: &Strings,
     actions: &mut Vec<Action>,
 ) {
@@ -70,7 +73,12 @@ pub fn server_hub(
         ..ui.theme()
     };
     let chip = ui.with_theme(small, |ui| {
-        let chip = ui.button(label).outline().icon(icon).w(width);
+        let chip = ui.button(label).outline().icon(icon);
+        let chip = if whole_line {
+            chip.w_fill()
+        } else {
+            chip.w(width)
+        };
         let chip = chip.icon_end(IconName::ChevronDown).loading(busy);
         let chip = chip.when_some(current.map(|server| server.detail(text)), |chip, detail| {
             chip.tooltip(detail)
@@ -124,12 +132,16 @@ fn row(
     let ground = theme::ACCENT.alpha(if current { 0.1 } else { 0.0 });
     let row = ui.row().w_fill().p(6).gap(8).items_center().rounded(4);
     let row = row.bg(ground).hover(|style| style.bg(theme::FILL_HOVER));
-    let ((), row) = row.children_with_response(|ui| {
+    let (pressed, row) = row.children_with_response(|ui| {
         ui.icon(server_icon(server.icon())).size(18);
-        ui.column().w_fill().children(|ui| {
-            ui.text(&label).text_size(14.4).font_semibold().truncate();
-            let detail = ui.text(server.detail(text)).text_size(12);
-            detail.text_color(theme::INK_DIM).truncate();
+        let pressed = ui.stack().w_fill().children(|ui| {
+            let pressed = under(ui, &label, Sizing::Grow(1.0), 38.0);
+            ui.column().w_fill().children(|ui| {
+                ui.text(&label).text_size(14.4).font_semibold().truncate();
+                let detail = ui.text(server.detail(text)).text_size(12);
+                detail.text_color(theme::INK_DIM).truncate();
+            });
+            pressed
         });
         if current {
             ui.icon(IconName::Check).size(16).text_color(theme::ACCENT);
@@ -153,8 +165,9 @@ fn row(
                 ui.close_popover();
             }
         }
+        pressed
     });
-    if row.clicked() {
+    if pressed || row.clicked() {
         if !current {
             actions.push(Action::SelectServer(server.id.clone()));
         }
@@ -200,7 +213,7 @@ pub fn edit_dialog(
                     .disabled(busy);
             });
             if let Some(error) = &edit.error {
-                ui.alert(error).danger();
+                failure(ui, error);
             }
             let (cancel, save) = buttons(ui, text, "basket.actions.save", false, busy);
             cancelled = cancel;

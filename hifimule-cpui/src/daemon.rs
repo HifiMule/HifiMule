@@ -7,6 +7,7 @@ use hifimule_lifecycle::LifecycleStatus;
 use serde_json::Value;
 
 use crate::client::{Client, RpcError};
+use crate::shell::comfort::{self, Comfort};
 use crate::shell::log::ui_log;
 use crate::shell::startup::StartupCoordinator;
 use crate::shell::tray_support::{TraySupport, probe};
@@ -35,6 +36,9 @@ pub trait Daemon: Send + Sync + 'static {
     fn report_shutdown(&self, shutdown: &str);
     fn acknowledge_activation(&self, request: &str);
     fn tray_support(&self) -> TraySupport;
+
+    /// What the system asks of the interface.
+    fn comfort(&self) -> Comfort;
     /// Opens a web page in the browser; false if that fails.
     fn open_link(&self, address: &str) -> bool;
 }
@@ -183,6 +187,10 @@ impl Daemon for LocalDaemon {
 
     fn tray_support(&self) -> TraySupport {
         probe()
+    }
+
+    fn comfort(&self) -> Comfort {
+        comfort::read()
     }
 
     fn open_link(&self, address: &str) -> bool {

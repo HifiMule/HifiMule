@@ -1,7 +1,7 @@
 //! The basket panel while a sync is under way, and what has to be confirmed before one.
 
 use chrono::Utc;
-use cpui::{Align, Color, IconName, Ui};
+use cpui::{Align, ButtonVariant, Color, IconName, Ui};
 
 use super::servers::buttons;
 use super::{Action, dialog};
@@ -9,6 +9,7 @@ use crate::state::basket::format_size;
 use crate::state::sync::{Blocked, Operation, Question, Stage, Summary, Sync};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::long_button::{Look, long_button, width};
 
 pub const DIALOG: &str = "sync-risk";
 
@@ -35,7 +36,10 @@ pub fn panel(ui: &mut Ui<'_>, sync: &Sync, text: &Strings, actions: &mut Vec<Act
 fn title(ui: &mut Ui<'_>, words: &str, badge: Option<String>) {
     let row = ui.row().w_fill().h(52).pb(16).gap(12).items_center();
     row.children(|ui| {
-        ui.heading(words);
+        // Beside a badge, the longest titles need all the width of the narrowest basket.
+        let room = ui.available_width() - if badge.is_some() { 76.0 } else { 0.0 };
+        let fits = width(words, 25.0) <= room;
+        ui.heading(words).when(!fits, |title| title.text_size(21));
         if let Some(badge) = badge {
             ui.badge(badge).tone(cpui::Tone::Accent);
         }
@@ -67,8 +71,12 @@ fn outcome(
 }
 
 fn wide(ui: &mut Ui<'_>, icon: IconName, label: &str) -> bool {
-    let button = ui.button(label).icon(icon).primary().w_fill();
-    button.clicked()
+    let look = Look {
+        icon: Some(icon),
+        ..Look::new(ButtonVariant::Primary)
+    };
+    let room = ui.available_width();
+    long_button(ui, label, look, room)
 }
 
 fn lost(ui: &mut Ui<'_>, sync: &Sync, text: &Strings, actions: &mut Vec<Action>) {
@@ -172,8 +180,13 @@ fn cancel(ui: &mut Ui<'_>, sync: &Sync, text: &Strings, actions: &mut Vec<Action
     } else {
         "basket.actions.cancel_sync"
     });
-    let button = ui.button(label).icon(IconName::Close).outline().w_fill();
-    if button.loading(sync.cancelling).clicked() {
+    let look = Look {
+        icon: Some(IconName::Close),
+        busy: sync.cancelling,
+        ..Look::new(ButtonVariant::Outline)
+    };
+    let room = ui.available_width();
+    if long_button(ui, &label, look, room) {
         actions.push(Action::CancelSync);
     }
 }

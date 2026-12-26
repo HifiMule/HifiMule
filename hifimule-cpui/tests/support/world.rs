@@ -21,6 +21,8 @@ pub struct World {
     pub servers: Mutex<Vec<Value>>,
     pub selected: Mutex<Option<String>>,
     pub writes_playlists: bool,
+    /// What every playlist holds, if not five tracks of one artist.
+    pub playlist: Mutex<Vec<Value>>,
     pub devices: Mutex<Devices>,
     pub player: Mutex<Player>,
 }
@@ -49,6 +51,7 @@ impl Default for World {
             servers: Mutex::new(vec![server("1", "music")]),
             selected: Mutex::new(Some("1".into())),
             writes_playlists: true,
+            playlist: Mutex::new(all(5, track)),
             devices: Mutex::default(),
             player: Mutex::default(),
         }
@@ -302,7 +305,7 @@ impl World {
                     { "id": "calm", "serverId": "s", "name": "Calm", "trackCount": 12 },
                 ] })
             }
-            "browse.getPlaylist" => json!({ "tracks": all(5, track) }),
+            "browse.getPlaylist" => json!({ "tracks": *self.playlist.lock().unwrap() }),
             "browse.listGenres" => json!({ "genres": [
                 { "id": "jazz", "name": "Jazz", "trackCount": 40, "coverArtId": null },
             ], "total": 1 }),
@@ -329,6 +332,31 @@ impl World {
                 "episodes": page(params, 60, episode), "total": 60, "sourceCount": 50,
             }),
             "playlist.addItems" | "playlist.create" => json!({ "id": "made" }),
+            "playlist.rename" | "playlist.delete" => {
+                assert!(params["playlistId"].is_string());
+                json!({ "ok": true })
+            }
+            "playlist.addTracks" | "playlist.removeTracks" | "playlist.reorder" => {
+                let ids: Vec<_> = params["trackIds"].as_array().unwrap().clone();
+                let mut held = self.playlist.lock().unwrap();
+                match method {
+                    "playlist.removeTracks" => held.retain(|track| !ids.contains(&track["id"])),
+                    "playlist.reorder" => {
+                        assert_eq!(ids.len(), held.len());
+                        held.sort_by_key(|track| ids.iter().position(|id| *id == track["id"]));
+                    }
+                    _ => held.extend(ids.iter().map(|id| json!({ "id": id, "title": id }))),
+                }
+                json!({ "ok": true })
+            }
+            // As the daemon does, it takes nothing but a server and what to fill from.
+            "basket.autoFill" => {
+                assert!(params["serverId"].is_string() && params["pipeline"]["sources"].is_array());
+                let tracks = all(7, track).into_iter();
+                tracks
+                    .map(|track| json!({ "id": track["id"], "sizeBytes": track["sizeBytes"] }))
+                    .collect()
+            }
             _ => return None,
         })
     }

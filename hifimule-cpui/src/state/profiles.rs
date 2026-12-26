@@ -465,6 +465,7 @@ pub fn rules(key: &str, output: &str, constraints: &Constraints) -> Rules {
         min: min / unit,
         max: max / unit,
         decimals: rate.then_some(3),
+        ..numeric::AMOUNT
     }
 }
 

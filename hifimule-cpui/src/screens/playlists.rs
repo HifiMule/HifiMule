@@ -5,6 +5,7 @@ use cpui::{IconName, Ui};
 use super::servers::buttons;
 use super::{Action, dialog};
 use crate::text::Strings;
+use crate::widgets::failure::failure;
 
 pub const DIALOG: &str = "playlist";
 pub const SAVE_DIALOG: &str = "save-playlist";
@@ -53,7 +54,7 @@ pub fn save_dialog(
                 entered = input.disabled(busy).submitted();
             });
             if let Some(error) = &state.error {
-                ui.alert(error).danger();
+                failure(ui, error);
             }
             let (cancel, create) = buttons(ui, text, "basket.playlist.create_btn", false, busy);
             cancelled = cancel;
@@ -144,7 +145,7 @@ fn pick(ui: &mut Ui<'_>, state: &mut ToPlaylist, text: &Strings, actions: &mut V
         }
     }
     if let Some(error) = &state.error {
-        ui.alert(error).danger();
+        failure(ui, error);
     }
 }
 
@@ -165,7 +166,7 @@ fn create(
             entered = input.disabled(state.busy).submitted();
         });
     if let Some(error) = &state.error {
-        ui.alert(error).danger();
+        failure(ui, error);
     }
     let (cancel, create) = buttons(ui, text, "library.context.create_btn", false, state.busy);
     if create || entered {

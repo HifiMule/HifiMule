@@ -5,6 +5,7 @@ use std::time::Instant;
 use cpui::Ui;
 use serde_json::{Value, json};
 
+use super::curation::Curate;
 use super::{Change, HifiMule, Message};
 use crate::client::RpcError;
 use crate::screens::Action;
@@ -17,7 +18,11 @@ use crate::state::selection::Selection;
 impl HifiMule {
     pub(super) fn act(&mut self, action: Action, ui: &mut Ui<'_>) {
         match action {
+            Action::Open(mode) if self.curation.is_some() && self.library.mode == Some(mode) => {
+                self.curate(Curate::Close);
+            }
             Action::Open(mode) => {
+                self.drop_curation();
                 let request = self.library.open(mode);
                 self.fetch(request);
                 self.enter_mode();
@@ -118,6 +123,8 @@ impl HifiMule {
             Action::CloseScan => self.close_scan(),
             Action::StopFilling(server) => self.stop_filling(server),
             Action::AutoSync(enabled) => self.auto_sync(enabled),
+            Action::Fill(fill) => self.set_filling(fill),
+            Action::Curate(act) => self.curate(act),
             Action::SaveBasketAs => self.start_save_as(),
             Action::ConfirmSaveAs => self.save_as(),
             Action::Check(row) => {

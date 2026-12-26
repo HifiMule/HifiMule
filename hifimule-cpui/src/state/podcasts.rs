@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::library::Item;
 use super::wire::{ESTIMATED_BYTES_PER_SECOND, UNKNOWN_SECONDS};
 use crate::client::RpcError;
+use crate::text::Strings;
 
 const PAGE_SIZE: usize = 50;
 /// The daemon lists at most this many episodes of a show.
@@ -116,10 +117,10 @@ impl Show {
 }
 
 impl Episode {
-    pub fn date(&self) -> Option<String> {
+    pub fn date(&self, text: &Strings) -> Option<String> {
         let when = DateTime::parse_from_rfc3339(self.published_at.as_deref()?).ok()?;
         let day = when.with_timezone(&Local);
-        Some(day.format("%Y-%m-%d").to_string())
+        Some(text.day(day.date_naive()))
     }
 
     fn size(&self) -> u64 {
@@ -127,9 +128,9 @@ impl Episode {
         (seconds.unwrap_or(UNKNOWN_SECONDS) * ESTIMATED_BYTES_PER_SECOND as f64) as u64
     }
 
-    pub fn item(&self) -> Item {
+    pub fn item(&self, text: &Strings) -> Item {
         let show = self.show_title.clone().filter(|title| !title.is_empty());
-        let parts: Vec<String> = show.into_iter().chain(self.date()).collect();
+        let parts: Vec<String> = show.into_iter().chain(self.date(text)).collect();
         Item {
             id: self.id.clone(),
             name: self.title.clone(),

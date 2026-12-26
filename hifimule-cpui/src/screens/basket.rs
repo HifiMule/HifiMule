@@ -1,9 +1,12 @@
 //! The basket panel: what is chosen, whether it fits, and the device it goes to.
 
-use cpui::{Color, IconName, Theme, Ui};
+use cpui::accesskit::Role;
+use cpui::{ButtonVariant, Color, IconName, Theme, Ui};
 
+use super::library::LOW;
 use super::servers::buttons;
 use super::{Action, dialog, rule, server_icon, sync};
+use crate::app::autofill::Fill;
 use crate::app::desk::Desk;
 use crate::images::Images;
 use crate::state::basket::{Basket, BasketItem, format_size};
@@ -13,9 +16,14 @@ use crate::state::servers::Servers;
 use crate::state::sync::Sync;
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::long_button::{self, Look, long_button};
 use crate::widgets::media_card::artwork;
 
 pub const CLEAR_DIALOG: &str = "clear-basket";
+/// The title, and the space under it.
+const HEADER: f32 = 52.0;
+/// The least height the items keep.
+const LEAST: f32 = 96.0;
 /// Between two cards.
 const GAP: f32 = 12.0;
 
@@ -106,56 +114,76 @@ impl Panel<'_> {
 }
 
 pub fn basket(ui: &mut Ui<'_>, mut panel: Panel<'_>, images: &mut Images) {
-    let area = ui.column().fill().px(24).pt(24).pb(16);
+    let height = ui.window_size().1;
+    let (above, below) = if height <= LOW {
+        (16.0, 16.0)
+    } else {
+        (24.0, 16.0)
+    };
+    let area = ui.column().fill().pt(above).pb(below);
     area.bg(theme::BASKET_BG).children(|ui| {
         if !panel.sync.is_idle() {
-            return sync::panel(ui, panel.sync, panel.text, panel.actions);
+            let area = ui.column().fill().px(24);
+            return area.children(|ui| sync::panel(ui, panel.sync, panel.text, panel.actions));
         }
-        if panel.desk.devices.selected_path.is_none() {
-            header(ui, &mut panel, 0, false);
-            placeholder(ui, IconName::Usb, &panel.t("basket.select_device"));
-            footer(ui, |ui| {
-                destinations(ui, &mut panel);
-                folders(ui, &mut panel);
-            });
-            return actions(ui, &mut panel, false, false);
-        }
-        if panel.desk.is_loading() {
-            header(ui, &mut panel, 0, false);
-            super::waiting(ui, &panel.t("library.loading.pending"));
-            return footer(ui, |ui| destinations(ui, &mut panel));
-        }
-        let rows = panel.rows();
-        let listed = |row: &&Row<'_>| !matches!(row, Row::Server(_));
-        let count = rows.iter().filter(listed).count();
-        drop(rows);
-        header(ui, &mut panel, count, count > 0);
-        if count == 0 {
-            placeholder(ui, IconName::ShoppingCart, &panel.t("basket.empty"));
-            footer(ui, |ui| {
-                destinations(ui, &mut panel);
-                filling(ui, &mut panel);
-                proposed(ui, &panel);
-                folders(ui, &mut panel);
-            });
-            let ready = panel.basket.proposed || panel.desk.devices.syncs_without_items();
-            return actions(ui, &mut panel, ready, false);
-        }
-        list(ui, &mut panel, images);
-        footer(ui, |ui| {
-            destinations(ui, &mut panel);
-            summary(ui, &panel);
-            capacity(ui, &panel);
-            filling(ui, &mut panel);
-            proposed(ui, &panel);
-            folders(ui, &mut panel);
+        // What is under the items has a height of its own. The items get what that leaves, and
+        // where it leaves them too little, everything scrolls.
+        ui.scroll().fill().children(|ui| {
+            let area = ui.column().w_fill().px(24).min_h(height - above - below);
+            area.children(|ui| shown(ui, &mut panel, images));
         });
-        actions(ui, &mut panel, true, true);
     });
 }
 
+/// The items, or what stands for them, and what is under them.
+fn shown(ui: &mut Ui<'_>, panel: &mut Panel<'_>, images: &mut Images) {
+    if panel.desk.devices.selected_path.is_none() {
+        header(ui, panel, 0, false);
+        placeholder(ui, IconName::Usb, &panel.t("basket.select_device"));
+        footer(ui, |ui| {
+            destinations(ui, panel);
+            folders(ui, panel);
+        });
+        actions(ui, panel, false, false);
+        return;
+    }
+    if panel.desk.is_loading() {
+        header(ui, panel, 0, false);
+        let area = ui.column().fill().min_h(LEAST);
+        area.children(|ui| super::waiting(ui, &panel.t("library.loading.pending")));
+        return footer(ui, |ui| destinations(ui, panel));
+    }
+    let rows = panel.rows();
+    let listed = |row: &&Row<'_>| !matches!(row, Row::Server(_));
+    let count = rows.iter().filter(listed).count();
+    drop(rows);
+    header(ui, panel, count, count > 0);
+    if count == 0 {
+        placeholder(ui, IconName::ShoppingCart, &panel.t("basket.empty"));
+        footer(ui, |ui| {
+            destinations(ui, panel);
+            filling(ui, panel);
+            proposed(ui, panel);
+            folders(ui, panel);
+        });
+        let ready = panel.basket.proposed || panel.desk.devices.syncs_without_items();
+        actions(ui, panel, ready, false);
+        return;
+    }
+    list(ui, panel, images);
+    footer(ui, |ui| {
+        destinations(ui, panel);
+        summary(ui, panel);
+        capacity(ui, panel);
+        filling(ui, panel);
+        proposed(ui, panel);
+        folders(ui, panel);
+    });
+    actions(ui, panel, true, true);
+}
+
 fn header(ui: &mut Ui<'_>, panel: &mut Panel<'_>, count: usize, full: bool) {
-    let row = ui.row().w_fill().h(52).pb(16).gap(12).items_center();
+    let row = ui.row().w_fill().h(HEADER).pb(16).gap(12).items_center();
     row.children(|ui| {
         ui.heading(panel.t("basket.title"));
         let tone = if count > 0 {
@@ -163,9 +191,13 @@ fn header(ui: &mut Ui<'_>, panel: &mut Panel<'_>, count: usize, full: bool) {
         } else {
             cpui::Tone::Neutral
         };
+        let saves = full && panel.servers.writes_playlists;
+        if !saves {
+            ui.spacer();
+        }
         ui.badge(count).tone(tone);
-        ui.spacer();
-        if full && panel.servers.writes_playlists {
+        if saves {
+            ui.spacer();
             let label = panel.t("basket.actions.save_as_playlist");
             let button = ui.button(&label).icon(IconName::PlaySquare).icon_only();
             if button.tooltip(&label).ghost().small().clicked() {
@@ -176,10 +208,15 @@ fn header(ui: &mut Ui<'_>, panel: &mut Panel<'_>, count: usize, full: bool) {
 }
 
 fn placeholder(ui: &mut Ui<'_>, icon: IconName, words: &str) {
-    ui.column().fill().center().gap(12).children(|ui| {
-        ui.icon(icon).size(40).text_color(theme::INK.alpha(0.4));
-        ui.text(words).text_color(theme::INK.alpha(0.72));
-    });
+    ui.column()
+        .fill()
+        .min_h(LEAST)
+        .center()
+        .gap(12)
+        .children(|ui| {
+            ui.icon(icon).size(40).text_color(theme::INK.alpha(0.4));
+            ui.text(words).text_color(theme::INK.alpha(0.72));
+        });
 }
 
 fn footer(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
@@ -189,21 +226,23 @@ fn footer(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
 fn list(ui: &mut Ui<'_>, panel: &mut Panel<'_>, images: &mut Images) {
     let mut chosen = Vec::new();
     let rows = panel.rows();
-    let list = ui.list(rows.len()).fill().estimated_row_height(78);
-    list.row_key(|row| rows[row].key()).show(|ui, row| {
-        let area = ui.column().w_fill().pb(GAP);
-        area.children(|ui| match &rows[row] {
-            Row::Server(server) => group(ui, panel, *server),
-            Row::Item(item) => {
-                if item_card(ui, panel, item, images) {
-                    chosen.push(Action::TakeOut(item.id.clone()));
+    ui.column().fill().min_h(LEAST).children(|ui| {
+        let list = ui.list(rows.len()).fill().estimated_row_height(78);
+        list.row_key(|row| rows[row].key()).show(|ui, row| {
+            let area = ui.column().w_fill().pb(GAP);
+            area.children(|ui| match &rows[row] {
+                Row::Server(server) => group(ui, panel, *server),
+                Row::Item(item) => {
+                    if item_card(ui, panel, item, images) {
+                        chosen.push(Action::TakeOut(item.id.clone()));
+                    }
                 }
-            }
-            Row::Fill(server, pipeline) => {
-                if fill_card(ui, panel, server, pipeline) {
-                    chosen.push(Action::StopFilling((*server).to_owned()));
+                Row::Fill(server, pipeline) => {
+                    if fill_card(ui, panel, server, pipeline) {
+                        chosen.push(Action::StopFilling((*server).to_owned()));
+                    }
                 }
-            }
+            });
         });
     });
     drop(rows);
@@ -606,16 +645,45 @@ fn filling(ui: &mut Ui<'_>, panel: &mut Panel<'_>) {
             Some(_) if on => "basket.autofill.enabled_summary",
             Some(_) => "basket.autofill.hint",
         });
-        ui.row().w_fill().gap(6).items_center().children(|ui| {
-            ui.icon(IconName::Sparkle)
-                .size(14)
-                .text_color(theme::INK_DIM);
-            ui.text(caption).text_size(12.8).text_color(theme::INK_DIM);
+        let look = Look {
+            icon: Some(IconName::Sparkle),
+            small: true,
+            wide: false,
+            enabled: server.is_some(),
+            busy: panel.desk.configuring,
+            ..Look::new(ButtonVariant::Outline)
+        };
+        let room = ui.available_width();
+        let label = text.get("basket.autofill.configure");
+        // Its caption goes beside it where there is room for a word or two.
+        let beside = room - long_button::width(&label, 13.0) - 48.0 >= 80.0;
+        let area = if beside {
+            ui.row().w_fill().gap(8).items_center()
+        } else {
+            ui.column().w_fill().gap(8)
+        };
+        let pressed = area.children(|ui| {
+            let pressed = long_button(ui, &label, look, room);
+            let caption = ui.text(caption).text_size(12).text_color(theme::INK_DIM);
+            caption.w_fill();
+            pressed
         });
+        if pressed {
+            panel.actions.push(Action::Fill(Fill::Open));
+        }
         let mut auto = panel.desk.devices.auto_sync;
         let label = text.get("basket.autofill.auto_sync_on_connect");
-        if ui.switch(&mut auto, label).changed() {
-            panel.actions.push(Action::AutoSync(auto));
+        let line = ui.row().w_fill().gap(8).items_center();
+        let (switched, line) = line.children_with_response(|ui| {
+            // Beside it and not on it, where the words would not go to the next line.
+            let switch = ui.switch(&mut auto, "").aria_label(&label);
+            let changed = switch.changed();
+            let words = ui.text(&label).aria_role(Role::GenericContainer);
+            words.w_fill();
+            changed
+        });
+        if switched || line.clicked() {
+            panel.actions.push(Action::AutoSync(auto == switched));
         }
         let hint = ui.text(text.get("basket.autofill.auto_sync_hint"));
         hint.text_size(12).text_color(theme::INK_DIM);
@@ -649,24 +717,34 @@ fn banner(
     words: &str,
     button: Option<(&str, bool)>,
 ) -> bool {
+    // Long words beside the others would leave these no room.
+    let room = ui.available_width() * 0.33;
+    let is_long = button.is_some_and(|(label, _)| long_button::width(label, 13.0) > room);
+    let (below, beside) = if is_long {
+        (button, None)
+    } else {
+        (None, button)
+    };
+    let press = |ui: &mut Ui<'_>, (label, primary): (&str, bool)| {
+        let button = ui.button(label).small();
+        let button = if primary {
+            button.primary()
+        } else {
+            button.outline()
+        };
+        button.clicked()
+    };
     let area = ui.row().w_fill().px(12).py(8).gap(8).items_center();
     let area = area.rounded(4).bg(theme::AMBER.alpha(0.12));
     area.border(1, theme::AMBER.alpha(0.3)).children(|ui| {
         ui.icon(icon).size(16).text_color(theme::AMBER);
-        ui.column().w_fill().children(|ui| {
+        let pressed = ui.column().w_fill().gap(4).children(|ui| {
             let title = ui.text(title).text_size(13.6).font_semibold();
             title.text_color(theme::AMBER);
             ui.text(words).text_size(12.8).text_color(theme::AMBER);
+            below.is_some_and(|button| press(ui, button))
         });
-        button.is_some_and(|(label, primary)| {
-            let button = ui.button(label).small();
-            let button = if primary {
-                button.primary()
-            } else {
-                button.outline()
-            };
-            button.clicked()
-        })
+        pressed || beside.is_some_and(|button| press(ui, button))
     })
 }
 
@@ -729,36 +807,43 @@ fn folder_list(ui: &mut Ui<'_>, found: &Folders, open: &mut bool, text: &Strings
         text.with("basket.device.protected_count", &[("count", &protected)])
     };
     let managed = text.with("basket.device.managed_count", &[("count", &managed)]);
-    ui.collapsible(text.get("basket.device.folders"))
-        .open(open)
-        .children(|ui| {
-            if found.folders.is_empty() {
-                let none = ui.text(text.get("basket.device.no_folders_found"));
-                none.text_size(12.8).text_color(theme::INK_DIM);
-            }
-            let height = (found.folders.len() as f32 * 30.0).min(250.0);
-            ui.scroll().w_fill().h(height).children(|ui| {
-                for folder in &found.folders {
-                    let (icon, key, ink) = if folder.is_managed {
-                        (IconName::Unlock, "basket.device.managed", theme::ACCENT)
-                    } else {
-                        (
-                            IconName::ShieldCheck,
-                            "basket.device.protected",
-                            theme::INK_DIM,
-                        )
-                    };
-                    let row = ui.row().w_fill().h(30).gap(8).items_center();
-                    row.children(|ui| {
-                        ui.icon(icon).size(14).text_color(ink);
-                        ui.column().w_fill().children(|ui| {
-                            ui.text(&folder.name).text_size(12.8).truncate();
-                        });
-                        ui.text(text.get(key)).text_size(12).text_color(ink);
-                    });
+    let title = Theme {
+        font_size: 13.6,
+        foreground: theme::INK_DIM,
+        ..ui.theme()
+    };
+    ui.with_theme(title, |ui| {
+        ui.collapsible(text.get("basket.device.folders").to_uppercase())
+            .open(open)
+            .children(|ui| {
+                if found.folders.is_empty() {
+                    let none = ui.text(text.get("basket.device.no_folders_found"));
+                    none.text_size(12.8).text_color(theme::INK_DIM);
                 }
+                let height = (found.folders.len() as f32 * 30.0).min(250.0);
+                ui.scroll().w_fill().h(height).children(|ui| {
+                    for folder in &found.folders {
+                        let (icon, key, ink) = if folder.is_managed {
+                            (IconName::Unlock, "basket.device.managed", theme::ACCENT)
+                        } else {
+                            (
+                                IconName::ShieldCheck,
+                                "basket.device.protected",
+                                theme::INK_DIM,
+                            )
+                        };
+                        let row = ui.row().w_fill().h(30).gap(8).items_center();
+                        row.children(|ui| {
+                            ui.icon(icon).size(14).text_color(ink);
+                            ui.column().w_fill().children(|ui| {
+                                ui.text(&folder.name).text_size(12.8).truncate();
+                            });
+                            ui.text(text.get(key)).text_size(12).text_color(ink);
+                        });
+                    }
+                });
             });
-        });
+    });
     let counts = ui.text(format!("{managed} | {others}")).text_size(12);
     counts.text_color(theme::INK_DIM);
 }
@@ -767,14 +852,29 @@ fn folder_list(ui: &mut Ui<'_>, found: &Folders, open: &mut bool, text: &Strings
 fn start(ui: &mut Ui<'_>, panel: &mut Panel<'_>, ready: bool, full: bool) {
     let text = panel.text;
     if panel.desk.devices.dirty && panel.desk.devices.selected_path.is_some() {
-        let first = ui.button(text.get("basket.actions.repair_manifest_first"));
-        first.icon(IconName::Warning).w_fill().disabled(true);
+        let look = Look {
+            icon: Some(IconName::Warning),
+            enabled: false,
+            ..Look::new(ButtonVariant::Secondary)
+        };
+        let room = ui.available_width();
+        long_button(
+            ui,
+            &text.get("basket.actions.repair_manifest_first"),
+            look,
+            room,
+        );
         return;
     }
-    ui.row().w_fill().gap(4).children(|ui| {
-        let start = ui.button(text.get("basket.actions.start_sync"));
-        let start = start.primary().icon(IconName::Download).w_fill();
-        if start.disabled(!ready).clicked() {
+    let menu = if full { 44.0 } else { 0.0 };
+    let room = ui.available_width() - menu;
+    ui.row().w_fill().gap(4).items_center().children(|ui| {
+        let look = Look {
+            icon: Some(IconName::Download),
+            enabled: ready,
+            ..Look::new(ButtonVariant::Primary)
+        };
+        if long_button(ui, &text.get("basket.actions.start_sync"), look, room) {
             panel.actions.push(Action::StartSync(false));
         }
         if !full {

@@ -2395,11 +2395,13 @@ dependencies = [
  "hifimule-i18n",
  "hifimule-lifecycle",
  "image",
+ "objc2-app-kit 0.3.2",
  "reqwest",
  "serde",
  "serde_json",
  "tempfile",
  "uuid",
+ "windows-sys 0.61.2",
  "winresource",
  "zbus",
 ]

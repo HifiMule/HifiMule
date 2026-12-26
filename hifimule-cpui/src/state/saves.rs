@@ -82,23 +82,19 @@ impl Summary {
         text.with("playback.snapshots.count", &[("count", &self.entry_count)])
     }
 
-    pub fn when(&self) -> String {
+    pub fn when(&self, text: &Strings) -> String {
         let when = DateTime::parse_from_rfc3339(&self.created_at);
         when.map_or_else(
             |_| self.created_at.clone(),
-            |when| shown(&when.with_timezone(&Local)),
+            |when| text.moment(&when.with_timezone(&Local)),
         )
     }
-}
-
-fn shown(when: &DateTime<Local>) -> String {
-    when.format("%Y-%m-%d %H:%M").to_string()
 }
 
 /// The name proposed for what is saved now.
 pub fn proposed_name(text: &Strings) -> String {
     let name = text.get("playback.snapshots.defaultName");
-    format!("{name} {}", shown(&Local::now()))
+    format!("{name} {}", text.moment(&Local::now()))
 }
 
 /// What the daemon is asked to save. Sent again it still is the same request.

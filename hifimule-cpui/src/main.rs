@@ -66,8 +66,10 @@ fn main() {
             });
         })
     });
-    let app = HifiMule::new(daemon, (mailbox, messages), Strings::system());
-    if let Err(error) = cpui::run(splash_options(), app) {
+    let text = Strings::system();
+    let options = splash_options(&text);
+    let app = HifiMule::new(daemon, (mailbox, messages), text);
+    if let Err(error) = cpui::run(options, app) {
         ui_log(&format!("The interface stopped: {error}"));
     }
     stopping.store(true, Ordering::Relaxed);

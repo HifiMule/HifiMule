@@ -94,7 +94,9 @@ pub fn bar(
         let card = ui.column().w_fill().px(12).py(8).gap(8);
         let card = card.bg(theme::BAR_BG).rounded(8).border(1, theme::BORDER);
         card.children(|ui| {
-            let wide = ui.available_width() >= ONE_LINE;
+            // With nothing playing there are four buttons only.
+            let idle = session.is_none_or(|session| session.current.is_none());
+            let wide = idle || ui.available_width() >= ONE_LINE;
             if wide {
                 ui.row().w_fill().gap(12).items_center().children(|ui| {
                     ui.column()

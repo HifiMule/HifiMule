@@ -6,6 +6,7 @@ use super::{Action, rule, waiting};
 use crate::state::repair::{Entry, Found, Repair};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::failure::failure;
 
 pub const DIALOG: &str = "repair";
 const WIDTH: f32 = 820.0;
@@ -30,8 +31,7 @@ pub fn repair(ui: &mut Ui<'_>, repair: &mut Repair, text: &Strings, actions: &mu
                 match found {
                     None => waiting(ui, &text.get("repair.scanning")),
                     Some(Err(error)) => {
-                        ui.alert(text.with("repair.scan_failed", &[("message", error)]))
-                            .danger();
+                        failure(ui, text.with("repair.scan_failed", &[("message", error)]));
                         ui.row().w_fill().h_fill().children(|ui| {
                             if ui.button(text.get("repair.retry")).primary().clicked() {
                                 actions.push(Action::OpenRepair);

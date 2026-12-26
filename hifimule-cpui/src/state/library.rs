@@ -127,7 +127,7 @@ pub struct Library {
     pub loading: bool,
     pub error: Option<String>,
     /// False until the first answer for the list shown.
-    loaded: bool,
+    pub loaded: bool,
     /// What was last searched, per mode: a search stays until it is cleared.
     searched: HashMap<Mode, String>,
     favorites: Option<Arc<Favorites>>,

@@ -421,3 +421,77 @@ fn looking_through_the_music() {
         harness.leave();
     });
 }
+
+fn filler(pipeline: Value) -> Harness<Screens> {
+    let daemon = Arc::new(stocked(|devices| {
+        devices.pipelines = json!({ "portable-1": pipeline });
+    }));
+    let mut harness = open_library(&daemon, setup(1280, 860));
+    sees_soon(&mut harness, "Auto-Fill is on for this server");
+    artwork_settles(&mut harness);
+    harness.click(Role::Button, "Configure Auto-Fill");
+    wait(&mut harness, "the dialog", |app| app.filler().is_some());
+    harness
+}
+
+#[test]
+fn auto_fill() {
+    let budget = json!({ "maxBytes": 2 * GIB });
+    let mut harness = filler(json!({ "enabled": true, "budget": budget }));
+    harness.click(Role::Button, "Preview");
+    sees_soon(&mut harness, "~7 tracks");
+    artwork_settles(&mut harness);
+    assert_looks(&harness, "auto-fill");
+}
+
+#[test]
+fn auto_fill_in_detail() {
+    let mut harness = filler(json!({
+        "enabled": true,
+        "sources": [{ "kind": "playlist", "ref": "calm", "share": 0.25 }, { "kind": "favorites" }],
+    }));
+    harness.click(Role::Button, "Advanced");
+    harness.frame();
+    assert_looks(&harness, "auto-fill-advanced");
+}
+
+fn curating(width: u32, artist: &str, name: &str) {
+    let daemon = stocked(|_| {});
+    let song = |place: usize, title: &str, artist: &str, album: &str| {
+        json!({
+            "id": place, "title": title, "artistName": artist, "albumName": album,
+            "duration": 187.0 + place as f64 * 31.0, "sizeBytes": 9_437_184,
+        })
+    };
+    let mut songs = vec![
+        song(1, "So What", "Miles Davis", "Kind of Blue"),
+        song(2, "Naima", "John Coltrane", "Giant Steps"),
+        song(3, "Blue in Green", "Miles Davis", "Kind of Blue"),
+        song(4, "Goodbye Pork Pie Hat", "Charles Mingus", "Mingus Ah Um"),
+        song(5, "Untitled recording", "", ""),
+    ];
+    for song in &mut songs {
+        song["id"] = song["id"].to_string().into();
+    }
+    *daemon.world.playlist.lock().unwrap() = songs;
+    let mut harness = open_library(&Arc::new(daemon), setup(width, 860));
+    harness.click(Role::Button, "Playlists");
+    sees_soon(&mut harness, "Calm");
+    harness.click(Role::Button, "Curate — Road trip");
+    sees_soon(&mut harness, "So What");
+    harness.click(Role::Link, artist);
+    artwork_settles(&mut harness);
+    harness.leave();
+    harness.settle();
+    assert_looks(&harness, name);
+}
+
+#[test]
+fn changing_a_playlist() {
+    curating(1280, "Miles Davis", "curation");
+}
+
+#[test]
+fn changing_a_playlist_in_a_small_window() {
+    curating(900, "All artists", "curation-narrow");
+}

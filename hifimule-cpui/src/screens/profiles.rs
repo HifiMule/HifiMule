@@ -8,6 +8,7 @@ use crate::state::manager::{Manager, Next};
 use crate::state::profiles::{self, BITRATE, FORMATS, LIMITS, Mode};
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::failure::failure;
 
 pub const DIALOG: &str = "profiles";
 const DISCARD: &str = "discard-profile";
@@ -23,7 +24,7 @@ pub fn manager(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings, actions: 
     sheet.children(|ui| {
         ui.column().fill().gap(12).children(|ui| {
             if let Some(error) = &manager.error {
-                ui.alert(error).danger();
+                failure(ui, error);
                 let id = manager.id().to_owned();
                 if !id.is_empty() || manager.profile.is_none() {
                     let reload = ui.button(text.get("profiles.reload")).outline().small();

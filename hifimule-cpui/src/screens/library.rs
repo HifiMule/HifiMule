@@ -14,7 +14,7 @@ use crate::text::Strings;
 use crate::theme;
 use crate::widgets::item_row::{DISC, Marks, check, item_row, words};
 use crate::widgets::media_card::{
-    artwork, basket_button, media_card, playlist_button, playlist_menu,
+    artwork, basket_button, curate_button, media_card, playlist_button, playlist_menu,
 };
 use crate::widgets::play_buttons::play_buttons;
 
@@ -210,15 +210,32 @@ fn lines(library: &Library, columns: usize) -> Vec<Line> {
     lines
 }
 
+/// Up to this width of the library, its header is one column.
+const NARROW: f32 = 760.0;
+/// Up to this height of the window, there is less space above and below.
+pub const LOW: f32 = 720.0;
+
 /// The servers have no place beside what plays.
 pub fn header(
     ui: &mut Ui<'_>,
     side: f32,
     text: &Strings,
     playing: bool,
-    servers: impl FnOnce(&mut Ui<'_>),
+    servers: impl FnOnce(&mut Ui<'_>, bool),
 ) {
-    let header = ui.row().w_fill().px(side).pt(32).pb(22.4).gap(16);
+    let (window, height) = ui.window_size();
+    let narrow = ui.available_width() <= NARROW;
+    let (above, below) = match (height <= LOW, window <= 1120.0) {
+        (true, _) => (16.0, 16.0),
+        (_, true) => (28.0, 19.2),
+        _ => (32.0, 22.4),
+    };
+    let header = if narrow {
+        ui.column().gap(8)
+    } else {
+        ui.row().gap(16)
+    };
+    let header = header.w_fill().px(side).pt(above).pb(below);
     header.bg(theme::HEADER_BG).children(|ui| {
         ui.column().w_fill().gap(4).children(|ui| {
             if playing {
@@ -231,7 +248,7 @@ pub fn header(
                 .text_color(theme::INK.alpha(0.88));
         });
         if !playing {
-            servers(ui);
+            servers(ui, narrow);
         }
     });
     rule(ui, theme::BORDER_FAINT);
@@ -446,19 +463,22 @@ pub fn bulk_bar(
             let count = cx
                 .text
                 .with("library.selection.count", &[("count", &count)]);
-            ui.text(count).font_semibold().text_color(theme::PRIMARY);
-            let add = ui.button(cx.t("library.selection.add_to_basket")).small();
-            if add.primary().clicked() {
-                cx.act(Action::AddSelection);
-            }
-            if cx.writes_playlists {
-                let add = ui.button(cx.t("library.selection.add_to_playlist")).small();
-                if add.outline().clicked() {
-                    cx.act(Action::SelectionToPlaylist);
+            // They go to the next line where they do not fit beside each other.
+            let first = ui.flow().w_fill().gap_x(12).gap_y(6).items_center();
+            first.children(|ui| {
+                ui.text(count).font_semibold().text_color(theme::PRIMARY);
+                let add = ui.button(cx.t("library.selection.add_to_basket")).small();
+                if add.primary().clicked() {
+                    cx.act(Action::AddSelection);
                 }
-            }
-            queue_button(ui, selection, items, cx);
-            ui.spacer();
+                if cx.writes_playlists {
+                    let add = ui.button(cx.t("library.selection.add_to_playlist")).small();
+                    if add.outline().clicked() {
+                        cx.act(Action::SelectionToPlaylist);
+                    }
+                }
+                queue_button(ui, selection, items, cx);
+            });
             let clear = ui.button(cx.t("library.selection.clear")).small().link();
             if clear.clicked() {
                 cx.act(Action::ClearSelection);
@@ -518,8 +538,9 @@ fn list_row(
         line: true,
     };
     let outer = ui.row().w_fill().px(side);
-    let row = outer.children(|ui| {
-        item_row(ui, ROW, marks, |ui, hovered| {
+    let opens = item.target().is_some().then_some(&*item.name);
+    let (pressed, row) = outer.children(|ui| {
+        item_row(ui, ROW, marks, opens, |ui, hovered| {
             if item.selectable() && check(ui, &item.name, checked, hovered || choosing) {
                 cx.act(Action::Check(index));
             }
@@ -527,11 +548,15 @@ fn list_row(
             thumb.children(|ui| artwork(ui, item.cover.as_deref(), 36.0, item.kind, cx.images));
             words(ui, &item.name, item.subtitle.as_deref());
             play_buttons(ui, item, cx);
+            curate_button(ui, item, cx);
             playlist_button(ui, item, cx);
             basket_button(ui, item, DISC, cx);
         })
     });
     playlist_menu(ui, &row, item, cx);
+    if pressed {
+        cx.act(Action::Enter(item.clone()));
+    }
     if row.clicked() {
         match click_of(ui, item.selectable()) {
             Click::Check => cx.act(Action::Check(index)),

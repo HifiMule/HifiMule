@@ -16,6 +16,7 @@ use hifimule_cpui::app::HifiMule;
 use hifimule_cpui::client::RpcError;
 use hifimule_cpui::daemon::Daemon;
 use hifimule_cpui::mailbox::Mailbox;
+use hifimule_cpui::shell::comfort::Comfort;
 use hifimule_cpui::shell::tray_support::TraySupport;
 use hifimule_cpui::text::Strings;
 use hifimule_cpui::theme;
@@ -36,6 +37,7 @@ pub struct Fake {
     pub links: Mutex<Vec<String>>,
     pub shutdowns: Mutex<Vec<String>>,
     pub tray: Mutex<TraySupport>,
+    pub comfort: Mutex<Comfort>,
     pub started: AtomicBool,
     /// What the window was opened for.
     pub opened_for: Mutex<Option<&'static str>>,
@@ -59,6 +61,7 @@ impl Default for Fake {
             links: Mutex::default(),
             shutdowns: Mutex::default(),
             tray: Mutex::new(TraySupport::NotApplicable),
+            comfort: Mutex::default(),
             started: AtomicBool::new(false),
             opened_for: Mutex::default(),
             kept: Mutex::default(),
@@ -222,6 +225,10 @@ impl Daemon for Fake {
         *self.tray.lock().unwrap()
     }
 
+    fn comfort(&self) -> Comfort {
+        *self.comfort.lock().unwrap()
+    }
+
     fn open_link(&self, address: &str) -> bool {
         self.links.lock().unwrap().push(address.to_owned());
         !address.contains("extensions.gnome.org")
@@ -251,7 +258,11 @@ pub fn setup(width: u32, height: u32) -> Setup {
 }
 
 pub fn launch(daemon: &Arc<Fake>, setup: Setup) -> Harness<Screens> {
-    let app = HifiMule::new(daemon.clone(), Mailbox::new(), Strings::new("en"));
+    launch_in(daemon, setup, "en")
+}
+
+pub fn launch_in(daemon: &Arc<Fake>, setup: Setup, language: &str) -> Harness<Screens> {
+    let app = HifiMule::new(daemon.clone(), Mailbox::new(), Strings::new(language));
     let mut harness = Harness::with(setup, Screens(app));
     harness.app.0.start();
     harness
@@ -297,7 +308,11 @@ pub fn idle(harness: &mut Harness<Screens>) {
 
 /// Opens the main window with nothing assumed about what is in it.
 pub fn open(daemon: &Arc<Fake>, setup: Setup) -> Harness<Screens> {
-    let mut harness = launch(daemon, setup);
+    open_in(daemon, setup, "en")
+}
+
+pub fn open_in(daemon: &Arc<Fake>, setup: Setup, language: &str) -> Harness<Screens> {
+    let mut harness = launch_in(daemon, setup, language);
     wait(&mut harness, "the main window", |app| {
         app.is_hub() && !app.library().loading && !app.desk().is_loading()
     });
@@ -342,4 +357,7 @@ pub fn sees_soon(harness: &mut Harness<Screens>, words: &str) {
         harness.frame();
         std::thread::sleep(Duration::from_millis(2));
     }
+    // What is laid out by what was measured is at its place one frame later.
+    harness.frame();
+    harness.frame();
 }

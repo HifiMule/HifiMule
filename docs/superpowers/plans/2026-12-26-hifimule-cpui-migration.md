@@ -1,8 +1,8 @@
 # HifiMule on CPUI: migration plan
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
-recommendations in section 2 stand. Phases 1 to 5 are implemented. Phases 6 and 7
-have not started.
+recommendations in section 2 stand. Phases 1 to 6 are implemented. Phase 7
+has not started.
 
 ### Phase 1 results
 
@@ -125,6 +125,36 @@ finished at the next start.
 
 Small differences that stay: dates read `2026-12-26 22:07` whatever the language, until phase 6; the
 browser's confirmation boxes are now dialogs of the program.
+
+### Phase 6 results
+
+The auto-fill editor, the playlist editor, the four languages, the keyboard, screen readers, reduced
+motion and small windows are in place.
+
+- **Real daemon.** Tried in an isolated profile with a made-up Subsonic server and a disk image as the
+  player: a playlist was opened, reordered, renamed, added to, taken from and deleted; auto-fill was
+  previewed and saved, and a sync then used it. Not tried yet: a real music server, a real player, and a
+  real screen reader.
+- **Languages.** English, French, German and Spanish follow the first language preferred in the system,
+  or `HIFIMULE_LANG`. Dates are written in that language.
+- **Keyboard.** Everything the mouse opens can be reached with Tab and opened with Enter; the keyboard
+  stays where it was after a change to a playlist.
+- **Screen readers.** CPUI only announces its short notices. While a screen reader runs, what the current
+  UI says in invisible regions is therefore said in such notices.
+- **Reduced motion.** Follows the setting of the system, except the turning circle that shows that work
+  goes on.
+- **Small windows.** Every screen was looked at in 900 × 640, also in German.
+- **Compared with the current UI.** Side by side: artists and tracks at 1280 × 860 and 900 × 640, playlists,
+  the playlist editor and the auto-fill editor at 1280 × 860. The other screens were compared in the phase
+  that made them, or only against its code. Small differences that stay:
+  the server name is centred in its button, the folder counts are under their title, and the icons are
+  those of CPUI.
+- **Speed.** The scroll test on 5,000 artists: 7.5 ms of work per frame (median), 8.5 ms (99%).
+- **Systems.** Lint is clean on macOS, Windows and Linux. The tests pass on macOS and Linux; on Windows they
+  run in CI only.
+- **Independent review.** It found that reading the animation setting never ended on Linux, that taking an
+  artist with the same track twice out of a playlist left a copy on the server, that Narrator was not
+  recognised, and three smaller faults. All are fixed, each with a test except the one about Narrator.
 
 ## 1. Goal and scope
 

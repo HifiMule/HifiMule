@@ -1,6 +1,9 @@
 //! The application: its windows, its state, and the messages that change it.
 
 mod act;
+mod announce;
+pub mod autofill;
+pub mod curation;
 pub mod desk;
 mod draw;
 pub mod player;
@@ -29,9 +32,12 @@ use crate::screens::playlists::{SaveAs, ToPlaylist};
 use crate::screens::servers::{Edit, Removal};
 use crate::screens::splash::{self, Splash};
 use crate::screens::tray::Guidance;
+use crate::shell::comfort::Comfort;
 use crate::shell::tray_support::TraySupport;
+use crate::state::autofill::Filler;
 use crate::state::basket::Basket;
 use crate::state::capacity::Storage;
+use crate::state::curation::Curation;
 use crate::state::devices::{Devices, Folders};
 use crate::state::estimate::Estimate;
 use crate::state::library::{Item, Library, Page, Request};
@@ -52,6 +58,8 @@ use crate::state::sync::Sync;
 use crate::state::tracks::{self, Tracks};
 use crate::text::Strings;
 use crate::theme;
+use autofill::FillerNews;
+use curation::CurationNews;
 use desk::{Desk, Wrote};
 use player::{Looks, PlayerNews};
 use repair::RepairNews;
@@ -107,12 +115,15 @@ pub enum Message {
     Health(Result<Value, RpcError>),
     QuitRetried(Result<(), RpcError>),
     Tray(TraySupport),
+    Comfort(Comfort),
     LinkFailed,
     Setup(u64, SetupNews),
     Manager(u64, ManagerNews),
     Scan(u64, ScanNews),
     Sync(u64, SyncNews),
     Repair(u64, RepairNews),
+    Filler(u64, FillerNews),
+    Curation(u64, CurationNews),
     Player(Box<PlayerNews>),
     /// What the window was opened for.
     OpenedFor(Option<&'static str>),
@@ -198,6 +209,14 @@ pub struct HifiMule {
     manager_turn: u64,
     scan: Option<Scan>,
     scan_turn: u64,
+    /// The playlist being changed, in place of the list of them.
+    curation: Option<Curation>,
+    curation_turn: u64,
+    filler: Option<Filler>,
+    /// Which opening of the dialog an answer is for.
+    filler_turn: u64,
+    /// The device it was opened for.
+    filler_device: Option<String>,
     sync: Sync,
     /// The device the sync was asked for.
     sync_device: Option<String>,
@@ -221,6 +240,14 @@ pub struct HifiMule {
     dismissed_quit: Option<String>,
     guidance: Option<Guidance>,
     notices: Vec<Notice>,
+    comfort: Comfort,
+    /// When to ask for it again; none while an answer is on its way.
+    comfort_due: Option<Instant>,
+    told: announce::Told,
+    /// Whether the window had the keyboard in the last frame.
+    in_front: bool,
+    /// Whether movement was turned off here, and not by who made the window.
+    stilled: bool,
     text: Arc<Strings>,
     logo: Bitmap,
     basket_width: Option<f32>,
@@ -247,7 +274,7 @@ fn hub_size(work: (f32, f32)) -> (f32, f32) {
     )
 }
 
-pub fn splash_options() -> Options {
+pub fn splash_options(text: &Strings) -> Options {
     let icon = Bitmap::from_png(include_bytes!("../assets/icon.png")).ok();
     let mut options = Options::new("HifiMule Starting...")
         .size(400, 500)
@@ -257,6 +284,7 @@ pub fn splash_options() -> Options {
         .transparent(true)
         .always_on_top(true)
         .app_id("hifimule")
+        .locale(text.locale())
         .theme(theme::theme())
         .fonts(theme::fonts());
     options.icon = icon;
@@ -321,6 +349,11 @@ impl HifiMule {
             manager_turn: 0,
             scan: None,
             scan_turn: 0,
+            curation: None,
+            curation_turn: 0,
+            filler: None,
+            filler_turn: 0,
+            filler_device: None,
             sync: Sync::default(),
             sync_device: None,
             sync_key: String::new(),
@@ -340,6 +373,11 @@ impl HifiMule {
             dismissed_quit: None,
             guidance: None,
             notices: Vec::new(),
+            comfort: Comfort::default(),
+            comfort_due: Some(Instant::now()),
+            told: announce::Told::default(),
+            in_front: false,
+            stilled: false,
             text: Arc::new(text),
             logo: logo.expect("the built-in logo is a valid PNG"),
             basket_width: None,
@@ -354,6 +392,10 @@ impl HifiMule {
 
     pub fn is_hub(&self) -> bool {
         matches!(self.phase, Phase::Hub)
+    }
+
+    pub fn comfort(&self) -> Comfort {
+        self.comfort
     }
 
     pub fn library(&self) -> &Library {
@@ -481,7 +523,8 @@ impl App for HifiMule {
                 .size(self.hub_size.0, self.hub_size.1)
                 .min_size(900, 640)
                 .centered()
-                .app_id("hifimule");
+                .app_id("hifimule")
+                .locale(self.text.locale());
             app.open_window(hub_window(), options);
             app.close_window(Window::MAIN);
             return;

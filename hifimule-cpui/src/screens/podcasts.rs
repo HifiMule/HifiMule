@@ -172,7 +172,7 @@ pub fn podcasts(
                     for episode in *episodes {
                         ui.key(&episode.id, |ui| {
                             let unfolded = podcasts.unfolded.contains(&episode.id);
-                            let item = episode.item();
+                            let item = episode.item(cx.text);
                             media_card_with(ui, &item, card, cx, |ui, cx| {
                                 fold(ui, episode, unfolded, cx);
                                 if unfolded {
@@ -238,20 +238,21 @@ fn marks(item: &Item, cx: &Cx<'_>) -> Marks {
 fn show_row(ui: &mut Ui<'_>, podcasts: &Podcasts, index: usize, cx: &mut Cx<'_>) {
     let show = &podcasts.shows[index];
     let item = show.item();
-    let row = item_row(ui, ROW, marks(&item, cx), |ui, _| {
+    let opens = Some(&*item.name);
+    let (pressed, row) = item_row(ui, ROW, marks(&item, cx), opens, |ui, _| {
         let count = show.episode_count.map(|count| count.to_string());
         start(ui, &item, count.as_deref(), cx);
         basket_button(ui, &item, DISC, cx);
     });
-    if row.clicked() {
+    if pressed || row.clicked() {
         cx.act(Action::OpenShow(item.id));
     }
 }
 
 fn episode_row(ui: &mut Ui<'_>, episode: &Episode, unfolded: bool, cx: &mut Cx<'_>) {
-    let item = episode.item();
+    let item = episode.item(cx.text);
     ui.column().w_fill().children(|ui| {
-        item_row(ui, ROW, marks(&item, cx), |ui, _| {
+        item_row(ui, ROW, marks(&item, cx), None, |ui, _| {
             start(ui, &item, item.subtitle.as_deref(), cx);
             play_buttons(ui, &item, cx);
             basket_button(ui, &item, DISC, cx);

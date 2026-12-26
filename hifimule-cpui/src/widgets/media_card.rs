@@ -3,11 +3,13 @@
 
 use cpui::{ButtonVariant, Color, CursorIcon, IconName, Response, Theme, Ui};
 
+use crate::app::curation::Curate;
 use crate::images::{Art, Images};
 use crate::screens::{Action, Cx};
 use crate::state::library::Item;
 use crate::theme;
 use crate::widgets::play_buttons::play_buttons;
+use crate::widgets::press::under;
 
 /// The space around what a card holds.
 const PADDING: f32 = 20.0;
@@ -26,7 +28,8 @@ pub fn media_card_with(
     more: impl FnOnce(&mut Ui<'_>, &mut Cx<'_>),
 ) {
     let hovered = ui.local(("hovered", &item.id), || false);
-    let lift = ui.animate(("lift", &item.id), if hovered { 1.0 } else { 0.0 });
+    let rises = hovered && ui.theme().motion > 0.0;
+    let lift = ui.animate(("lift", &item.id), if rises { 1.0 } else { 0.0 });
     let border = if hovered {
         theme::ACCENT.alpha(0.35)
     } else {
@@ -57,6 +60,7 @@ pub fn media_card_with(
             }
             ui.flow().w_fill().children(|ui| {
                 play_buttons(ui, item, cx);
+                curate_button(ui, item, cx);
                 playlist_button(ui, item, cx);
             });
             more(ui, cx);
@@ -94,6 +98,9 @@ fn cover(ui: &mut Ui<'_>, item: &Item, side: f32, hovered: bool, cx: &mut Cx<'_>
     let cover = cover.rounded_t(7).overflow_hidden();
     cover.children(|ui| {
         artwork(ui, item.cover.as_deref(), side, item.kind, cx.images);
+        if opens(item) && under(ui, &item.name, side, side) {
+            cx.act(Action::Enter(item.clone()));
+        }
         // Not quite invisible: the keyboard skips what is, and focus is what shows the button.
         let overlay = ui.row().size(side, side).center().gap(12);
         let overlay = overlay
@@ -157,6 +164,17 @@ pub fn basket_button(ui: &mut Ui<'_>, item: &Item, size: f32, cx: &mut Cx<'_>) {
 
 fn to_playlist(item: &Item) -> Action {
     Action::ToPlaylist(vec![item.id.clone()], item.name.clone())
+}
+
+/// Opens a playlist to change it, where playlists are listed and the server lets it.
+pub fn curate_button(ui: &mut Ui<'_>, item: &Item, cx: &mut Cx<'_>) {
+    if !cx.curates || item.kind != "Playlist" {
+        return;
+    }
+    let label = format!("{} — {}", cx.t("playlist.curation.curate_btn"), item.name);
+    if quiet_button(ui, &label, IconName::Edit) {
+        cx.act(Action::Curate(Curate::Open(item.clone())));
+    }
 }
 
 /// Adds the item to a playlist, where the server lets it.
