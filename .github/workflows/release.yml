@@ -40,7 +40,7 @@ jobs:
       - name: Prepare shared draft release
         if: github.event_name == 'push'
         id: draft
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const prepareDraftRelease = require('./scripts/prepare-draft-release.cjs');
@@ -289,7 +289,7 @@ jobs:
 
       - name: Revalidate prepared draft before packaging
         if: github.event_name == 'push'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PREPARED_RELEASE_ID: ${{ needs.prepare-release.outputs.release-id }}
         with:
