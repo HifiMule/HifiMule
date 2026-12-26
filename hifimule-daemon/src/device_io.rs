@@ -128,6 +128,10 @@ pub trait DeviceIO: Send + Sync + std::fmt::Debug {
     }
     async fn ensure_dir(&self, path: &str) -> Result<()>;
     async fn cleanup_empty_subdirs(&self, path: &str) -> Result<()>;
+    /// Remove one directory if it is empty; a non-empty or missing one is left alone.
+    async fn remove_empty_dir(&self, _path: &str) -> Result<()> {
+        Ok(())
+    }
     async fn take_warnings(&self) -> Vec<String> {
         Vec::new()
     }
@@ -716,6 +720,21 @@ impl DeviceIO for MscBackend {
             self.root.join(path)
         };
         msc_cleanup_empty_dirs(&base).await
+    }
+
+    async fn remove_empty_dir(&self, path: &str) -> Result<()> {
+        check_relative(path)?;
+        anyhow::ensure!(!path.is_empty(), "Device root cannot be removed");
+        let dir = self.root.join(path);
+        let is_empty = match tokio::fs::read_dir(&dir).await {
+            Ok(mut entries) => entries.next_entry().await?.is_none(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        if is_empty {
+            tokio::fs::remove_dir(&dir).await?;
+        }
+        Ok(())
     }
 }
 

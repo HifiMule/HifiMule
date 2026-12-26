@@ -3084,6 +3084,37 @@ fn validate_book_member(primary: &str, member: &str, device: &Path, is_mtp: bool
     validate_owned_manifest_delete_path(device, member, is_mtp).map_err(anyhow::Error::msg)
 }
 
+/// Remove directories left empty by a sync. When music uses the entire device,
+/// only folders that held music from the manifest are touched: the user's own
+/// empty folders elsewhere on the device are not ours to delete.
+async fn cleanup_empty_music_dirs(
+    device_io: &dyn crate::device_io::DeviceIO,
+    before: &DeviceManifest,
+) -> Result<()> {
+    let folder = normalized_device_folder(before.music_folder());
+    if !folder.is_empty() {
+        return device_io.cleanup_empty_subdirs(&folder).await;
+    }
+    let top_level = |path: &str| {
+        let path = normalized_device_folder(path);
+        path.split_once('/').map(|(top, _)| top.to_string())
+    };
+    let configured: HashSet<String> = before.media_paths().into_iter().chain(before.resolved_playlist_path())
+        .map(normalized_device_folder)
+        .map(|path| path.split('/').next().unwrap_or_default().to_string())
+        .collect();
+    let folders: std::collections::BTreeSet<String> = before.synced_items.iter()
+        .filter(|item| validate_device_relative_path(&item.local_path).is_ok())
+        .filter_map(|item| top_level(&item.local_path))
+        .filter(|top| !configured.contains(top))
+        .collect();
+    for folder in folders {
+        device_io.cleanup_empty_subdirs(&folder).await?;
+        device_io.remove_empty_dir(&folder).await?;
+    }
+    Ok(())
+}
+
 async fn delete_scheduled_managed_item(
     item: &SyncDeleteItem,
     device_path: &Path,
@@ -3559,14 +3590,7 @@ async fn execute_plan_sync_buffered(
     let mut split_parts = HashMap::new();
     let mut split_primary_by_id = HashMap::new();
 
-    let managed_path = {
-        let subfolder = manifest_snapshot
-            .as_ref()
-            .and_then(|m| m.managed_paths.first())
-            .map(|s| s.as_str())
-            .unwrap_or("Music");
-        device_path.join(subfolder)
-    };
+    let managed_path = device_path.join(target.manifest.music_folder());
     let is_mtp = device_path.to_string_lossy().starts_with("mtp://");
     let managed_subfolder_for_delete: Option<String> =
         managed_path.strip_prefix(device_path).ok().map(|p| {
@@ -5444,16 +5468,12 @@ async fn execute_plan_sync_buffered(
             sync_warnings.push(warning);
         }
     }
-    let managed_subfolder = managed_path
-        .strip_prefix(device_path)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
     crate::daemon_log!("[Sync] Post-transfer directory cleanup begin");
     let mut cleanup_log = crate::sync_logging::Step::current("directory_cleanup");
     if operation_manager.is_cancelled(&operation_id).await {
         cleanup_log.finish("cancelled", 0);
     } else {
-        match device_io.cleanup_empty_subdirs(&managed_subfolder).await {
+        match cleanup_empty_music_dirs(device_io.as_ref(), &target.manifest).await {
             Ok(()) => cleanup_log.finish("success", 0),
             Err(e) => {
                 cleanup_log.finish("failed", 0);
@@ -10002,6 +10022,99 @@ pub(crate) mod tests {
                 .unwrap(),
             audio
         );
+    }
+
+    async fn setup_whole_device_sync(
+        root: &Path,
+        items: Vec<crate::device::SyncedItem>,
+    ) -> (Arc<crate::device::DeviceManager>, Arc<dyn crate::device_io::DeviceIO>) {
+        let (manager, io) = setup_provider_sync_device(root).await;
+        // This is what device setup stores when the music folder is left empty.
+        manager.update_manifest(|m| {
+            m.managed_paths.clear();
+            m.synced_items = items;
+        }).await.unwrap();
+        (manager, io)
+    }
+
+    async fn sync_whole_device(
+        root: &Path,
+        manager: Arc<crate::device::DeviceManager>,
+        io: Arc<dyn crate::device_io::DeviceIO>,
+        adds: Vec<SyncAddItem>,
+        deletes: Vec<SyncDeleteItem>,
+    ) -> (Vec<crate::device::SyncedItem>, Vec<SyncFileError>) {
+        let mut server = mockito::Server::new_async().await;
+        let _downloads = server.mock("GET", "/rest/download.view")
+            .match_query(mockito::Matcher::Any).with_status(200)
+            .with_header("content-type", "application/octet-stream")
+            .with_body(b"new!").create_async().await;
+        let delta = SyncDelta {
+            provenance_updates: Default::default(), blocked: vec![], adds, deletes,
+            id_changes: vec![], unchanged: 0, playlists: vec![], pity_fired_servers: vec![],
+        };
+        execute_test_provider_sync(&delta, root, ProviderSyncSource {
+            local_encoding_servers: HashSet::new(), provider: subsonic_provider(server.url()),
+            transcoding_profile: None, providers_by_server: Default::default(),
+        }, Arc::new(SyncOperationManager::new()), unique_operation_id("whole-device"), manager, io)
+            .await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_syncs_to_device_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, io) = setup_whole_device_sync(dir.path(), vec![]).await;
+        let (synced, errors) = sync_whole_device(dir.path(), manager, io,
+            vec![add_item_with_provider_format("song", "flac", "audio/flac", 4)], vec![]).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(synced[0].local_path, "Artist/Album/1-00 Track song.flac");
+        assert_eq!(std::fs::read(dir.path().join(&synced[0].local_path)).unwrap(), b"new!");
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_keeps_destination_protection() {
+        use crate::device::MediaRole;
+        let root = tempfile::tempdir().unwrap();
+        let path = "Artist/Album/song.mp3";
+        std::fs::create_dir_all(root.path().join("Artist/Album")).unwrap();
+        std::fs::write(root.path().join(path), b"mine").unwrap();
+        let io = crate::device_io::MscBackend::new(root.path().into());
+        let manifest = DeviceManifest::default();
+        let folder = manifest.media_path(MediaRole::Music);
+        let (unowned, owned) = (HashSet::new(), HashSet::from([path.to_string()]));
+        for role in [MediaRole::Podcast, MediaRole::Audiobook] {
+            let error = inspect_sync_destination(&io, root.path(), folder, role, path, false, &unowned)
+                .await.unwrap_err();
+            assert!(error.to_string().contains("manifest ownership"), "{error:#}");
+            assert!(!inspect_sync_destination(&io, root.path(), folder, role, path, false, &owned).await.unwrap());
+        }
+        for escape in ["../song.mp3", "/song.mp3", "Artist/../../song.mp3"] {
+            assert!(inspect_sync_destination(&io, root.path(), folder, MediaRole::Music, escape, false, &unowned)
+                .await.is_err(), "{escape}");
+        }
+        assert!(!inspect_sync_destination(&io, root.path(), folder, MediaRole::Music, "Artist/new.mp3", false, &unowned)
+            .await.unwrap());
+        assert_eq!(std::fs::read(root.path().join(path)).unwrap(), b"mine");
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_cleanup_removes_only_folders_it_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut old = make_synced_item("old", "Old", None, None);
+        old.local_path = "Gone/Album/Old.flac".into();
+        std::fs::create_dir_all(root.join("Gone/Album")).unwrap();
+        std::fs::write(root.join(&old.local_path), b"old").unwrap();
+        std::fs::create_dir_all(root.join("DCIM/Camera")).unwrap();
+        let delete = SyncDeleteItem {
+            jellyfin_id: "old".into(), local_path: old.local_path.clone(), name: "Old".into(),
+            reason_code: None, reason: None,
+        };
+        let (manager, io) = setup_whole_device_sync(root, vec![old]).await;
+        let (_, errors) = sync_whole_device(root, manager, io, vec![], vec![delete]).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(root.join("DCIM/Camera").is_dir(), "the user's empty folders must survive");
+        assert!(!root.join("Gone").exists(), "folders emptied by the sync are removed");
     }
 
     #[tokio::test]
