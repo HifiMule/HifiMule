@@ -16,6 +16,9 @@ pub const ACCENT: Color = Color::hex(0x22b8f0);
 pub const PRIMARY: Color = Color::hex(0x27bafd);
 pub const INK: Color = Color::hex(0xf1f5f9);
 pub const INK_DIM: Color = Color::hex(0xb0bac6);
+/// Small actions beside a name.
+pub const QUIET: Color = Color::hex(0x8e8e9a);
+pub const CHIP_BG: Color = Color::hex(0x0a101e).alpha(0.62);
 pub const DANGER: Color = Color::hex(0xef4444);
 pub const BORDER: Color = WHITE.alpha(0.1);
 pub const BORDER_SOFT: Color = WHITE.alpha(0.08);

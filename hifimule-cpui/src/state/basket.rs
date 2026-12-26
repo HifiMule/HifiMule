@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use super::library::Item;
+use super::servers::Server;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,18 +38,40 @@ impl Basket {
 
     /// Adds the item, or removes it if it is there.
     pub fn toggle(&mut self, item: &Item) {
-        if self.has(&item.id) {
-            return self.remove(&item.id);
+        if self.has(item.basket_id()) {
+            self.remove(item.basket_id());
+        } else {
+            self.add(item);
+        }
+    }
+
+    /// Adds the item; false if it is there already.
+    pub fn add(&mut self, item: &Item) -> bool {
+        if self.has(item.basket_id()) {
+            return false;
         }
         self.items.push(BasketItem {
-            id: item.id.clone(),
+            id: item.basket_id().to_owned(),
             name: item.name.clone(),
-            kind: item.kind.to_owned(),
+            kind: item.basket_kind().to_owned(),
             server_id: item.server_id.clone(),
             child_count: item.count,
-            size_bytes: 0,
+            size_bytes: item.size,
             cover: item.cover.clone(),
         });
+        true
+    }
+
+    /// Removes what is on a server, and says how much that was.
+    pub fn remove_from(&mut self, server: &Server) -> usize {
+        let before = self.items.len();
+        let own = |item: &BasketItem| item.server_id.as_deref().is_some_and(|id| server.owns(id));
+        self.items.retain(|item| !own(item));
+        before - self.items.len()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
     }
 
     pub fn remove(&mut self, id: &str) {
@@ -104,10 +127,9 @@ mod tests {
             server_id: Some("s".into()),
             name: id.to_uppercase(),
             kind: "MusicAlbum",
-            subtitle: None,
-            year: None,
             count,
             cover: Some("cover".into()),
+            ..Item::default()
         }
     }
 
@@ -124,6 +146,49 @@ mod tests {
         assert_eq!(basket.items().len(), 1);
         basket.remove("b");
         assert!(basket.items().is_empty());
+    }
+
+    #[test]
+    fn favorites_are_added_as_what_they_stand_for() {
+        let mut basket = Basket::default();
+        let favorite = Item {
+            basket: Some(("favorites:album:a".into(), "FavoriteAlbum")),
+            size: 7,
+            ..item("a", 1)
+        };
+        assert!(basket.add(&favorite) && !basket.add(&favorite));
+        let added = &basket.items()[0];
+        assert_eq!(
+            (&*added.id, &*added.kind),
+            ("favorites:album:a", "FavoriteAlbum")
+        );
+        assert!(
+            basket.add(&item("a", 3)),
+            "the album itself is something else"
+        );
+        basket.toggle(&favorite);
+        assert_eq!(basket.size(), None);
+    }
+
+    #[test]
+    fn a_removed_server_takes_its_items_with_it() {
+        let server = |id: &str, portable: &str| -> Server {
+            serde_json::from_value(json!({"id": id, "serverId": portable, "url": "", "serverType": "", "username": ""}))
+                .unwrap()
+        };
+        let mut basket = Basket::default();
+        basket.add(&item("a", 1));
+        let old = Item {
+            server_id: Some("local".into()),
+            ..item("b", 1)
+        };
+        basket.add(&old);
+        basket.add(&Item {
+            server_id: Some("other".into()),
+            ..item("c", 1)
+        });
+        assert_eq!(basket.remove_from(&server("local", "s")), 2);
+        assert_eq!(basket.items().len(), 1);
     }
 
     #[test]

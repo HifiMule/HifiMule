@@ -94,6 +94,26 @@ impl StartupCoordinator {
             .map_err(|e| e.to_string())
     }
 
+    /// Tells an installer smoke test, if one is running, that the window shows the daemon quitting.
+    pub fn report_shutdown(&self, shutdown: &str) -> Result<(), String> {
+        let args: Vec<_> = std::env::args().collect();
+        let Some(pair) = args.windows(2).find(|pair| pair[0] == "--smoke-id") else {
+            return Ok(());
+        };
+        let path = hifimule_lifecycle::resolve_app_data_dir().map_err(|e| e.to_string())?;
+        let (epoch, owner) = self.bound_owner()?;
+        let limit = hifimule_lifecycle::HEALTH_TIMEOUT;
+        let state = hifimule_lifecycle::check_owner_health(&owner, limit);
+        if state.map_err(|e| e.to_string())? != LifecycleState::Stopping {
+            return Err("Daemon is not stopping".into());
+        }
+        if !self.current(epoch) {
+            return Err("Observation expired".into());
+        }
+        hifimule_lifecycle::publish_shutdown_rendered(&path, &pair[1], &owner, shutdown)
+            .map_err(|e| e.to_string())
+    }
+
     #[cfg(test)]
     pub fn observe(&self, owner: hifimule_lifecycle::OwnerDescriptor) {
         self.0.lock().unwrap().observed = Some(owner);

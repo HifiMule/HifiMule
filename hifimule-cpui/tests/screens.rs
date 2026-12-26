@@ -8,11 +8,8 @@ use cpui_test::{Harness, Role};
 use hifimule_cpui::state::library::Mode;
 use hifimule_lifecycle::LifecycleErrorCode;
 use serde_json::json;
-use support::{Fake, Screens, launch, open_library, setup, wait};
-
-fn idle(harness: &mut Harness<Screens>) {
-    wait(harness, "the page", |app| !app.library().loading);
-}
+use support::world::World;
+use support::{Fake, Screens, idle, launch, open_library, setup, wait};
 
 #[test]
 fn a_failed_start_is_explained_and_can_be_retried() {
@@ -53,9 +50,10 @@ fn artists_open_first_and_tabs_switch() {
     idle(&mut harness);
     assert_eq!(harness.app.0.library().mode, Some(Mode::Albums));
     assert!(harness.find(Role::Label, "Album 0").is_some());
-    // Not built yet: listed, but it does nothing.
     harness.click(Role::Button, "Genres");
-    assert_eq!(harness.app.0.library().mode, Some(Mode::Albums));
+    idle(&mut harness);
+    assert_eq!(harness.app.0.library().mode, Some(Mode::Genres));
+    assert!(harness.find(Role::Label, "Jazz").is_some());
 }
 
 fn albums(daemon: &Arc<Fake>) -> Harness<Screens> {
@@ -71,7 +69,7 @@ fn a_card_goes_into_the_basket_and_out_again() {
     let mut harness = albums(&daemon);
     assert!(harness.find(Role::Label, "Your basket is empty").is_some());
     let button = harness.get(Role::Button, "Add to basket — Album 1");
-    assert_eq!(button.rect().h, 40.0);
+    assert!(button.rect().h >= 24.0, "large enough to press");
     harness.click(Role::Button, "Add to basket — Album 1");
     harness.frame();
     assert!(harness.app.0.basket().has("album1"));
@@ -87,11 +85,10 @@ fn a_card_goes_into_the_basket_and_out_again() {
 
 #[test]
 fn a_devices_saved_basket_is_shown() {
-    let daemon = Arc::new(Fake {
-        basket: json!([{"id": "p", "name": "Road trip", "type": "Playlist",
-                        "childCount": 30, "sizeBytes": 314_572_800}]),
-        ..Fake::default()
-    });
+    let daemon = Arc::new(Fake::default());
+    let saved = json!([{"id": "p", "name": "Road trip", "type": "Playlist",
+                        "childCount": 30, "sizeBytes": 314_572_800}]);
+    daemon.answer_with("manifest_get_basket", Ok(json!({ "basketItems": saved })));
     let mut harness = open_library(&daemon, setup(1280, 860));
     wait(&mut harness, "the basket", |app| app.basket().has("p"));
     assert!(harness.find(Role::Label, "30 tracks | 300 MB").is_some());
@@ -103,7 +100,7 @@ fn letters_narrow_the_list() {
     let mut harness = albums(&daemon);
     harness.click(Role::Button, "B");
     idle(&mut harness);
-    assert_eq!(harness.app.0.library().items.len(), 2);
+    assert_eq!(harness.app.0.library().shown.items.len(), 2);
     let calls = daemon.calls.lock().unwrap();
     assert_eq!(calls.last().unwrap().1["letter"], "B");
 }
@@ -118,7 +115,7 @@ fn load_more_appends_the_next_page() {
     harness.settle();
     harness.click(Role::Button, "Load 70 more");
     idle(&mut harness);
-    assert_eq!(harness.app.0.library().items.len(), 100);
+    assert_eq!(harness.app.0.library().shown.items.len(), 100);
 }
 
 #[test]
@@ -131,15 +128,13 @@ fn an_unreachable_library_offers_a_retry() {
     daemon.offline.store(false, Ordering::Relaxed);
     harness.click(Role::Button, "Try again");
     idle(&mut harness);
-    assert_eq!(harness.app.0.library().items.len(), 50);
+    assert_eq!(harness.app.0.library().shown.items.len(), 50);
 }
 
 #[test]
 fn without_a_server_the_library_says_so_and_asks_nothing() {
-    let daemon = Arc::new(Fake {
-        server: false,
-        ..Fake::default()
-    });
+    let daemon = Arc::new(Fake::default());
+    *daemon.world.selected.lock().unwrap() = None;
     let mut harness = launch(&daemon, setup(1280, 860));
     wait(&mut harness, "the main window", |app| app.is_hub());
     let message = "Select a server to browse your library.";
@@ -150,8 +145,11 @@ fn without_a_server_the_library_says_so_and_asks_nothing() {
 #[test]
 fn a_large_library_draws_and_downloads_only_what_is_seen() {
     let daemon = Arc::new(Fake {
-        artists: 0,
-        albums: 5000,
+        world: World {
+            artists: 0,
+            albums: 5000,
+            ..World::default()
+        },
         ..Fake::default()
     });
     let mut harness = launch(&daemon, setup(1280, 860));

@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::client::{Client, RpcError};
 use crate::shell::log::ui_log;
 use crate::shell::startup::StartupCoordinator;
+use crate::shell::tray_support::{TraySupport, probe};
 
 /// Every method but `status`, `retry` and `close` may block: call them from a worker thread.
 pub trait Daemon: Send + Sync + 'static {
@@ -20,7 +21,12 @@ pub trait Daemon: Send + Sync + 'static {
     fn call(&self, method: &str, params: Value) -> Result<Value, RpcError>;
     fn image(&self, id: &str) -> Result<Vec<u8>, String>;
     fn report_ready(&self);
+    /// The window shows that the daemon is quitting.
+    fn report_shutdown(&self, shutdown: &str);
     fn acknowledge_activation(&self, request: &str);
+    fn tray_support(&self) -> TraySupport;
+    /// Opens a web page in the browser; false if that fails.
+    fn open_link(&self, address: &str) -> bool;
 }
 
 pub struct LocalDaemon {
@@ -80,6 +86,39 @@ impl Daemon for LocalDaemon {
         if let Err(error) = self.startup.report_ready() {
             ui_log(&format!("Could not report the UI ready: {error}"));
         }
+    }
+
+    fn report_shutdown(&self, shutdown: &str) {
+        if let Err(error) = self.startup.report_shutdown(shutdown) {
+            ui_log(&format!("Could not report the shutdown shown: {error}"));
+        }
+    }
+
+    fn tray_support(&self) -> TraySupport {
+        probe()
+    }
+
+    fn open_link(&self, address: &str) -> bool {
+        // Descriptions come from anywhere: nothing but a web page may be opened.
+        let page = reqwest::Url::parse(address);
+        let Some(page) = page
+            .ok()
+            .filter(|page| matches!(page.scheme(), "http" | "https"))
+        else {
+            return false;
+        };
+        let mut command = if cfg!(target_os = "macos") {
+            std::process::Command::new("/usr/bin/open")
+        } else if cfg!(windows) {
+            // Not `cmd /c start`, which would read `&` in an address as another command.
+            let mut command = std::process::Command::new("rundll32");
+            command.arg("url.dll,FileProtocolHandler");
+            command
+        } else {
+            std::process::Command::new("xdg-open")
+        };
+        command.arg(page.as_str());
+        command.status().is_ok_and(|status| status.success())
     }
 
     fn acknowledge_activation(&self, request: &str) {

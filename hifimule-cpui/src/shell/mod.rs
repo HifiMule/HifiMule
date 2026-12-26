@@ -6,3 +6,4 @@ pub mod log;
 pub mod startup;
 #[cfg(test)]
 pub mod test_support;
+pub mod tray_support;

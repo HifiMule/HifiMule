@@ -1,7 +1,7 @@
 # HifiMule on CPUI: migration plan
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
-recommendations in section 2 stand. Phases 1 and 2 are implemented. Phases 3 to 7
+recommendations in section 2 stand. Phases 1 to 3 are implemented. Phases 4 to 7
 have not started.
 
 ### Phase 1 results
@@ -48,6 +48,30 @@ What phase 2 leaves for phase 7:
 - Icons, `Info.plist`, the Linux login entry and the WiX fragment are still read from
   `hifimule-ui/src-tauri`. They must move before that folder is deleted.
 - Upgrade tests from 0.23.0 on real machines.
+
+### Phase 3 results
+
+Signing in, switching between servers and browsing them work against the made-up daemon of
+`hifimule-cpui/tests/support/world.rs`. Nothing was tried yet against a real server.
+
+- **Compared with the current UI.** Its built files were served to a browser with the same made-up daemon
+  behind them, and each screen was put beside the new one. Reference images are in
+  `hifimule-cpui/tests/snapshots/macos`.
+- **Speed.** The scroll test of phase 1, on 5,000 artists: 10.7 ms of work per frame (median), 12.6 ms
+  (99%), as before. Measured before cards and rows were brought in line with the current UI; to be
+  repeated.
+- **Real daemon.** Start, state and quit were read from the real daemon, in an empty profile.
+- **Systems.** Lint is clean on macOS, Windows and Linux. The tests pass on macOS and Linux, where the
+  reference images are not compared.
+- **Tray guidance on Linux** was run in a container against a real D-Bus session: KDE, no tray service,
+  a service without a host, one with a host, one that hangs, and no D-Bus at all.
+
+Left to later phases, where the plan puts them: play, preview, queue and radio buttons, and offline
+content on the first screen (5); playlist curation and opening a whole card with the keyboard (6). The
+basket is kept in memory only, and needs no device, until phase 4.
+
+Small differences that stay: the letter bar takes one line where the current one wraps to two, the name
+in the server button is centred, and some icons come from CPUI's own set.
 
 ## 1. Goal and scope
 

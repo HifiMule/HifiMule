@@ -1,38 +1,87 @@
 //! The application: its windows, its state, and the messages that change it.
 
+mod act;
+mod draw;
+mod receive;
+
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
-use cpui::{App, AppControl, Bitmap, Gradient, Options, Response, Ui, Window};
+use cpui::{App, AppControl, Bitmap, Options, Response, Ui, Window};
 use hifimule_lifecycle::LifecycleState;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::client::RpcError;
 use crate::daemon::Daemon;
 use crate::images::{CACHE_BYTES, Images, decode_square};
 use crate::mailbox::Mailbox;
-use crate::screens::library::Action;
+use crate::screens::playlists::ToPlaylist;
+use crate::screens::servers::{Edit, Removal};
 use crate::screens::splash::{self, Splash};
-use crate::screens::{basket, library};
+use crate::screens::tray::Guidance;
+use crate::shell::tray_support::TraySupport;
 use crate::state::basket::Basket;
-use crate::state::library::{Library, Page, Request};
+use crate::state::library::{Item, Library, Page, Request};
+use crate::state::login::{Login, Outcome};
+use crate::state::podcasts::{self, Podcasts};
+use crate::state::servers::{Server, Servers};
+use crate::state::shutdown::Shutdown;
+use crate::state::tracks::{self, Tracks};
 use crate::text::Strings;
 use crate::theme;
 
 const TITLE: &str = "HifiMule Hub";
 const IMAGE_WORKERS: usize = 6;
 
+/// What the main window opens on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Main,
+    /// Neither a server nor anything saved: sign in first.
+    FirstLogin,
+    /// Without a server, whether anything is saved could not be told.
+    Unreadable,
+}
+
 pub enum Message {
     /// The daemon was found, started or given up on.
     StartupChanged,
-    /// Its state arrived; true when a server is selected.
-    Loaded(Result<bool, RpcError>),
-    Modes(u64, Result<Vec<String>, String>),
-    Page(Request, Result<Page, String>),
+    /// Its state arrived.
+    Loaded(Result<(Servers, Entry), RpcError>),
+    /// Its state arrived again, after a change of servers.
+    Reloaded(u64, Result<(Servers, Entry), RpcError>),
+    /// A change of servers was made, or failed.
+    Changed(Change, Result<Value, RpcError>),
+    Modes(u64, Result<Vec<String>, RpcError>),
+    Page(Request, Result<Page, RpcError>),
+    Tracks(tracks::Request, Result<Page, RpcError>),
+    Podcasts(podcasts::Request, Result<podcasts::Answer, RpcError>),
+    /// All of a show, to add it to the basket.
+    Show(u64, String, Result<Option<Item>, RpcError>),
+    Probed(u64, u64, Option<String>),
+    Login(u64, Outcome),
+    Playlists(u64, Result<Vec<(String, String)>, RpcError>),
+    /// A playlist was made (true) or added to.
+    PlaylistDone(u64, bool, Result<(), RpcError>),
     Basket(Result<Value, String>),
     Image(u64, String, Option<Bitmap>),
+    Health(Result<Value, RpcError>),
+    QuitRetried(Result<(), RpcError>),
+    Tray(TraySupport),
+    LinkFailed,
     /// A second launch asks for this one to come forward.
     Activate(String),
+}
+
+/// A change of servers.
+#[derive(Debug, Clone)]
+pub enum Change {
+    Select,
+    Update,
+    Remove(Box<Server>),
+    Logout,
 }
 
 enum Phase {
@@ -40,6 +89,12 @@ enum Phase {
     Loading,
     Failed(String),
     Hub,
+}
+
+/// Something to say in passing.
+struct Notice {
+    text: String,
+    failed: bool,
 }
 
 pub struct HifiMule {
@@ -50,11 +105,43 @@ pub struct HifiMule {
     started: bool,
     hub_opened: bool,
     ready_reported: bool,
-    server_selected: bool,
+    entry: Entry,
+    servers: Servers,
+    /// Counts the servers entered: an answer from an earlier one does not count.
+    server_turn: u64,
+    /// The library starts over when the servers are next known.
+    reopen: bool,
+    /// The daemon's health is being watched.
+    watching: bool,
+    /// Tells the watch that the window is still there.
+    alive: Arc<()>,
+    /// The last time the servers were asked for; an earlier answer does not count.
+    reload: u64,
+    refresh_failed: bool,
+    /// The server chosen is being changed.
+    switching: bool,
+    edit: Option<Edit>,
+    removal: Option<Removal>,
+    login: Option<Login>,
+    /// Which login an answer is for.
+    login_turn: u64,
+    /// When to look at the address typed, and the number of that look.
+    probe: Option<(Instant, u64)>,
     library: Library,
+    tracks: Tracks,
+    podcasts: Podcasts,
+    adding: HashSet<String>,
+    to_playlist: Option<ToPlaylist>,
+    playlist_turn: u64,
     basket: Basket,
     images: Images,
-    text: Strings,
+    shutdown: Option<Shutdown>,
+    shutdown_reported: bool,
+    /// The failed quit that was put aside to go on.
+    dismissed_quit: Option<String>,
+    guidance: Option<Guidance>,
+    notices: Vec<Notice>,
+    text: Arc<Strings>,
     logo: Bitmap,
     basket_width: Option<f32>,
     /// The library grid of the last frame, to scroll it from outside.
@@ -122,11 +209,34 @@ impl HifiMule {
             started: false,
             hub_opened: false,
             ready_reported: false,
-            server_selected: false,
+            entry: Entry::Main,
+            servers: Servers::default(),
+            server_turn: 0,
+            reopen: false,
+            watching: false,
+            alive: Arc::new(()),
+            reload: 0,
+            refresh_failed: false,
+            switching: false,
+            edit: None,
+            removal: None,
+            login: None,
+            login_turn: 0,
+            probe: None,
             library: Library::default(),
+            tracks: Tracks::default(),
+            podcasts: Podcasts::default(),
+            adding: HashSet::new(),
+            to_playlist: None,
+            playlist_turn: 0,
             basket: Basket::default(),
             images,
-            text,
+            shutdown: None,
+            shutdown_reported: false,
+            dismissed_quit: None,
+            guidance: None,
+            notices: Vec::new(),
+            text: Arc::new(text),
             logo: logo.expect("the built-in logo is a valid PNG"),
             basket_width: None,
             grid: None,
@@ -141,6 +251,26 @@ impl HifiMule {
 
     pub fn library(&self) -> &Library {
         &self.library
+    }
+
+    pub fn servers(&self) -> &Servers {
+        &self.servers
+    }
+
+    pub fn tracks(&self) -> &Tracks {
+        &self.tracks
+    }
+
+    pub fn podcasts(&self) -> &Podcasts {
+        &self.podcasts
+    }
+
+    pub fn login(&self) -> Option<&Login> {
+        self.login.as_ref()
+    }
+
+    pub fn shutdown(&self) -> Option<&Shutdown> {
+        self.shutdown.as_ref()
     }
 
     pub fn basket(&self) -> &Basket {
@@ -187,99 +317,22 @@ impl HifiMule {
         match status.state {
             LifecycleState::Ready => {
                 self.phase = Phase::Loading;
-                self.spawn(|daemon| Message::Loaded(load(daemon)));
+                self.spawn(|daemon| Message::Loaded(receive::load(daemon)));
             }
             LifecycleState::Starting => {}
             _ => {
                 let code = status.error_code.map(|code| code.as_str().to_owned());
-                self.phase = Phase::Failed(code.unwrap_or_default());
+                self.fail(code.unwrap_or_default());
             }
         }
-    }
-
-    /// Applies everything the workers sent since the last call.
-    pub fn receive(&mut self) {
-        while let Ok(message) = self.messages.try_recv() {
-            match message {
-                Message::StartupChanged => self.startup_changed(),
-                Message::Loaded(Ok(selected)) => self.open_hub(selected),
-                Message::Loaded(Err(error)) => {
-                    let code = error.code.as_str().unwrap_or("STATE_LOAD_TIMEOUT");
-                    self.phase = Phase::Failed(code.to_owned());
-                }
-                Message::Modes(generation, answer) => {
-                    if self.library.is_current(generation) {
-                        self.library.loading = false;
-                        match answer {
-                            Ok(modes) => {
-                                let first = self.library.set_modes(modes);
-                                self.fetch(first);
-                            }
-                            Err(error) => self.library.error = Some(error),
-                        }
-                    }
-                }
-                Message::Page(request, answer) => {
-                    self.library.apply(&request, answer);
-                }
-                Message::Basket(answer) => {
-                    if let Err(error) = answer.and_then(|items| self.basket.hydrate(items)) {
-                        crate::shell::log::ui_log(&format!("Could not read the basket: {error}"));
-                    }
-                }
-                Message::Image(generation, id, bitmap) => {
-                    self.images.insert(generation, &id, bitmap);
-                }
-                Message::Activate(request) => self.activations.push(request),
-            }
-        }
-    }
-
-    fn open_hub(&mut self, server_selected: bool) {
-        self.phase = Phase::Hub;
-        self.server_selected = server_selected;
-        self.images.clear();
-        self.library.reset();
-        if server_selected {
-            self.load_modes();
-        }
-        self.spawn(|daemon| {
-            let answer = daemon.call("manifest_get_basket", json!({}));
-            Message::Basket(match answer {
-                Ok(mut result) => Ok(result["basketItems"].take()),
-                Err(error) => Err(error.message),
-            })
-        });
-    }
-
-    fn load_modes(&mut self) {
-        let generation = self.library.reset();
-        self.library.loading = true;
-        self.spawn(move |daemon| {
-            let answer = daemon.call("browse.listModes", json!({}));
-            let modes = answer
-                .map_err(|error| error.message)
-                .and_then(|mut result| {
-                    serde_json::from_value(result["modes"].take()).map_err(|e| e.to_string())
-                });
-            Message::Modes(generation, modes)
-        });
-    }
-
-    fn fetch(&mut self, request: Option<Request>) {
-        let Some(request) = request else { return };
-        self.spawn(move |daemon| {
-            let answer = daemon.call(request.method(), request.params());
-            let page = answer
-                .map_err(|error| error.message)
-                .and_then(|result| request.parse(result));
-            Message::Page(request, page)
-        });
     }
 
     pub fn splash(&mut self, ui: &mut Ui<'_>) {
         if let Some(monitor) = ui.window_monitor() {
             self.hub_size = hub_size((monitor.work_area.w, monitor.work_area.h));
+        }
+        if self.shutdown.is_some() {
+            return self.quitting(ui);
         }
         let state = match &self.phase {
             Phase::Connecting => Splash::Connecting,
@@ -300,81 +353,6 @@ impl HifiMule {
             None => {}
         }
     }
-
-    pub fn hub(&mut self, ui: &mut Ui<'_>) {
-        if !self.ready_reported {
-            self.ready_reported = true;
-            let daemon = self.daemon.clone();
-            std::thread::spawn(move || daemon.report_ready());
-        }
-        let window = ui.window_size().0;
-        let (min, max) = if window <= 980.0 {
-            (300.0, 360.0)
-        } else {
-            (330.0, 440.0)
-        };
-        let mut width = self.basket_width.unwrap_or(window * 0.32).clamp(min, max);
-        let declared = width;
-        let mut action = None;
-        let mut removed = None;
-        let background = Gradient::linear(45.0, theme::APP_BG_START, theme::APP_BG_END);
-        let background = background.via(theme::APP_BG).via_at(0.58);
-        ui.row().fill().bg_gradient(background).children(|ui| {
-            let split = ui.resizable(&mut width).size_second().min(min).max(max);
-            split
-                .min_rest(480)
-                .first(|ui| {
-                    (action, self.grid) = library::library(
-                        ui,
-                        &self.library,
-                        self.server_selected,
-                        &self.basket,
-                        &mut self.images,
-                        &self.text,
-                    );
-                })
-                .second(|ui| {
-                    removed = basket::basket(ui, &self.basket, &mut self.images, &self.text);
-                });
-        });
-        // Until it is dragged, the basket keeps its share of the window.
-        if width != declared {
-            self.basket_width = Some(width);
-        }
-        if let Some(id) = removed {
-            self.basket.remove(&id);
-            ui.request_repaint();
-        }
-        if let Some(action) = action {
-            self.act(action);
-            ui.request_repaint();
-        }
-    }
-
-    fn act(&mut self, action: Action) {
-        match action {
-            Action::Open(mode, letter) => {
-                let request = self.library.open(mode, letter);
-                self.fetch(Some(request));
-            }
-            Action::LoadMore => {
-                let request = self.library.load_more();
-                self.fetch(request);
-            }
-            Action::Retry if self.library.mode.is_none() => self.load_modes(),
-            Action::Retry => {
-                let request = self.library.retry();
-                self.fetch(request);
-            }
-            Action::Toggle(item) => self.basket.toggle(&item),
-        }
-    }
-}
-
-/// Asks the daemon for its state. True if a server is selected.
-fn load(daemon: &dyn Daemon) -> Result<bool, RpcError> {
-    let state = daemon.call("get_daemon_state", json!({ "includeManifest": false }))?;
-    Ok(state["selectedServerId"].is_string())
 }
 
 impl App for HifiMule {

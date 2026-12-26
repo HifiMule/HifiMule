@@ -61,7 +61,10 @@ impl Client {
             .json(&body);
         if checking {
             request = request.timeout(hifimule_lifecycle::HEALTH_TIMEOUT);
-        } else if matches!(method, "get_daemon_state" | "sync_get_operation_status") {
+        } else if matches!(
+            method,
+            "get_daemon_state" | "sync_get_operation_status" | "playback.listSnapshots"
+        ) {
             // Polling must settle, so that the next poll can recover.
             request = request.timeout(POLL_TIMEOUT);
         }
