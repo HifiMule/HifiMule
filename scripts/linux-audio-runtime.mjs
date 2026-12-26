@@ -9,6 +9,7 @@ import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFil
 
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stagingDirectories } from "./staging.mjs";
 import { audioRuntimeVerification, verifyAudioRuntime, withoutAudioRuntimeVerification } from "./verify-audio-runtime.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -190,7 +191,7 @@ export function bundleLinuxAudioRuntime(prefix, sidecars, target) {
   sidecars = Array.isArray(sidecars) ? sidecars : [sidecars];
   for (const sidecar of sidecars) verifyLinuxAudioLinkage(assertElf(sidecar, target).needed, { requireAll: !basename(sidecar).startsWith("mediacheck") });
   prefix = verifyLinuxAudioPrefix(prefix, target);
-  const env = pcEnv(prefix), out = join(root, "hifimule-ui/src-tauri/bundled-libs"); mkdirSync(out, { recursive: true });
+  const env = pcEnv(prefix), out = stagingDirectories().bundledLibs; mkdirSync(out, { recursive: true });
   for (const name of readdirSync(out)) if (/\.so(?:\.|$)/.test(name)) rmSync(join(out, name), { force: true });
   const roots = [], dirs = [join(prefix, "lib")];
   for (const library of Object.keys(manifest.abiVersions)) { const dir = run("pkg-config", ["--variable=libdir", `lib${library}`], { env }).trim(); roots.push(realpathSync(join(dir, `lib${library}.so`))); }

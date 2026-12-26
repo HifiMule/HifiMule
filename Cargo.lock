@@ -2399,6 +2399,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "winresource",
 ]
 
 [[package]]

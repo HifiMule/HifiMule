@@ -1,7 +1,7 @@
 # HifiMule on CPUI: migration plan
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
-recommendations in section 2 stand. Phase 1 is implemented and waits for the go/no-go; phases 2 to 7
+recommendations in section 2 stand. Phases 1 and 2 are implemented. Phases 3 to 7
 have not started.
 
 ### Phase 1 results
@@ -23,6 +23,31 @@ would need 8.3 ms a frame, which full-window scrolling at this size does not rea
 
 CPUI 0.4.3 does not read the system's reduced-motion setting. The theme can turn motion off, so we read
 the setting ourselves in phase 6.
+
+### Phase 2 results
+
+`node scripts/package-cpui.mjs` builds and packages the current platform, and
+`node scripts/verify-cpui-packages.mjs` opens the result and runs the existing bundle checks.
+
+| Platform | Installer | Checked | Not checked |
+| --- | --- | --- | --- |
+| macOS arm64 | `.dmg`, 14 MB | Built on the Mac and opened: programs, libraries, signatures. The app from the image started, attached to its daemon, and the daemon survived closing the UI | Install into `/Applications`, tray, other Macs |
+| macOS Intel | `.dmg` | Nothing yet | Everything: needs the CI run |
+| Linux x64 | `.deb`, 21 MB | Built in an emulated Ubuntu 22.04. `smoke-linux.sh` passes on a separate Ubuntu 22.04. Installs over the published 0.23.0 and uninstalls cleanly | A real desktop, Wayland, newer releases |
+| Linux x64 | `.AppImage`, 32 MB | Unpacked, it starts, shows its window and attaches to its daemon | Starting the file itself (impossible under emulation), newer releases |
+| Linux x64 | `.rpm`, 22 MB | Contents, libraries and metadata | Installing it on Fedora, including whether every dependency name exists |
+| Windows x64 | `-setup.exe` | The interface type-checks for Windows and its icon resource builds, with the GNU toolchain. The installer script compiles, with dummy programs | Building with the real programs, installing, upgrading |
+| Windows x64 | `.msi` | The WiX template is well-formed XML | Building, installing, upgrading |
+
+The candidate workflow, `.github/workflows/cpui-candidate.yml`, covers the rows above that need a real
+Windows, Intel Mac or Linux machine. It has not run yet.
+
+What phase 2 leaves for phase 7:
+
+- Developer ID signing, notarization and Authenticode. Candidates are ad-hoc signed or unsigned.
+- Icons, `Info.plist`, the Linux login entry and the WiX fragment are still read from
+  `hifimule-ui/src-tauri`. They must move before that folder is deleted.
+- Upgrade tests from 0.23.0 on real machines.
 
 ## 1. Goal and scope
 

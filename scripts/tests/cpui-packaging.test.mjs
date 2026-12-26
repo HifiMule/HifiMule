@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join, resolve } from "node:path";
+import test from "node:test";
+import { nfpmConfig, packagerConfig, packagerTargets, publishedName, packagerEnv, uiBuildEnv } from "../package-cpui.mjs";
+import { findInstallers, requirePrograms } from "../verify-cpui-packages.mjs";
+
+const root = resolve(import.meta.dirname, "../..");
+const read = (path) => readFileSync(join(root, path), "utf8");
+const tauri = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
+const linux = "x86_64-unknown-linux-gnu";
+const windows = "x86_64-pc-windows-msvc";
+const mac = "aarch64-apple-darwin";
+const privateFiles = ["audio-runtime.json", "THIRD_PARTY_AUDIO_NOTICES.md"];
+
+function stageFor(t, target, libraries) {
+  const stage = mkdtempSync(join(tmpdir(), "hifimule-cpui-stage-"));
+  t.after(() => rmSync(stage, { recursive: true, force: true }));
+  const ext = target.includes("windows") ? ".exe" : "";
+  for (const folder of ["bin", "sidecars", "bundled-libs"]) mkdirSync(join(stage, folder));
+  writeFileSync(join(stage, "bin", `hifimule-ui${ext}`), "ui");
+  for (const name of ["hifimule-daemon", "mediacheck"]) writeFileSync(join(stage, "sidecars", `${name}-${target}${ext}`), name);
+  for (const name of [...libraries, ".gitkeep"]) writeFileSync(join(stage, "bundled-libs", name), name);
+  return { target, version: "1.2.3", stage, out: join(stage, "out") };
+}
+
+test("every platform keeps the installed identity of the Tauri application", (t) => {
+  for (const target of [linux, windows, mac]) {
+    const config = packagerConfig(stageFor(t, target, []));
+    assert.equal(config.productName, tauri.productName);
+    assert.equal(config.identifier, tauri.identifier);
+    assert.equal(config.publisher, tauri.bundle.publisher);
+    assert.equal(config.version, "1.2.3");
+    assert.deepEqual(config.binaries.map(({ path, main }) => [basename(path), main]), [["hifimule-ui", true]]);
+    assert.deepEqual(config.externalBinaries.map((path) => basename(path)), ["hifimule-daemon", "mediacheck"]);
+  }
+});
+
+test("every file the packager reads is an absolute path that exists", (t) => {
+  for (const target of [linux, windows, mac]) {
+    const input = stageFor(t, target, ["library"]);
+    const config = packagerConfig(input);
+    const sources = [
+      ...config.icons,
+      ...(config.resources ?? []).map(({ src }) => src),
+      ...Object.keys(config.deb?.files ?? {}),
+      ...Object.keys(config.appimage?.files ?? {}),
+      ...(config.wix ? [config.wix.template, ...config.wix.fragmentPaths, config.nsis.template, config.nsis.installerIcon] : []),
+      ...(config.macos ? [config.macos.infoPlistPath] : []),
+    ];
+    for (const path of sources) {
+      assert.ok(isAbsolute(path), path);
+      assert.ok(existsSync(path), path);
+    }
+  }
+});
+
+test("macOS keeps its private libraries in Resources/bundled-libs", (t) => {
+  const config = packagerConfig(stageFor(t, mac, ["libavcodec.63.dylib"]));
+  assert.deepEqual(config.resources.map(({ target }) => target).sort(), [...privateFiles, "bundled-libs/libavcodec.63.dylib"].sort());
+  assert.deepEqual(config.formats, ["app", "dmg"]);
+  assert.equal(config.macos.minimumSystemVersion, "13.0");
+  // cargo-packager would force the hardened runtime, which rejects ad-hoc signed private libraries.
+  assert.equal(config.macos.signingIdentity, undefined);
+  assert.match(config.beforeEachPackageCommand, /package-cpui\.mjs" sign-app /);
+});
+
+test("macOS bundle metadata carries the network notice and the release version", (t) => {
+  const plist = readFileSync(packagerConfig(stageFor(t, mac, [])).macos.infoPlistPath, "utf8");
+  assert.match(plist, /<key>NSLocalNetworkUsageDescription<\/key>/);
+  assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>1\.2\.3<\/string>/);
+});
+
+test("Windows installs the private DLLs beside the programs", (t) => {
+  const config = packagerConfig(stageFor(t, windows, ["avcodec-63.dll", "avutil-61.dll"]));
+  assert.deepEqual(config.resources.map(({ target }) => target).sort(), [...privateFiles, "avcodec-63.dll", "avutil-61.dll"].sort());
+  assert.deepEqual(config.formats, ["wix", "nsis"]);
+  assert.equal(config.nsis.installMode, "currentUser");
+  assert.equal(config.windows.allowDowngrades, true);
+  assert.deepEqual(config.wix.componentGroupRefs, tauri.bundle.windows?.wix?.componentGroupRefs ?? ["StartupRegistryGroup"]);
+});
+
+test("Linux packages keep the daemon's private folder, login entry and launcher", (t) => {
+  const input = stageFor(t, linux, ["libavcodec.so.63"]);
+  const { deb, appimage, resources, linux: desktop } = packagerConfig(input);
+  assert.equal(resources, undefined, "cargo-packager's resource folder is outside the daemon RUNPATH");
+  assert.equal(desktop.generateDesktopEntry, false);
+  const installed = (files) => Object.values(files).map((path) => path.replace(/^\//, "")).sort();
+  const shared = [...privateFiles.map((name) => `usr/lib/HifiMule/${name}`), "usr/lib/HifiMule/bundled-libs/libavcodec.so.63"];
+  assert.deepEqual(installed(deb.files), [...shared, "etc/xdg/autostart/hifimule-daemon.desktop", "usr/share/applications/HifiMule.desktop"].sort());
+  // linuxdeploy looks the launcher up by the main program's name.
+  // It also points every program at usr/lib, so the private libraries must be there, not in bundled-libs.
+  assert.deepEqual(installed(appimage.files), [
+    ...privateFiles.map((name) => `usr/lib/HifiMule/${name}`), "usr/lib/libavcodec.so.63", "usr/share/applications/hifimule-ui.desktop",
+  ].sort());
+
+  const rpm = nfpmConfig(input);
+  assert.deepEqual(rpm.contents.map(({ dst }) => dst.replace(/^\//, "")).sort(), [
+    ...installed(deb.files),
+    ...["hifimule-ui", "hifimule-daemon", "mediacheck"].map((name) => `usr/bin/${name}`),
+    ...["32x32", "128x128", "256x256@2"].map((size) => `usr/share/icons/hicolor/${size}/apps/hifimule-ui.png`),
+  ].sort());
+  for (const entry of rpm.contents) assert.equal(entry.file_info.mode, entry.dst.startsWith("/usr/bin/") ? 0o755 : 0o644, entry.dst);
+});
+
+test("Linux packages upgrade the published ones and no longer need a web view", (t) => {
+  const input = stageFor(t, linux, []);
+  const { deb } = packagerConfig(input);
+  const rpm = nfpmConfig(input);
+  // Names read from the published 0.23.0 deb and rpm.
+  assert.equal(deb.packageName, "hifi-mule");
+  assert.equal(rpm.name, "hifi-mule");
+  assert.equal(rpm.version, "1.2.3");
+  assert.equal(rpm.release, "1");
+  assert.equal(rpm.license, "GPL-3.0-or-later");
+  for (const depends of [deb.depends, rpm.depends]) {
+    assert.doesNotMatch(depends.join(" "), /webkit|soup/);
+    assert.match(depends.join(" "), /mtp/);
+    assert.match(depends.join(" "), /gtk/);
+    assert.match(depends.join(" "), /appindicator/);
+  }
+});
+
+test("Linux packages declare the display libraries the interface loads by itself", (t) => {
+  // Opened with dlopen, so neither the packaging tools nor ldd report them.
+  const input = { ...stageFor(t, linux, []), appimageLibraries: ["/usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0"] };
+  const { deb, appimage } = packagerConfig(input);
+  for (const name of [
+    "libx11-6", "libx11-xcb1", "libxcb1", "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libfontconfig1",
+  ]) assert.ok(deb.depends.includes(name), name);
+  const rpm = nfpmConfig(input);
+  for (const name of [
+    "libX11", "libX11-xcb", "libxcb", "libXcursor", "libXi", "libxkbcommon", "libxkbcommon-x11", "libwayland-client", "fontconfig",
+  ]) assert.ok(rpm.depends.includes(name), name);
+  assert.equal(appimage.files["/usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0"], "/usr/lib/libxkbcommon-x11.so.0");
+});
+
+test("the desktop launcher matches the window the interface opens", () => {
+  const appId = read("hifimule-cpui/src/app.rs").match(/\.app_id\("([^"]+)"\)/)[1];
+  assert.match(read("hifimule-cpui/packaging/linux/HifiMule.desktop"), new RegExp(`^StartupWMClass=${appId}$`, "m"));
+});
+
+test("installers are published under the file names users already know", () => {
+  assert.deepEqual([
+    "hifimule-ui_1.2.3_amd64.deb", "hifimule-ui_1.2.3_x86_64.AppImage", "hifimule-ui_1.2.3_x64_en-US.msi",
+    "hifimule-ui_1.2.3_x64-setup.exe", "HifiMule_1.2.3_aarch64.dmg",
+  ].map(publishedName), [
+    "HifiMule_1.2.3_amd64.deb", "HifiMule_1.2.3_amd64.AppImage", "HifiMule_1.2.3_x64_en-US.msi",
+    "HifiMule_1.2.3_x64-setup.exe", "HifiMule_1.2.3_aarch64.dmg",
+  ]);
+});
+
+test("only the released targets are packaged", () => {
+  assert.deepEqual([...packagerTargets].sort(), [mac, "x86_64-apple-darwin", windows, linux].sort());
+});
+
+test("the Windows interface does not need the Visual C++ runtime installed", () => {
+  assert.match(uiBuildEnv(windows, {}).CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS, /target-feature=\+crt-static/);
+  assert.equal(uiBuildEnv(linux, {}).CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS, undefined);
+});
+
+test("the MSI upgrades the published Tauri MSI", () => {
+  const template = read("hifimule-cpui/packaging/windows/main.wxs");
+  // UpgradeCode read from the published HifiMule_0.23.0_x64_en-US.msi.
+  assert.match(template, /UpgradeCode="43045E78-2850-5CF5-80B2-554E4CB0AB78"/);
+  assert.doesNotMatch(template, /TauriLanguage|TauriCodepage|main_binary_path|webview|EdgeUpdate/i);
+  assert.doesNotMatch(template, /<ShortcutProperty/, "Warning 1946: the daemon sets the shortcut identity");
+});
+
+test("the setup program stops, registers and removes the daemon like the Tauri one", () => {
+  const script = read("hifimule-cpui/packaging/windows/installer.nsi");
+  const section = (name) => script.slice(script.indexOf(`Section ${name}`), script.indexOf("SectionEnd", script.indexOf(`Section ${name}`)));
+  const install = section("Install"), uninstall = section("Uninstall");
+  assert.ok(install.indexOf('CheckIfAppIsRunning "hifimule-daemon.exe"') >= 0);
+  assert.ok(install.indexOf('CheckIfAppIsRunning "hifimule-daemon.exe"') < install.indexOf("File "));
+  assert.match(install, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{PRODUCTNAME\}" "\$INSTDIR\\hifimule-daemon\.exe"/);
+  assert.match(install, /WriteRegStr HKCU "Software\\HifiMule" "InstallDir" "\$INSTDIR"/);
+  assert.ok(uninstall.indexOf('hifimule-daemon.exe" --quit') >= 0);
+  assert.ok(uninstall.indexOf('hifimule-daemon.exe" --quit') < uninstall.indexOf("Delete "));
+  assert.match(uninstall, /DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{PRODUCTNAME\}"/);
+  assert.match(uninstall, /DeleteRegValue HKCU "Software\\HifiMule" "InstallDir"/);
+  // The Tauri shortcut sits directly in the Start menu; a second one must not appear beside it.
+  assert.doesNotMatch(script, /AppStartMenuFolder/);
+  assert.match(script, /CreateShortcut "\$SMPROGRAMS\\\$\{PRODUCTNAME\}\.lnk"/);
+  assert.match(script, /ApplicationID::Set "\$SMPROGRAMS\\\$\{PRODUCTNAME\}\.lnk" "\$\{IDENTIFIER\}"/);
+});
+
+test("the candidate workflow is started by hand, cannot publish and uses pinned actions", () => {
+  const workflow = read(".github/workflows/cpui-candidate.yml");
+  const triggers = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
+  assert.match(triggers, /workflow_dispatch:/);
+  assert.doesNotMatch(triggers, /push:|schedule:/);
+  assert.match(triggers, /types: \[labeled\]/);
+  assert.match(workflow, /github\.event\.label\.name == 'cpui-candidate'/);
+  // Any label starts a run; it must not cancel a candidate that is being built.
+  assert.match(workflow, /group: .*github\.event\.label\.name/);
+  assert.match(workflow, /permissions:\n {2}contents: read\n/);
+  assert.doesNotMatch(workflow, /secrets\.|contents: write|npm ci/);
+  for (const [, reference] of workflow.matchAll(/uses: (\S+)/g)) assert.match(reference, /@[0-9a-f]{40}$/);
+  for (const runner of ["macos-15-intel", "macos-26", "ubuntu-22.04", "windows-latest"]) assert.match(workflow, new RegExp(`platform: ${runner}`));
+  assert.match(workflow, /node scripts\/package-cpui\.mjs/);
+  assert.match(workflow, /node scripts\/verify-cpui-packages\.mjs/);
+  for (const name of ["smoke-linux.sh", "smoke-macos.sh", "smoke-windows.ps1"]) assert.match(workflow, new RegExp(name.replace(".", "\\.")));
+});
+
+test("verification refuses missing, duplicate or incomplete installers", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "hifimule-cpui-out-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const add = (name) => writeFileSync(join(folder, name), "");
+  add("HifiMule_1.2.3_amd64.deb"); add("HifiMule_1.2.3_amd64.AppImage");
+  assert.throws(() => findInstallers(folder, linux), /exactly one \*\.rpm .* found 0/);
+  add("HifiMule-1.2.3-1.x86_64.rpm");
+  assert.equal(basename(findInstallers(folder, linux)[".deb"]), "HifiMule_1.2.3_amd64.deb");
+  add("old.deb");
+  assert.throws(() => findInstallers(folder, linux), /exactly one \*\.deb .* found 2/);
+
+  add("hifimule-ui"); add("hifimule-daemon");
+  assert.throws(() => requirePrograms(folder), /Missing mediacheck/);
+  add("mediacheck");
+  requirePrograms(folder);
+});
+
+// linuxdeploy resolves the daemon with ldd before the libraries are in place.
+test("the Linux packager finds the private libraries of the daemon", () => {
+  const env = packagerEnv("x86_64-unknown-linux-gnu", "/stage", { LD_LIBRARY_PATH: "/prior" });
+  assert.equal(env.LD_LIBRARY_PATH, "/stage/bundled-libs:/prior");
+  assert.equal(packagerEnv("x86_64-unknown-linux-gnu", "/stage", {}).LD_LIBRARY_PATH, "/stage/bundled-libs");
+  assert.equal(packagerEnv("aarch64-apple-darwin", "/stage", {}).LD_LIBRARY_PATH, undefined);
+});

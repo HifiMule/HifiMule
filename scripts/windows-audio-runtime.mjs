@@ -8,6 +8,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stagingDirectories } from "./staging.mjs";
 import { audioRuntimeVerification } from "./verify-audio-runtime.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -120,7 +121,7 @@ export function ensureWindowsAudioRuntime(target, options = {}) {
 
 export function stageWindowsAudioRuntime(prefix, target) {
   const verified = verifyWindowsAudioRuntime(prefix, target);
-  const out = join(root, "hifimule-ui/src-tauri/bundled-libs");
+  const out = stagingDirectories().bundledLibs;
   mkdirSync(out, { recursive: true });
   for (const name of readdirSync(out)) if (name.toLowerCase().endsWith(".dll")) rmSync(join(out, name), { force: true });
   for (const dll of verified.dlls) copyFileSync(dll, join(out, basename(dll)));
