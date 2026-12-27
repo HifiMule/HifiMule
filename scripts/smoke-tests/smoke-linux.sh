@@ -9,6 +9,9 @@
 #   3. Poll daemon health endpoint (30s timeout)
 #   4. Uninstall via dpkg -r
 #
+# With HIFIMULE_SMOKE_UPGRADE_FROM=<folder with an older .deb>, that version is
+# installed and used first, and the package is then installed over it.
+#
 # Exit code 0 = PASS, non-zero = FAIL with diagnostic output.
 
 set -euo pipefail
@@ -27,6 +30,7 @@ XVFB_PID=""
 APP_PID=""
 SECOND_UI_PID=""
 DAEMON_PID=""
+OLD_PROGRAM=""
 
 cleanup() {
     [[ -n "$APP_PID" ]] && kill "$APP_PID" 2>/dev/null || true
@@ -148,6 +152,61 @@ require_second_ui_exit() {
     SECOND_UI_PID=""
 }
 
+# The version to upgrade, used as its owner would: started, set up, closed. Its
+# daemon stays, as it does on a desktop where only the window was closed.
+install_baseline() {
+    local baseline
+    baseline=$(ls "$HIFIMULE_SMOKE_UPGRADE_FROM"/*.deb 2>/dev/null | head -1 || true)
+    [[ -n "$baseline" ]] || fail "upgrade" "No .deb to upgrade in $HIFIMULE_SMOKE_UPGRADE_FROM"
+    echo "  Upgrading from: ${baseline##*/}"
+    install_deb "$baseline" || fail "upgrade" "The older package did not install"
+    OLD_PROGRAM=$(program_hash "$(command -v "$APP_BIN")")
+    new_ui_smoke_id
+    # Its web view cannot draw on Xvfb with compositing.
+    WEBKIT_DISABLE_COMPOSITING_MODE=1 "$APP_BIN" --smoke-id "$UI_SMOKE_ID" &
+    APP_PID=$!
+    poll_health 30 || fail "upgrade" "The older daemon did not respond"
+    DAEMON_PID=$(lifecycle_identity | cut -f1)
+    require_ui_ready "upgrade-baseline"
+    create_user_data || fail "upgrade" "Could not create user data with the older version"
+    close_installed_ui "upgrade-close-ui"
+}
+
+require_single_package() {
+    local installed expected
+    expected="hifi-mule $(dpkg-deb -f "$1" Version)"
+    installed=$(dpkg-query -W -f='${Package} ${Version}\n' '*hifi*mule*' 2>/dev/null || true)
+    [[ "$installed" == "$expected" ]] || fail "upgrade" "Expected only '$expected' installed, found '$installed'"
+    [[ -z "${OLD_PROGRAM:-}" || "$(program_hash "$(command -v "$APP_BIN")")" != "$OLD_PROGRAM" ]] ||
+        fail "upgrade" "The installed interface is still the older one"
+}
+
+require_user_data() {
+    user_data_kept || fail "upgrade" "User data of the older version was lost"
+    echo "  User data of the older version was kept"
+}
+
+install_deb() {
+    sudo dpkg -i "$1" || sudo apt-get install -f -y
+}
+
+APP_BIN="hifimule-ui"
+
+# --- Display ---
+start_xvfb || fail "launch" "Unable to start Xvfb on an available display"
+echo "  DISPLAY: $DISPLAY"
+
+# Use X11 software rendering for this Xvfb smoke run.
+# Export once so every UI launch below inherits the same headless configuration.
+export GDK_BACKEND=x11
+export LIBGL_ALWAYS_SOFTWARE=1
+echo "  GDK_BACKEND: $GDK_BACKEND"
+echo "  LIBGL_ALWAYS_SOFTWARE: $LIBGL_ALWAYS_SOFTWARE"
+
+# Bus-activated desktop services must see the same display as the interface.
+dbus-update-activation-environment DISPLAY GDK_BACKEND LIBGL_ALWAYS_SOFTWARE ||
+    fail "launch" "Unable to configure the private D-Bus activation environment"
+
 # --- STEP 1: Install ---
 echo ""
 echo "==> STEP 1: Installing .deb package ..."
@@ -166,32 +225,16 @@ fi
 if [[ -z "$DEB_PACKAGE" ]]; then
     fail "install" "Package metadata does not declare a package name"
 fi
-if ! sudo dpkg -i "$DEB"; then
-    sudo apt-get install -f -y || fail "install" "dpkg -i and dependency fix both failed"
+if [[ -n "${HIFIMULE_SMOKE_UPGRADE_FROM:-}" ]]; then
+    install_baseline
 fi
+install_deb "$DEB" || fail "install" "dpkg -i and dependency fix both failed"
+require_single_package "$DEB"
 echo "  Install OK"
 
 # --- STEP 2: Launch ---
 echo ""
 echo "==> STEP 2: Launching HifiMule via Xvfb ..."
-start_xvfb || fail "launch" "Unable to start Xvfb on an available display"
-echo "  DISPLAY: $DISPLAY"
-
-# Use X11 software rendering without WebKit compositing for this Xvfb smoke run.
-# Export once so every UI launch below inherits the same headless configuration.
-export GDK_BACKEND=x11
-export LIBGL_ALWAYS_SOFTWARE=1
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
-echo "  GDK_BACKEND: $GDK_BACKEND"
-echo "  LIBGL_ALWAYS_SOFTWARE: $LIBGL_ALWAYS_SOFTWARE"
-echo "  WEBKIT_DISABLE_COMPOSITING_MODE: $WEBKIT_DISABLE_COMPOSITING_MODE"
-
-# Bus-activated desktop services must see the same display as the webview.
-dbus-update-activation-environment DISPLAY GDK_BACKEND LIBGL_ALWAYS_SOFTWARE WEBKIT_DISABLE_COMPOSITING_MODE ||
-    fail "launch" "Unable to configure the private D-Bus activation environment"
-
-# The installed binary name comes from productName in tauri.conf.json (lowercase on Linux)
-APP_BIN="hifimule-ui"
 if ! command -v "$APP_BIN" &>/dev/null; then
     # Fallback search in common install locations
     APP_BIN=$(find /usr/bin /usr/local/bin /opt -name "hifimule-ui" 2>/dev/null | head -1 || true)
@@ -260,6 +303,9 @@ RECOVERED_IDENTITY=$(lifecycle_identity)
 [[ "$RECOVERED_IDENTITY" != "$INITIAL_IDENTITY" ]] || fail "crash-recovery" "Replacement reused the stale PID and instance identity"
 DAEMON_PID=${RECOVERED_IDENTITY%%$'\t'*}
 echo "  Crash recovery replaced the stale owner identity"
+if [[ -n "${HIFIMULE_SMOKE_UPGRADE_FROM:-}" ]]; then
+    require_user_data
+fi
 
 # --- STEP 4: Uninstall ---
 echo ""

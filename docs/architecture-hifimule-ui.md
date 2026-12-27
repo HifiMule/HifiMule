@@ -2,6 +2,9 @@
 
 **Part:** `hifimule-ui` | **Last Updated:** 2026-11-05 | **Scan depth:** Deep | **Workspace version:** 0.21.0
 
+> **Former interface.** Releases after 0.23.0 package [`hifimule-cpui`](./architecture-hifimule-cpui.md) instead.
+> This page describes `hifimule-ui`, which stays in the repository until its removal is decided.
+
 ## Process structure
 
 The desktop part combines a Tauri 2 Rust shell (`src-tauri/`) with a TypeScript/Vite WebView (`src/`) and Shoelace 2.20 web components. No React/Vue/Svelte — components are classes that build DOM via template strings with Shoelace elements. `src/main.ts` routes splash, login, library, playback, and shutdown views. The UI renders daemon-owned state and sends actions through native commands. The daemon handles media-server credentials, playback, device I/O, and sync.

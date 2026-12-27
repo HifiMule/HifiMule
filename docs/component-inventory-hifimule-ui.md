@@ -2,6 +2,9 @@
 
 **Last Updated:** 2026-11-05 | **Scan depth:** Deep | **Workspace version:** 0.21.0
 
+> **Former interface.** Releases after 0.23.0 package [`hifimule-cpui`](./architecture-hifimule-cpui.md) instead.
+> This page describes `hifimule-ui`, which stays in the repository until its removal is decided.
+
 ## Entry, views, and shared state
 
 | File | Responsibility |

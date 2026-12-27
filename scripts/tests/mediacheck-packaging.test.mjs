@@ -27,11 +27,10 @@ test("installed runtime command-line verifiers execute mediacheck help with pack
 test("Windows CI audits actual SMB sources from built and installed executables", () => {
   const smoke = "scripts/smoke-tests/check-mediacheck-windows-shares.ps1";
   const build = read(".github/workflows/build.yml");
-  const release = read(".github/workflows/release.yml");
+  const verify = read("scripts/verify-cpui-packages.mjs");
   assert.ok(build.includes(`./${smoke} -MediaCheck target/debug/mediacheck.exe`));
-  assert.ok(release.includes(`./${smoke} -MediaCheck $MediaCheck`));
+  assert.ok(verify.includes(`"-File", "${smoke}", "-MediaCheck", join(daemon.parentPath, "mediacheck.exe")`));
   assert.match(build, /npm run build:daemon -- build -p hifimule-daemon --bin mediacheck/);
-  assert.match(release, /Get-ChildItem \$Extracted -Filter mediacheck\.exe/);
   const script = read(smoke);
   for (const required of ["New-SmbShare", "\\\\localhost\\", "net.exe use $Drive $Unc /persistent:no", "& $Executable $Folder --log $Report", "Björk été", "healthy source.wav", "Get-FileHash", "Remove-SmbShare", "net.exe use $Drive /delete /y"]) {
     assert.ok(script.includes(required), `SMB smoke must contain ${required}`);

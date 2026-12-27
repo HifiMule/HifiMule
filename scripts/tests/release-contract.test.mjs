@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -106,170 +106,127 @@ test("Tauri opener versions are pinned together across Rust and JavaScript", () 
   assert.equal(packageLock.packages["node_modules/@tauri-apps/plugin-opener"].version, cargoManifestVersion);
 });
 
-test("release verifies extracted RPM private libraries before candidate upload", () => {
-  const workflow = read(".github/workflows/release.yml");
-  const rpm = workflow.split(/(?=^      - )/m).find(step => step.includes("name: Verify Linux rpm"));
-  assert.ok(rpm);
-  assert.match(workflow, /libarchive-tools rpm/);
-  assert.match(rpm, /set -euo pipefail/);
-  assert.match(rpm, /bsdtar -xf "\$RPM" -C rpm-root/);
-  assert.match(rpm, /linux-audio-runtime\.mjs verify-bundle.*rpm-root/);
-  assert.ok(workflow.indexOf(rpm) < workflow.indexOf("name: Upload immutable candidate"));
+const releaseSteps = () => jobBlock(read(".github/workflows/release.yml"), "release").split(/(?=^      - )/m).slice(1);
+const releaseStep = (name) => {
+  const step = releaseSteps().find((entry) => entry.includes(`- name: ${name}\n`));
+  assert.ok(step, `workflow must define ${name}`);
+  return step;
+};
+
+test("the release packages the CPUI interface and nothing of Tauri", () => {
+  const workflow = normalizeWorkflow(read(".github/workflows/release.yml"));
+  assert.doesNotMatch(workflow, /tauri|webkit2gtk|npm ci/i);
+  assert.match(releaseStep("Build packages"), /run: node scripts\/package-cpui\.mjs$/m);
+  assert.match(workflow, /cargo install cargo-packager --version "\$CARGO_PACKAGER_VERSION" --locked/);
+  assert.match(workflow, /CARGO_PACKAGER_VERSION: "\d+\.\d+\.\d+"/);
+  assert.match(workflow, /nfpm\/v2\/cmd\/nfpm@v\$NFPM_VERSION/);
+  assert.match(workflow, /NFPM_VERSION: "\d+\.\d+\.\d+"/);
+});
+
+test("every package is opened and checked before anything is uploaded", () => {
+  const names = releaseSteps().map((step) => step.match(/- name: (.+)/)?.[1]);
+  const at = (name) => { assert.ok(names.includes(name), name); return names.indexOf(name); };
+  const verify = at("Verify packaged programs and private libraries");
+  assert.match(releaseStep("Verify packaged programs and private libraries"), /run: node scripts\/verify-cpui-packages\.mjs$/m);
+  assert.doesNotMatch(releaseStep("Verify packaged programs and private libraries"), /^        if:/m);
+  for (const build of ["Build packages", "Build signed macOS packages"]) assert.ok(at(build) < verify);
+  for (const trust of ["Verify macOS Developer ID and notarization", "Verify Windows Authenticode signatures"]) assert.ok(verify < at(trust));
+  assert.ok(at("Verify Windows Authenticode signatures") < at("Collect installers and checksums"));
+  for (const upload of ["Upload immutable candidate", "Upload installers to the draft release"]) assert.ok(at("Collect installers and checksums") < at(upload));
+  assert.match(read(".github/workflows/release.yml"), /libarchive-tools rpm/);
   const build = normalizeWorkflow(read(".github/workflows/build.yml"));
   const install = build.indexOf("name: Install Linux RPM regression extractor");
   assert.ok(install >= 0 && install < build.indexOf("name: Run packaging and runtime script regressions"));
   assert.match(build.slice(install, build.indexOf("name: Run packaging and runtime script regressions")), /if: runner.os == 'Linux'[\s\S]*apt-get install -y libarchive-tools/);
 });
 
-const workflowRun = (stepName) => {
-  const workflow = normalizeWorkflow(read(".github/workflows/release.yml"));
-  const step = workflow.split(/(?=^      - )/m).find((entry) => entry.includes(`name: ${stepName}`));
-  assert.ok(step, `workflow must define ${stepName}`);
-  const run = step.match(/^        run: \|\n([\s\S]*)/m)?.[1];
-  assert.ok(run, `${stepName} must define a shell script`);
-  return run.replace(/^          /gm, "").trimEnd();
-};
-const discoveryScripts = () => [
-  ...[["deb", "DEB", "Deb"], ["rpm", "RPM", "RPM"]].map(([extension, variable, label]) => ({
-    name: extension,
-    script: workflowRun(`Verify Linux ${extension}`).split(extension === "rpm" ? "rpm -qp" : "rm -rf deb-root")[0]
-      + `printf '%s\\n' "$${variable}"\n`,
-    missing: `${label} artifact not found`,
-  })),
-  {
-    name: "checksums",
-    // Exercise the entire checksum collection, stopping before unrelated source-revision metadata.
-    script: workflowRun("Write immutable candidate checksums").split("git rev-parse HEAD")[0],
-    missing: "Candidate bundle artifacts not found",
-  },
-];
-const releaseFixture = (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "hifimule-release-discovery-"));
+const collect = (t, files) => {
+  const cwd = mkdtempSync(join(tmpdir(), "hifimule release "));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  return cwd;
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), content);
+  }
+  const bin = join(cwd, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), "#!/bin/sh\necho 0123abcd\n");
+  chmodSync(join(bin, "git"), 0o755);
+  const script = releaseStep("Collect installers and checksums").match(/^        run: \|\n([\s\S]*)/m)[1].replace(/^          /gm, "");
+  const result = spawnSync("bash", ["-c", script], { cwd, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  return { cwd, result };
 };
-const runDiscovery = (script, cwd) => spawnSync("bash", ["-c", script], {
-  cwd,
-  encoding: "utf8",
-  env: { ...process.env, CANDIDATE_ROW: "linux-x64", CANDIDATE_VERSION: "0.17.0" },
+
+test("a candidate holds the installers, their checksums and the source revision", { skip: process.platform === "win32" }, (t) => {
+  const out = "target/cpui-package/x86_64-unknown-linux-gnu/out";
+  const names = ["HifiMule-1.2.3-1.x86_64.rpm", "HifiMule_1.2.3_amd64.AppImage", "HifiMule_1.2.3_amd64.deb"];
+  const { cwd, result } = collect(t, {
+    ...Object.fromEntries(names.map((name) => [`${out}/${name}`, `package ${name}`])),
+    [`${out}/.cargo-packager/work.deb`]: "intermediate", [`${out}/HifiMule.app/Contents/Info.plist`]: "app", "target/release/other.deb": "other",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(readdirSync(join(cwd, "candidate")).sort(), [...names, "SHA256SUMS", "source-revision"].sort());
+  // The order depends on the language of the machine.
+  assert.deepEqual(readFileSync(join(cwd, "candidate/SHA256SUMS"), "utf8").trim().split("\n").sort(),
+    names.map((name) => `${createHash("sha256").update(`package ${name}`).digest("hex")}  ${name}`).sort());
+  assert.equal(readFileSync(join(cwd, "candidate/source-revision"), "utf8"), "0123abcd\n");
 });
 
-test("release artifact discovery and candidate checksums accept either target directory alone", { skip: process.platform === "win32" }, (t) => {
-  for (const targetDir of ["target", "hifimule-ui/src-tauri/target"]) {
-    const cwd = releaseFixture(t);
-    const artifacts = ["deb", "rpm"].map((extension) => `${targetDir}/x86_64-unknown-linux-gnu/release/bundle/${extension}/HifiMule release.${extension}`);
-    for (const artifact of artifacts) {
-      mkdirSync(dirname(join(cwd, artifact)), { recursive: true });
-      writeFileSync(join(cwd, artifact), `package ${artifact}`);
+const hasPwsh = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0;
+test("the Authenticode check reads both installers and the three programs", { skip: !hasPwsh }, (t) => {
+  const script = releaseStep("Verify Windows Authenticode signatures").match(/^        run: \|\n([\s\S]*)/m)[1].replace(/^          /gm, "");
+  const check = (missing, unsigned) => {
+    const cwd = mkdtempSync(join(tmpdir(), "hifimule-authenticode-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const base = "target/cpui-package/x86_64-pc-windows-msvc";
+    for (const path of ["out/HifiMule_1.2.3_x64_en-US.msi", "out/HifiMule_1.2.3_x64-setup.exe", "stage/bin/hifimule-ui.exe",
+      "stage/sidecars/hifimule-daemon-x86_64-pc-windows-msvc.exe", "stage/sidecars/mediacheck-x86_64-pc-windows-msvc.exe"]) {
+      mkdirSync(dirname(join(cwd, base, path)), { recursive: true });
+      if (!missing || !path.includes(missing)) writeFileSync(join(cwd, base, path), "");
     }
-    for (const { name, script } of discoveryScripts()) {
-      const result = runDiscovery(script, cwd);
-      assert.equal(result.status, 0, `${targetDir}: ${name}: ${result.stdout}${result.stderr}`);
-      if (name === "checksums") {
-        const checksums = readFileSync(join(cwd, "candidate-metadata/linux-x64-0.17.0.sha256"), "utf8");
-        const expected = artifacts.sort().map((artifact) => {
-          const digest = createHash("sha256").update(readFileSync(join(cwd, artifact))).digest("hex");
-          return `${digest}  ${artifact}\n`;
-        }).join("");
-        assert.equal(checksums, expected);
-      } else {
-        assert.equal(result.stdout.trim(), artifacts.find((artifact) => artifact.endsWith(`.${name}`)));
-      }
-    }
+    writeFileSync(join(cwd, "check.ps1"), `$ErrorActionPreference = 'Stop'
+function Get-AuthenticodeSignature($Path) {
+  $Bad = '${unsigned ?? ""}' -and $Path -like '*${unsigned ?? ""}*'
+  [pscustomobject]@{ Status = $(if ($Bad) { 'NotSigned' } else { 'Valid' }); SignerCertificate = 'test' }
+}
+${script}`);
+    return spawnSync("pwsh", ["-NoProfile", "-File", "check.ps1"], { cwd, encoding: "utf8" });
+  };
+  const signed = check();
+  assert.equal(signed.status, 0, signed.stdout + signed.stderr);
+  for (const file of [".msi", "-setup.exe", "hifimule-ui", "hifimule-daemon", "mediacheck"]) {
+    assert.notEqual(check(undefined, file).status, 0, `${file} unsigned`);
+    assert.notEqual(check(file).status, 0, `${file} missing`);
   }
 });
 
-test("release discovery fails explicitly when existing target directories have no packages", { skip: process.platform === "win32" }, (t) => {
-  const cwd = releaseFixture(t);
-  mkdirSync(join(cwd, "target/release"), { recursive: true });
-  for (const { name, script, missing } of discoveryScripts()) {
-    const result = runDiscovery(script, cwd);
-    assert.notEqual(result.status, 0, `${name} must reject missing packages`);
-    assert.ok(result.stdout.includes(missing), `${name}: ${result.stdout}${result.stderr}`);
-  }
-});
-
-test("release discovery fails explicitly when no target directory exists", { skip: process.platform === "win32" }, (t) => {
-  const cwd = releaseFixture(t);
-  for (const { name, script } of discoveryScripts()) {
-    const result = runDiscovery(script, cwd);
-    assert.notEqual(result.status, 0, `${name} must reject missing target directories`);
-    assert.ok(result.stdout.includes("No Tauri target directory found"), `${name}: ${result.stdout}${result.stderr}`);
-  }
-});
-
-test("RPM verification extracts an rpm-rs package and preserves extraction and verifier failures", { skip: process.platform === "win32" }, (t) => {
-  // macOS tar is libarchive's bsdtar; Ubuntu installs the bsdtar executable explicitly.
-  const extractor = process.platform === "darwin" ? "/usr/bin/tar" : "bsdtar";
-  const available = spawnSync(extractor, ["--version"], { encoding: "utf8" });
-  if (available.error?.code === "ENOENT" && !process.env.CI) return t.skip("libarchive-tools is not installed");
-  assert.equal(available.status, 0);
-  assert.match(available.stdout, /bsdtar|libarchive/);
-  const fixture = readFileSync(resolve(root, "scripts/tests/fixtures/rpm/rpm-rs-0.16.0.rpm"));
-  assert.equal(createHash("sha256").update(fixture).digest("hex"), "57886c7ed2136f563e42a1c9386bf5cd5263e02e3aad97ae07fd2ab274adc154");
-  for (const scenario of ["valid", "invalid", "extractor-failure", "verifier-failure"]) {
-    const cwd = releaseFixture(t);
-    const artifact = join(cwd, "target/release/bundle/rpm/HifiMule release.rpm");
-    mkdirSync(dirname(artifact), { recursive: true });
-    writeFileSync(artifact, scenario === "invalid" ? "invalid RPM archive" : fixture);
-    const bin = join(cwd, "bin");
-    mkdirSync(bin);
-    const stubs = {
-      rpm: "exit 0",
-      rustc: 'echo "host: x86_64-unknown-linux-gnu"',
-      "extract-then-fail": `"${extractor}" "$@" || exit 2\nexit 5`,
-      node: `test "$*" = "scripts/linux-audio-runtime.mjs verify-bundle x86_64-unknown-linux-gnu rpm-root" || exit 2
-test "$(cat rpm-root/usr/share/hifimule-fixture/payload.txt)" = "RPM extraction regression" || exit 3
-touch verifier-ran
-exit ${scenario === "verifier-failure" ? 7 : 0}`,
-    };
-    for (const [name, body] of Object.entries(stubs)) {
-      const path = join(bin, name);
-      writeFileSync(path, `#!/bin/sh\n${body}\n`);
-      chmodSync(path, 0o755);
-    }
-    const command = scenario === "extractor-failure" ? "extract-then-fail" : extractor;
-    const script = workflowRun("Verify Linux rpm").replace('bsdtar -xf', `${command} -xf`);
-    const result = spawnSync("bash", ["-c", script], {
-      cwd, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-    });
-    if (scenario === "valid") {
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(readFileSync(join(cwd, "verifier-ran"), "utf8"), "");
-    } else if (scenario === "invalid" || scenario === "extractor-failure") {
-      assert.notEqual(result.status, 0, "extractor errors must block verification");
-      if (scenario === "extractor-failure") {
-        assert.equal(result.status, 5);
-        assert.equal(readFileSync(join(cwd, "rpm-root/usr/share/hifimule-fixture/payload.txt"), "utf8"), "RPM extraction regression\n");
-      }
-      assert.throws(() => readFileSync(join(cwd, "verifier-ran")), { code: "ENOENT" });
-    } else {
-      assert.equal(result.status, 7, "private-runtime verifier failures must remain blocking");
-    }
+test("collecting fails when no installer was built", { skip: process.platform === "win32" }, (t) => {
+  for (const files of [{}, { "target/cpui-package/x86_64-unknown-linux-gnu/out/.cargo-packager/work.deb": "intermediate" }]) {
+    assert.notEqual(collect(t, files).result.status, 0);
   }
 });
 
 test("release workflow supports explicit immutable candidates without publishing", () => {
-  const workflow = read(".github/workflows/release.yml");
+  const workflow = normalizeWorkflow(read(".github/workflows/release.yml"));
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /candidate_ref:/);
   assert.match(workflow, /candidate_version:/);
-  assert.match(workflow, /actions\/checkout@v6[\s\S]*?ref: \$\{\{ inputs\.candidate_ref/);
-  assert.match(workflow, /Install Rust 1\.99\.1/);
-  assert.match(workflow, /dtolnay\/rust-toolchain@1\.99\.1/);
-  assert.match(workflow, /Build immutable candidate/);
-  assert.match(workflow, /Upload immutable candidate/);
-  assert.match(workflow, /if: github\.event_name == 'push'/);
-  assert.match(workflow, /releaseDraft: true/);
+  assert.match(jobBlock(workflow, "release"), /actions\/checkout@[\s\S]*?ref: \$\{\{ inputs\.candidate_ref/);
+  assert.match(workflow, /toolchain: 1\.99\.1/);
+  const candidate = releaseStep("Upload immutable candidate");
+  assert.match(candidate, /if: github\.event_name == 'workflow_dispatch'/);
+  assert.match(candidate, /name: hifimule-candidate-\$\{\{ inputs\.candidate_version \}\}-\$\{\{ matrix\.row \}\}/);
+  assert.match(candidate, /if-no-files-found: error/);
+  assert.match(releaseStep("Verify candidate identity"), /Cargo\.toml/);
 });
 
-test("release action preserves Tauri options and accepts candidate refs without a node pin file", () => {
-  const workflow = read(".github/workflows/release.yml");
-  // tauri-action's runner inserts npm's separator before its build options.
-  // A separator inside tauriScript would forward a second one to the Tauri CLI.
-  const scripts = [...workflow.matchAll(/^\s+tauriScript: (.+)$/gm)].map((match) => match[1].trim());
-  assert.deepEqual(scripts, ["npm run tauri", "npm run tauri", "npm run tauri"]);
+test("release actions are pinned and candidate refs need no node pin file", () => {
   const nodePin = read(".nvmrc").trim();
+  for (const name of ["release", "smoke-test"]) {
+    for (const [, reference] of read(`.github/workflows/${name}.yml`).matchAll(/uses: (\S+)/g)) {
+      if (!reference.startsWith("./")) assert.match(reference, /@[0-9a-f]{40}$/);
+    }
+  }
+  const workflow = read(".github/workflows/release.yml");
   assert.ok(workflow.includes(`node-version: "${nodePin}"`));
   assert.doesNotMatch(workflow, /node-version-file:/);
 });
@@ -285,9 +242,30 @@ test("smoke callers and callee retain draft-release visibility without publishin
   assert.deepEqual(permissionMap(jobBlock(releaseWorkflow, "release"), 4), { contents: "write" });
   assert.deepEqual(permissionMap(jobBlock(releaseWorkflow, "prepare-release"), 4), { contents: "write" });
   assert.equal(releaseWorkflow.match(/contents: write/g)?.length, 4);
-  assert.match(releaseWorkflow, /releaseDraft: true/);
+  assert.doesNotMatch(releaseWorkflow, /gh release|draft: false/);
   assert.doesNotMatch(smokeWorkflow, /gh release (?:edit|create)|--draft=false/);
   assert.match(smokeWorkflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+});
+
+test("releases are installed on clean machines and over the last Tauri version", () => {
+  const smoke = normalizeWorkflow(read(".github/workflows/smoke-test.yml"));
+  assert.match(smoke, /^  UPGRADE_FROM: v0\.23\.0$/m);
+  const expected = { "smoke-windows": ["*.msi", "*-setup.exe"], "smoke-linux": ["*.deb"], "smoke-macos": ["*x64*.dmg", "*aarch64*.dmg"] };
+  for (const [name, patterns] of Object.entries(expected)) {
+    const job = jobBlock(smoke, name);
+    assert.match(job, /scenario: \[clean, upgrade\]/, name);
+    for (const pattern of patterns) assert.ok(job.includes(`pattern: '${pattern}'`), `${name}: ${pattern}`);
+    const baseline = job.split(/(?=^      - )/m).find((step) => step.includes("name: Download the version to upgrade"));
+    assert.ok(baseline, name);
+    assert.match(baseline, /if: matrix\.scenario == 'upgrade'/);
+    assert.match(baseline, /-Tag \$env:UPGRADE_FROM -Pattern '\$\{\{ matrix\.pattern \}\}' -Directory '\.\/baseline'/);
+    assert.match(job, /HIFIMULE_SMOKE_UPGRADE_FROM: \$\{\{ matrix\.scenario == 'upgrade' && '\.\.\/baseline' \|\| '' \}\}/);
+  }
+  // A clean machine proves that the new package needs no web view.
+  const linux = jobBlock(smoke, "smoke-linux").split(/(?=^      - )/m);
+  const webview = linux.filter((step) => step.includes("webkit2gtk"));
+  assert.equal(webview.length, 1);
+  assert.match(webview[0], /if: matrix\.scenario == 'upgrade'/);
 });
 
 test("tag builds use one prepared draft and an immutable source revision", () => {
@@ -306,15 +284,12 @@ test("tag builds use one prepared draft and an immutable source revision", () =>
   assert.match(revalidate, /if: github\.event_name == 'push'/);
   assert.match(revalidate, /PREPARED_RELEASE_ID: \$\{\{ needs\.prepare-release\.outputs\.release-id \}\}/);
   assert.match(revalidate, /releaseId: process\.env\.PREPARED_RELEASE_ID/);
-  assert.ok(release.indexOf(revalidate) < release.indexOf('name: Build draft release'));
+  assert.ok(release.indexOf(revalidate) < release.indexOf("name: Build packages"));
 
-  const tauriSteps = release.split(/(?=^      - )/m).filter((step) => step.includes("uses: tauri-apps/tauri-action@"));
-  assert.equal(tauriSteps.length, 3, "all distribution-signing branches remain covered");
-  for (const step of tauriSteps) {
-    assert.match(step, /if: github\.event_name == 'push'/);
-    assert.match(step, /releaseId: \$\{\{ needs\.prepare-release\.outputs\.release-id \}\}/);
-    assert.match(step, /releaseDraft: true/);
-  }
+  const upload = releaseStep("Upload installers to the draft release");
+  assert.match(upload, /if: github\.event_name == 'push'/);
+  assert.match(upload, /PREPARED_RELEASE_ID: \$\{\{ needs\.prepare-release\.outputs\.release-id \}\}/);
+  assert.match(upload, /upload-release-assets\.cjs[\s\S]*releaseId: process\.env\.PREPARED_RELEASE_ID, directory: 'candidate'/);
   assert.match(workflow, /concurrency:\n  group: .*github\.ref/);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(workflow, /group: .*github\.run_id/, "candidate runs must not compete with tag builds");
@@ -371,8 +346,7 @@ test("release guide states certification boundaries and the four-row workflow", 
     "macOS ARM64",
     "Windows 10",
     "Ubuntu 22.04",
-    "macOS 10.15",
-    "macOS 11",
+    "macOS 13",
     "draft",
     "physical media keys",
     "does not certify",

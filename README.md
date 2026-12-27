@@ -72,7 +72,7 @@ This software was developed with the assistance of AI and the BMAD Method. As an
 ## Architecture
 
 ```text
-Tauri UI (WebView + native shell)
+Native interface (Rust, CPUI)
     │ JSON-RPC 2.0 via authenticated loopback
     ▼
 Rust daemon (playback, sync, providers, system tray)
@@ -80,7 +80,7 @@ Rust daemon (playback, sync, providers, system tray)
     └── MSC/MTP    → portable devices
 ```
 
-Two-process design: the daemon handles audio playback alongside sync, provider, and device operations while the UI is a detachable Tauri window. A pluggable provider layer abstracts Jellyfin, Subsonic-compatible servers, and Audiobookshelf. The shared lifecycle library coordinates one daemon and one UI per profile and publishes the daemon's available loopback port in a private owner descriptor. Portable server identities travel with your devices.
+Two-process design: the daemon handles audio playback alongside sync, provider, and device operations while the interface is a detachable native window. A pluggable provider layer abstracts Jellyfin, Subsonic-compatible servers, and Audiobookshelf. The shared lifecycle library coordinates one daemon and one UI per profile and publishes the daemon's available loopback port in a private owner descriptor. Portable server identities travel with your devices.
 
 For configurable USB copy buffers, staging limits and manifest checkpoint frequency, see [synchronization performance](docs/sync-performance.md).
 
@@ -93,18 +93,20 @@ For code and feature maps, start with the [project documentation index](docs/ind
 | Daemon | Rust, Tokio, Axum, Reqwest, SQLite (rusqlite), tray-icon |
 | Audio playback | FFmpeg decoding, CPAL audio output, Souvlaki media controls |
 | Devices | Mass-storage (USB), MTP via libmtp |
-| UI | TypeScript, Tauri 2, Vite, Shoelace web components |
+| Interface | Rust, [CPUI](https://github.com/DEEIX-AI/cpui) |
 | i18n | Shared `hifimule-i18n` catalog crate (en, fr, es, de) |
 | Lifecycle | Shared `hifimule-lifecycle` crate for daemon/UI ownership and authenticated local discovery |
 | Communication | JSON-RPC 2.0 over HTTP |
 | Credentials | Machine-bound encrypted vault (ChaCha20-Poly1305) |
-| Build | Cargo workspaces, npm scripts, Tauri bundler |
+| Build | Cargo workspaces, Node scripts, cargo-packager, nfpm |
 
 ## Prerequisites
 
 - **Rust** 1.99.1 (pinned in `rust-toolchain.toml`) ([rustup](https://rustup.rs/))
 - **Node.js** 26.12.1 + **npm** 12.2.1 (Node pinned in `.nvmrc`) ([nodejs.org](https://nodejs.org/))
-- Platform-specific Tauri dependencies — see the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/)
+- Platform packages — see the [development guide](docs/development-guide.md#prerequisites)
+
+HifiMule runs on Windows 10 or later, macOS 13 or later, and Linux x64 (Ubuntu 22.04 or later).
 
 ## Getting Started
 
@@ -113,25 +115,21 @@ For code and feature maps, start with the [project documentation index](docs/ind
 git clone --recurse-submodules <repository-url>
 cd HifiMule
 
-# Install dependencies
-npm install
-cd hifimule-ui && npm install && cd ..
-
 # Development (two terminals)
 # Terminal 1 — daemon
 npm run build:daemon -- run -p hifimule-daemon
 
-# Terminal 2 — UI with hot-reload
-cd hifimule-ui
-npx tauri dev
+# Terminal 2 — interface
+cargo run -p hifimule-cpui
 ```
 
 ### Build for release
 
 ```bash
-npm run build            # Full build (UI + daemon)
-npm run build:ui         # UI only (Tauri bundle)
-npm run build:daemon     # Daemon release binary with the controlled audio runtime
+npm run build                           # Installers for this platform
+node scripts/verify-cpui-packages.mjs   # Open and check them
+npm run build:ui                        # Interface only
+npm run build:daemon                    # Daemon only, with the controlled audio runtime
 ```
 
 ### Run tests
@@ -175,7 +173,17 @@ HifiMule/
 │   │   └── tests.rs           # Integration tests
 │   └── assets/                # Tray icons (idle, syncing, error)
 │
-├── hifimule-ui/           # Tauri 2 desktop app
+├── hifimule-cpui/         # Desktop interface
+│   ├── src/
+│   │   ├── shell/             # Daemon start and discovery, single window
+│   │   ├── client/            # JSON-RPC and artwork requests
+│   │   ├── state/             # Basket, playback, auto-fill, sync logic
+│   │   ├── screens/           # Library, basket, player, dialogs
+│   │   └── widgets/           # Wrappers over CPUI
+│   ├── packaging/             # Windows and Linux package files
+│   └── tests/                 # Screens driven without a display
+│
+├── hifimule-ui/           # Former Tauri interface, last shipped in 0.23.0
 │   ├── src/
 │   │   ├── main.ts            # App init, routing, toasts
 │   │   ├── login.ts           # Authentication page
@@ -238,6 +246,6 @@ Have a device profile that works well with your player? [Share your profile](doc
 - [Jellyfin](https://jellyfin.org/) — Free software media server
 - [Navidrome](https://www.navidrome.org/) — Open source music server, Subsonic-compatible
 - [Audiobookshelf](https://audiobookshelf.org/) - Self-hosted audiobook and podcast server
-- [Tauri](https://tauri.app/) — Build desktop apps with web tech and Rust
-- [Shoelace](https://shoelace.style/) — Web component library
+- [CPUI](https://github.com/DEEIX-AI/cpui) — Native interface toolkit for Rust
+- [Tauri](https://tauri.app/) and [Shoelace](https://shoelace.style/) — Basis of the interface up to 0.23
 - [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) - Breakthrough Method for Agile Ai Driven Development

@@ -1,6 +1,6 @@
 # HifiMule — Project Overview
 
-**Version:** 0.21.0 | **Generated:** 2026-05-23 | **Last Updated:** 2026-11-05 | **Scan depth:** Deep
+**Version:** 0.23.0 | **Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep
 
 ---
 
@@ -29,19 +29,20 @@ HifiMule is a **monorepo** containing two cooperating runtime processes and two 
 ```
 hifimule/
 ├── hifimule-daemon/     Rust backend — Axum JSON-RPC server, device I/O, sync engine, Rockbox tagcache
-├── hifimule-ui/         Tauri 2 desktop shell — TypeScript + Vite + Shoelace
+├── hifimule-cpui/       Desktop interface — Rust + CPUI
+├── hifimule-ui/         Former interface (Tauri 2, TypeScript), last shipped in 0.23.0
 ├── hifimule-i18n/       Shared translation catalog crate (en/fr/es/de, 1,061 keys)
 └── hifimule-lifecycle/  Shared process ownership and launch contract
 ```
 
-The UI is a thin shell. All business logic lives in the daemon. The UI communicates through native Tauri commands with a bearer-authenticated daemon on an available loopback port published in the private lifecycle owner descriptor.
+The interface is thin. All business logic lives in the daemon. The interface talks to a bearer-authenticated daemon on an available loopback port published in the private lifecycle owner descriptor.
 
-The daemon keeps legacy `jellyfin_*` RPC names for compatibility with older UI code, but active non-Jellyfin connections are routed through the provider layer. New browse features use explicit provider-neutral `browse.*` RPCs and render only the modes advertised by the active provider's capabilities.
+The daemon keeps legacy `jellyfin_*` RPC names for compatibility with existing UI code, but active non-Jellyfin connections are routed through the provider layer. New browse features use explicit provider-neutral `browse.*` RPCs and render only the modes advertised by the active provider's capabilities.
 
-The Tauri shell is responsible for:
+The interface is responsible for:
 - Coordinating daemon startup or attachment through the shared lifecycle contract
-- Proxying JSON-RPC calls from the WebView (to bypass browser mixed-content restrictions)
-- Proxying provider cover-art requests (to base64 data URLs)
+- Sending JSON-RPC and cover-art requests from worker threads
+- Drawing daemon-owned state and keeping the unsaved basket
 
 ---
 
@@ -60,13 +61,10 @@ The Tauri shell is responsible for:
 | MTP (Windows) | WPD COM API via `windows-sys` 0.62 |
 | MTP (Unix) | libmtp FFI via `libc` |
 | Rockbox tagcache | Custom binary reader/writer for `apps/tagcache.{c,h}` format |
-| UI framework | Tauri 2.12 |
-| Frontend language | TypeScript 6/7 (dual: `@typescript/native` + `typescript`) |
-| Build tool | Vite 8 |
-| UI component library | Shoelace 2.20 |
+| Interface | Rust 2024, CPUI 0.4 |
 | Shared localization | `hifimule-i18n` crate (English, French, Spanish, German) |
 | Shared lifecycle | `hifimule-lifecycle` crate (OS locks, private descriptor, authenticated health, startup/Quit generation) |
-| Packaging | Tauri bundler (DMG, .deb, AppImage, RPM, MSI) |
+| Packaging | cargo-packager (DMG, .deb, AppImage, MSI, NSIS), nfpm (RPM) |
 
 ---
 

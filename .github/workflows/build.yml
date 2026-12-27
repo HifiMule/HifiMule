@@ -94,6 +94,11 @@ jobs:
           node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs
           python -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'
 
+      # They replace the system commands: nothing is installed or started.
+      - name: Test the installation smoke scripts
+        if: runner.os == 'macOS'
+        run: for test in scripts/smoke-tests/test-*.py; do python3 "$test"; done
+
       - name: Install Rust 1.99.1
         uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:

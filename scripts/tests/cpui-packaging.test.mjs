@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
-import { nfpmConfig, packagerConfig, packagerTargets, publishedName, packagerEnv, uiBuildEnv } from "../package-cpui.mjs";
-import { findInstallers, requirePrograms } from "../verify-cpui-packages.mjs";
+import { nfpmConfig, notarizationCommands, packagerConfig, packagerTargets, publishedName, packagerEnv, signingFrom, uiBuildEnv } from "../package-cpui.mjs";
+import { extractRpm, findInstallers, requirePrograms } from "../verify-cpui-packages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 // Windows checks text files out with CRLF.
@@ -187,22 +189,68 @@ test("the setup program stops, registers and removes the daemon like the Tauri o
   assert.match(script, /ApplicationID::Set "\$SMPROGRAMS\\\$\{PRODUCTNAME\}\.lnk" "\$\{IDENTIFIER\}"/);
 });
 
-test("the candidate workflow is started by hand, cannot publish and uses pinned actions", () => {
-  const workflow = read(".github/workflows/cpui-candidate.yml");
-  const triggers = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
-  assert.match(triggers, /workflow_dispatch:/);
-  assert.doesNotMatch(triggers, /push:|schedule:/);
-  assert.match(triggers, /types: \[labeled\]/);
-  assert.match(workflow, /github\.event\.label\.name == 'cpui-candidate'/);
-  // Any label starts a run; it must not cancel a candidate that is being built.
-  assert.match(workflow, /group: .*github\.event\.label\.name/);
-  assert.match(workflow, /permissions:\n {2}contents: read\n/);
-  assert.doesNotMatch(workflow, /secrets\.|contents: write|npm ci/);
-  for (const [, reference] of workflow.matchAll(/uses: (\S+)/g)) assert.match(reference, /@[0-9a-f]{40}$/);
-  for (const runner of ["macos-15-intel", "macos-26", "ubuntu-22.04", "windows-latest"]) assert.match(workflow, new RegExp(`platform: ${runner}`));
-  assert.match(workflow, /node scripts\/package-cpui\.mjs/);
-  assert.match(workflow, /node scripts\/verify-cpui-packages\.mjs/);
-  for (const name of ["smoke-linux.sh", "smoke-macos.sh", "smoke-windows.ps1"]) assert.match(workflow, new RegExp(name.replace(".", "\\.")));
+const appleCredentials = { APPLE_SIGNING_IDENTITY: "Developer ID Application: Example (TEAM)", APPLE_ID: "id@example.test", APPLE_PASSWORD: "app-password", APPLE_TEAM_ID: "TEAM" };
+
+test("packages are signed for distribution only when the credentials are complete", () => {
+  assert.equal(signingFrom(mac, {}), undefined);
+  // GitHub passes an empty value for a secret that does not exist.
+  assert.equal(signingFrom(mac, { APPLE_SIGNING_IDENTITY: "", APPLE_ID: " " }), undefined);
+  assert.deepEqual(signingFrom(mac, appleCredentials), { appleIdentity: appleCredentials.APPLE_SIGNING_IDENTITY });
+  assert.throws(() => signingFrom(mac, { ...appleCredentials, APPLE_PASSWORD: "" }), /missing: APPLE_PASSWORD$/);
+  assert.throws(() => signingFrom(mac, { APPLE_ID: "id@example.test" }), /missing: APPLE_SIGNING_IDENTITY, APPLE_PASSWORD, APPLE_TEAM_ID$/);
+  assert.equal(signingFrom(windows, {}), undefined);
+  assert.equal(signingFrom(windows, appleCredentials), undefined);
+  assert.deepEqual(signingFrom(windows, { HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT: "ab12" }), { windowsThumbprint: "ab12" });
+  assert.throws(() => signingFrom(windows, { HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT: "ab'; rm" }), /not a certificate thumbprint/);
+  assert.equal(signingFrom(linux, { ...appleCredentials, HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT: "ab12" }), undefined);
+});
+
+test("a Developer ID signs every program and is not replaced by the ad-hoc signature", (t) => {
+  const config = packagerConfig({ ...stageFor(t, mac, []), signing: { appleIdentity: "Developer ID Application: Example (TEAM)" } });
+  assert.equal(config.macos.signingIdentity, "Developer ID Application: Example (TEAM)");
+  assert.equal(config.beforeEachPackageCommand, undefined);
+  assert.equal(config.macos.minimumSystemVersion, "13.0");
+});
+
+test("an unsigned macOS build hides the Apple credentials from the packager", () => {
+  const env = packagerEnv(mac, "/stage", { ...appleCredentials, APPLE_CERTIFICATE: "x", APPLE_CERTIFICATE_PASSWORD: "y", PATH: "/bin" });
+  assert.deepEqual(Object.keys(env).filter((name) => name.startsWith("APPLE_")), []);
+  assert.equal(env.PATH, "/bin");
+  const signed = packagerEnv(mac, "/stage", appleCredentials, { appleIdentity: "id" });
+  assert.equal(signed.APPLE_PASSWORD, "app-password");
+});
+
+test("the disk image is notarized and carries its own ticket", () => {
+  assert.deepEqual(notarizationCommands("/out/HifiMule.dmg", appleCredentials), [
+    ["notarytool", "submit", "/out/HifiMule.dmg", "--wait", "--apple-id", "id@example.test", "--password", "app-password", "--team-id", "TEAM"],
+    ["stapler", "staple", "/out/HifiMule.dmg"],
+    ["stapler", "validate", "/out/HifiMule.dmg"],
+  ]);
+});
+
+test("Windows installers are signed with the imported certificate", (t) => {
+  const input = stageFor(t, windows, []);
+  assert.equal(packagerConfig(input).windows.certificateThumbprint, undefined);
+  assert.deepEqual(packagerConfig({ ...input, signing: { windowsThumbprint: "ab12" } }).windows, {
+    allowDowngrades: true, certificateThumbprint: "ab12", digestAlgorithm: "sha256", timestampUrl: "http://timestamp.digicert.com",
+  });
+});
+
+test("RPM verification reads a real package and refuses a damaged one", { skip: process.platform === "win32" }, (t) => {
+  // macOS tar is libarchive's bsdtar; Ubuntu installs the bsdtar executable explicitly.
+  const extractor = process.platform === "darwin" ? "/usr/bin/tar" : "bsdtar";
+  const available = spawnSync(extractor, ["--version"], { encoding: "utf8" });
+  if (available.error?.code === "ENOENT" && !process.env.CI) return t.skip("libarchive-tools is not installed");
+  assert.equal(available.status, 0);
+  const folder = mkdtempSync(join(tmpdir(), "hifimule rpm "));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const fixture = join(root, "scripts/tests/fixtures/rpm/rpm-rs-0.16.0.rpm");
+  assert.equal(createHash("sha256").update(readFileSync(fixture)).digest("hex"), "57886c7ed2136f563e42a1c9386bf5cd5263e02e3aad97ae07fd2ab274adc154");
+  extractRpm(fixture, folder, extractor);
+  assert.equal(readFileSync(join(folder, "usr/share/hifimule-fixture/payload.txt"), "utf8"), "RPM extraction regression\n");
+  const damaged = join(folder, "damaged.rpm");
+  writeFileSync(damaged, "invalid RPM archive");
+  assert.throws(() => extractRpm(damaged, folder, extractor));
 });
 
 test("verification refuses missing, duplicate or incomplete installers", (t) => {

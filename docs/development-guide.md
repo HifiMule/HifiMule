@@ -1,6 +1,6 @@
 # HifiMule — Development Guide
 
-**Generated:** 2026-05-23 | **Last Updated:** 2026-11-04 | **Scan depth:** Deep
+**Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep
 
 ---
 
@@ -9,7 +9,14 @@
 ### All Platforms
 - **Rust** 1.99.1 (stable, pinned in `rust-toolchain.toml`) — install via [rustup](https://rustup.rs/)
 - **Node.js** 26.12.1 + **npm** 12.2.1 — use `nvm install && nvm use`, then `npm install --global npm@12.2.1`. CI and local builds use the committed npm lockfile.
-- **Tauri CLI v2** — installed locally by `npm ci` in `hifimule-ui/`
+
+To make installers, also install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager), and
+on Linux [nfpm](https://nfpm.goreleaser.com/) for the RPM. CI pins the versions in `release.yml`:
+
+```bash
+rtk cargo install cargo-packager --version 0.11.8 --locked
+rtk go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2   # Linux
+```
 
 ### macOS
 ```bash
@@ -19,8 +26,8 @@ rtk brew install pkg-config libmtp
 ### Ubuntu / Linux
 ```bash
 rtk sudo apt-get install -y \
-  libgtk-3-dev libxdo-dev libsoup-3.0-dev libwebkit2gtk-4.1-dev \
-  libappindicator3-dev librsvg2-dev libfuse2 libmtp-dev libasound2-dev \
+  libgtk-3-dev libxdo-dev libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
+  libarchive-tools rpm libappindicator3-dev librsvg2-dev libfuse2 libmtp-dev libasound2-dev \
   libpulse-dev libdbus-1-dev build-essential clang libclang-dev libc6-dev \
   curl tar xz-utils pkg-config binutils patchelf
 ```
@@ -32,20 +39,18 @@ The development packages provide the `pkg-config` metadata used by Rust and
 
 ```bash
 rtk sudo dnf install gcc gcc-c++ make clang clang-devel glibc-devel \
-  gtk3-devel webkit2gtk4.1-devel libsoup3-devel libappindicator-gtk3-devel \
+  gtk3-devel libappindicator-gtk3-devel libXcursor libXi libxkbcommon-x11 \
   libxdo-devel libmtp-devel alsa-lib-devel pulseaudio-libs-devel dbus-devel \
-  pkgconf-pkg-config curl tar xz binutils patchelf rpm cpio
-rtk npm ci --prefix hifimule-ui
-rtk npm run tauri --prefix hifimule-ui -- build --bundles rpm
+  pkgconf-pkg-config curl tar xz binutils patchelf rpm cpio bsdtar \
+  librsvg2-devel fuse-libs
+rtk node scripts/package-cpui.mjs
 ```
 
-The production build stages the daemon and its controlled audio runtime. Explicit
-RPM builds do not download the AppImage runtime or probe librsvg/FUSE tooling.
-The default Linux build still includes DEB, AppImage and RPM; for AppImage on
-Fedora also install `librsvg2-devel` and `fuse-libs`. Keep the compiler's Clang
+A Linux build always makes the DEB, the AppImage and the RPM; releases make them on
+Ubuntu 22.04, and making them on Fedora is not tested. Keep the compiler's Clang
 resource headers available; the audio wrapper selects matching include paths.
 
-The desktop UI requires a graphical GTK/WebKitGTK session. The daemon tray uses
+The interface requires an X11 or Wayland session. The daemon tray uses
 AppIndicator; GNOME needs an enabled AppIndicator shell extension in addition to
 the runtime library. See the [Deployment Guide](./deployment-guide.md) for setup
 and the distinction between tray menus and in-window right-click menus.
@@ -72,12 +77,12 @@ hifimule/
 ├── hifimule-daemon/       Rust backend
 ├── hifimule-i18n/         Shared localization crate
 ├── hifimule-lifecycle/    Shared daemon/UI ownership and launch contract
-└── hifimule-ui/           Tauri 2 + TypeScript frontend
+├── hifimule-cpui/         The packaged interface: Rust, CPUI
+└── hifimule-ui/           Former interface: Tauri 2 + TypeScript, last shipped in 0.23.0
 ```
 
 Daemon-related Cargo commands should be run through the root audio-runtime
-wrapper. UI npm commands normally run from `hifimule-ui/`; root `package.json`
-also exposes aggregate build scripts.
+wrapper. `hifimule-cpui` needs neither the wrapper nor npm.
 
 ---
 
@@ -121,7 +126,24 @@ hifimule-daemon.exe --service
 
 ---
 
-## Build the UI
+## Build the interface
+
+```bash
+rtk cargo build -p hifimule-cpui                 # development build
+rtk node scripts/package-cpui.mjs                # everything, as installers
+rtk node scripts/verify-cpui-packages.mjs        # open and check the installers
+```
+
+The installers are in `target/cpui-package/<target>/out`. For signed ones, see the
+[Release Guide](./release-guide.md#2-prepare-the-version). `package-cpui.mjs` still reads the icons,
+`Info.plist` and the Linux and Windows login entries from `hifimule-ui/src-tauri`.
+
+On macOS, a checkout in a very deep folder fails while FFmpeg is installed ("larger updated load commands
+do not fit"). Use a shorter path, or set `HIFIMULE_FFMPEG_PREFIX` to a runtime installed by another checkout.
+
+### The former Tauri interface
+
+`hifimule-ui` is no longer packaged by the release workflow. It still builds, for comparison:
 
 ```bash
 cd hifimule-ui
@@ -143,8 +165,6 @@ npm alias. The `typescript` alias points to Microsoft’s stable TypeScript 6
 compatibility package because the existing UI regression tests use its JavaScript
 compiler API, which TypeScript 7 does not yet expose. Both are development-only.
 
-### Important: Sidecar Preparation
-
 Before running `npm run tauri -- build`, the daemon binary must exist in `src-tauri/sidecars/` with the correct Tauri triple name. `prepare-sidecar.mjs` handles this automatically. In CI, the daemon is built first, then `prepare-sidecar.mjs` is run.
 
 ---
@@ -161,6 +181,9 @@ rtk npm run build:daemon -- test -p hifimule-daemon auto_fill
 rtk npm run build:daemon -- test -p hifimule-daemon providers::subsonic
 rtk npm run build:daemon -- test -p hifimule-daemon providers::audiobookshelf
 
+# Interface: no daemon and no display needed
+rtk cargo test -p hifimule-cpui
+
 # Shared native lifecycle and localization contracts
 rtk cargo test -p hifimule-lifecycle
 rtk cargo test -p hifimule-i18n
@@ -170,7 +193,7 @@ rtk npm run build:daemon -- test -p hifimule-daemon -- --nocapture
 ```
 
 Tests in `api.rs` and `providers/*` use `mockito` (HTTP mock server). Tests in `db.rs` use in-memory SQLite. No external services are required for automated tests.
-Audiobookshelf's offline contract fixture test is `hifimule-daemon/tests/audiobookshelf_contract.rs`; UI Book/Podcast browse and policy tests are in `hifimule-ui/tests/`. Controlled-server observations in `docs/audiobookshelf-integration-contract.md` are separate from automated offline tests.
+Audiobookshelf's offline contract fixture test is `hifimule-daemon/tests/audiobookshelf_contract.rs`; Book/Podcast browse and policy tests are in `hifimule-cpui/src/state` and `hifimule-cpui/tests/`. Controlled-server observations in `docs/audiobookshelf-integration-contract.md` are separate from automated offline tests.
 
 ---
 
@@ -189,27 +212,19 @@ rtk npm run build:daemon -- run -p hifimule-daemon
 
 ---
 
-## Running UI in Dev Mode
+## Running the interface in development
 
 ```bash
-cd hifimule-ui
-rtk npm run tauri dev
-```
-
-This starts:
-1. Vite dev server on `http://localhost:1420`
-2. Tauri app pointing at the dev server
-3. The Tauri shell will attempt to launch the daemon sidecar (falls back gracefully if not found)
-
-For faster UI iteration, you can run the daemon separately and start just Vite:
-```bash
-# Terminal 1: start daemon
+# Terminal 1: the daemon
 rtk npm run build:daemon -- run -p hifimule-daemon
 
-# Terminal 2: start Vite + Tauri
-cd hifimule-ui
-rtk npm run tauri dev
+# Terminal 2: the interface
+rtk cargo run -p hifimule-cpui
 ```
+
+The interface attaches to the running daemon. Without one it starts the `hifimule-daemon` that lies beside
+it in `target/debug`. To leave your own data alone, set `HIFIMULE_APP_DATA_DIR` to an absolute temporary
+folder in both terminals.
 
 ---
 
@@ -413,9 +428,8 @@ brew install libmtp
 
 Install the complete desktop/AppImage dependency set from the Ubuntu/Linux
 prerequisites above. In particular, `linuxdeploy-plugin-gtk` needs the GTK,
-WebKitGTK, libsoup, xdo, and librsvg development metadata, while the AppImage
-tooling may require the FUSE 2 runtime. The Tauri wrapper checks the metadata
-before starting a long release build and prints the exact missing modules.
+xdo and librsvg development metadata, while the AppImage tooling may require the
+FUSE 2 runtime.
 
 ### Legacy endpoint occupied
 

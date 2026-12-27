@@ -1,8 +1,9 @@
 # HifiMule on CPUI: migration plan
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
-recommendations in section 2 stand. Phases 1 to 6 are implemented. Phase 7
-has not started.
+recommendations in section 2 stand. All seven phases are
+implemented. The candidate installers still have to be built and tried by CI and on real machines, and
+`hifimule-ui` stays until its removal is approved.
 
 ### Phase 1 results
 
@@ -39,8 +40,8 @@ the setting ourselves in phase 6.
 | Windows x64 | `-setup.exe` | The interface type-checks for Windows and its icon resource builds, with the GNU toolchain. The installer script compiles, with dummy programs | Building with the real programs, installing, upgrading |
 | Windows x64 | `.msi` | The WiX template is well-formed XML | Building, installing, upgrading |
 
-The candidate workflow, `.github/workflows/cpui-candidate.yml`, covers the rows above that need a real
-Windows, Intel Mac or Linux machine. It has not run yet.
+In phase 2 a separate candidate workflow, since merged into `release.yml`, was to cover the rows above that need a real
+Windows, Intel Mac or Linux machine.
 
 What phase 2 leaves for phase 7:
 
@@ -155,6 +156,33 @@ motion and small windows are in place.
 - **Independent review.** It found that reading the animation setting never ended on Linux, that taking an
   artist with the same track twice out of a playlist left a copy on the server, that Narrator was not
   recognised, and three smaller faults. All are fixed, each with a test except the one about Narrator.
+
+### Phase 7 results
+
+Releases and candidates now package CPUI, through one workflow, `.github/workflows/release.yml`.
+
+- **Release.** A tag prepares the draft, the four platforms build with `scripts/package-cpui.mjs`, every
+  package is opened by `scripts/verify-cpui-packages.mjs`, and only then are the files added to the draft.
+  Publishing stays a manual act.
+- **Candidates.** A manual run of the same workflow builds the same packages and publishes nothing.
+- **Signing.** Developer ID, notarization of the app and the DMG, and Authenticode work from the same
+  secrets as before. They are covered by tests of the commands only: no certificate was available here.
+- **Install tests.** `smoke-test.yml` installs each MSI, setup program, deb and DMG on a clean machine and
+  over the published 0.23.0. The upgrade creates a device profile with 0.23.0, leaves the old daemon running,
+  installs the new package, and requires one installation and the same profile.
+- **macOS 13** is the minimum. `libmtp` and `libusb` are built for the macOS of the build machine, as in
+  0.23.0, so older systems are not proven.
+
+| Platform | Tried in this phase | Left to CI or to you |
+| --- | --- | --- |
+| macOS arm64 | Built and checked. The 0.23.0 app was started in an isolated profile, then replaced by the new one with its daemon running: the profile created before was kept, and the new daemon took over once the old one stopped | `/Applications`, Gatekeeper, tray, macOS 13 to 26 |
+| macOS Intel | Nothing | Everything |
+| Linux x64 | Built in an emulated Ubuntu 22.04 and checked: deb, AppImage, RPM. The deb passes the smoke test on a separate Ubuntu 22.04 without WebKit, and as an upgrade over a stand-in for an older version (the same package, renumbered). The programs of the unpacked AppImage and RPM start | A real desktop, the published 0.23.0 packages, Fedora |
+| Windows x64 | The smoke script was read by PowerShell and its new functions tried with made-up commands | Everything else |
+
+Before `hifimule-ui` can be deleted: move the icons, `Info.plist`, the Linux login entry and the WiX fragment
+that `package-cpui.mjs` reads there, `ensureAppImageRuntime` in `run-tauri.mjs`, and the version entry that
+`bump-version.mjs` keeps in `tauri.conf.json`.
 
 ## 1. Goal and scope
 

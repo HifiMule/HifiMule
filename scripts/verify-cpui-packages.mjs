@@ -5,12 +5,12 @@
 //
 //   node scripts/verify-cpui-packages.mjs [folder]
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { packagerTargets } from "./package-cpui.mjs";
+import { macosMinimumVersion, packagerTargets } from "./package-cpui.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -41,6 +41,9 @@ function run(command, args, options = {}) {
 }
 const verifyAudio = (platform, target, folder) => run("node", [`scripts/${platform}-audio-runtime.mjs`, "verify-bundle", target, folder]);
 
+// bsdtar: rpm2cpio on Ubuntu 22.04 rejects some valid packages.
+export const extractRpm = (rpm, folder, extractor = "bsdtar") => run(extractor, ["-xf", rpm, "-C", folder]);
+
 function verifyMacos(target, dmg, work) {
   const volume = join(work, "volume");
   mkdirSync(volume);
@@ -49,7 +52,12 @@ function verifyMacos(target, dmg, work) {
     const app = join(volume, "HifiMule.app");
     requirePrograms(join(app, "Contents/MacOS"));
     verifyAudio("macos", target, app);
+    const minimum = execFileSync("plutil", ["-extract", "LSMinimumSystemVersion", "raw", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }).trim();
+    if (minimum !== macosMinimumVersion) throw new Error(`The application asks for macOS ${minimum} instead of ${macosMinimumVersion}`);
     run("codesign", ["--verify", "--deep", "--strict", app]);
+    // codesign writes its description to the error stream.
+    if (!spawnSync("codesign", ["-dv", "--verbose=2", app], { encoding: "utf8" }).stderr.includes("Sealed Resources")) throw new Error("The application signature does not seal its resources");
+    for (const name of ["hifimule-daemon", "mediacheck"]) run("codesign", ["--verify", "--strict", join(app, "Contents/MacOS", name)]);
     // --deep treats the libraries in Resources as data.
     const libraries = join(app, "Contents/Resources/bundled-libs");
     for (const name of readdirSync(libraries)) if (name.endsWith(".dylib")) run("codesign", ["--verify", "--strict", join(libraries, name)]);
@@ -62,7 +70,8 @@ function verifyLinux(target, installers, work) {
   const folder = (name) => { const path = join(work, name); mkdirSync(path); return path; };
   const deb = folder("deb"), rpm = folder("rpm"), appimage = folder("appimage");
   run("dpkg-deb", ["-x", installers[".deb"], deb]);
-  run("bsdtar", ["-xf", installers[".rpm"], "-C", rpm]);
+  run("rpm", ["-qp", "--requires", installers[".rpm"]]);
+  extractRpm(installers[".rpm"], rpm);
   run(installers[".AppImage"], ["--appimage-extract"], { cwd: appimage, stdio: "ignore" });
   for (const path of [deb, rpm, join(appimage, "squashfs-root")]) {
     requirePrograms(join(path, "usr/bin"));

@@ -119,6 +119,8 @@ Deep navy surfaces, restrained blue signals, compact controls, and visible state
 - Dense library browsing beside a persistent, resizable device basket.
 - Brief decelerating motion and explicit keyboard focus treatments.
 
+`hifimule-cpui` reproduces this design with CPUI; its colours and sizes are in `hifimule-cpui/src/theme.rs`. Where this page names CSS, Shoelace or `hifimule-ui` files, it describes the original they come from.
+
 This refresh describes the current working tree, including uncommitted UI changes. Sources: `hifimule-ui/src/styles.css`, `src/components/MediaCard.ts`, `src/components/BasketSidebar.ts`, `src/components/ServerHub.ts`, `src/login.ts`, `index.html`, and the installed Shoelace dark theme and button styles. Desktop and compact layout fixtures plus the selection fixture were visually inspected. Fixtures contain placeholder content; they are not complete production-screen or accessibility verification.
 
 ## Colors

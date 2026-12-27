@@ -7,6 +7,12 @@
 //
 // Needs cargo-packager, and nfpm for the rpm, on PATH (or CARGO_PACKAGER and
 // NFPM). Installers are written to target/cpui-package/<target>/out.
+//
+// Without credentials the macOS packages are signed ad hoc and the Windows ones
+// are not signed. To sign them for distribution, set APPLE_SIGNING_IDENTITY,
+// APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID (and APPLE_CERTIFICATE with
+// APPLE_CERTIFICATE_PASSWORD when the certificate is not in a keychain), or
+// HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT for a certificate of the current user.
 
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -21,10 +27,30 @@ const homepage = "https://github.com/HifiMule/HifiMule";
 const description = "HifiMule UI";
 const programs = ["hifimule-daemon", "mediacheck"];
 const linuxPackageName = "hifi-mule";
+export const macosMinimumVersion = "13.0";
 
 export const packagerTargets = Object.freeze([
   "aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
 ]);
+
+const windowsTimestampUrl = "http://timestamp.digicert.com";
+const isSet = (value) => Boolean(value?.trim());
+
+// The signing choice of this build, or undefined for an unsigned one. A partial
+// set of credentials is an error: it would ship an untrusted package silently.
+export function signingFrom(target, env = process.env) {
+  if (target.includes("apple-darwin")) {
+    const names = ["APPLE_SIGNING_IDENTITY", "APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID"];
+    const missing = names.filter((name) => !isSet(env[name]));
+    if (missing.length === names.length) return undefined;
+    if (missing.length) throw new Error(`Apple signing and notarization credentials are incomplete; missing: ${missing.join(", ")}`);
+    return { appleIdentity: env.APPLE_SIGNING_IDENTITY };
+  }
+  const thumbprint = env.HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT;
+  if (!target.includes("windows") || !isSet(thumbprint)) return undefined;
+  if (!/^[0-9a-f]+$/i.test(thumbprint)) throw new Error("HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT is not a certificate thumbprint");
+  return { windowsThumbprint: thumbprint };
+}
 
 // The interface opens these itself with dlopen: ldd and the packaging tools do
 // not see them, and without them no window appears. `bundled` marks the ones an
@@ -81,7 +107,7 @@ function infoPlist(version, stage) {
   return path;
 }
 
-export function packagerConfig({ target, version, stage, out, appimageLibraries = [] }) {
+export function packagerConfig({ target, version, stage, out, signing, appimageLibraries = [] }) {
   const config = {
     name: "hifimule-ui",
     productName: "HifiMule",
@@ -109,10 +135,15 @@ export function packagerConfig({ target, version, stage, out, appimageLibraries 
       formats: ["app", "dmg"],
       icons: [icon("icon.icns")],
       resources: resources("bundled-libs/"),
-      // No signingIdentity: cargo-packager then always enables the hardened
-      // runtime, and an ad-hoc signed daemon could not load its libraries.
-      beforeEachPackageCommand: `"${process.execPath}" "${fileURLToPath(import.meta.url)}" sign-app "${app}"`,
-      macos: { minimumSystemVersion: "13.0", infoPlistPath: infoPlist(version, stage) },
+      // With a Developer ID, cargo-packager signs every program and library,
+      // enables the hardened runtime and notarizes the application. It must not
+      // do so for an ad-hoc signature: the hardened runtime would then stop the
+      // daemon from loading its libraries.
+      ...(signing ? {} : { beforeEachPackageCommand: `"${process.execPath}" "${fileURLToPath(import.meta.url)}" sign-app "${app}"` }),
+      macos: {
+        minimumSystemVersion: macosMinimumVersion, infoPlistPath: infoPlist(version, stage),
+        ...(signing ? { signingIdentity: signing.appleIdentity } : {}),
+      },
     };
   }
   if (target.includes("windows")) {
@@ -121,7 +152,10 @@ export function packagerConfig({ target, version, stage, out, appimageLibraries 
       formats: ["wix", "nsis"],
       icons: [icon("icon.ico")],
       resources: resources(""),
-      windows: { allowDowngrades: true },
+      windows: {
+        allowDowngrades: true,
+        ...(signing ? { certificateThumbprint: signing.windowsThumbprint, digestAlgorithm: "sha256", timestampUrl: windowsTimestampUrl } : {}),
+      },
       wix: {
         template: join(packaging, "windows/main.wxs"),
         fragmentPaths: [join(shared, "wix/startup-fragment.wxs")],
@@ -192,9 +226,12 @@ export function uiBuildEnv(target, env = process.env) {
   return { ...env, [key]: [env[key], "-C target-feature=+crt-static"].filter(Boolean).join(" ") };
 }
 
-export function packagerEnv(target, stage, env = process.env) {
-  // Without a desktop session, the disk image must not be arranged through Finder.
-  if (target.includes("apple")) return { ...env, CI: env.CI ?? "true" };
+export function packagerEnv(target, stage, env = process.env, signing = undefined) {
+  if (target.includes("apple")) {
+    const visible = signing ? env : Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("APPLE_")));
+    // Without a desktop session, the disk image must not be arranged through Finder.
+    return { ...visible, CI: env.CI ?? "true" };
+  }
   if (!target.includes("linux")) return { ...env };
   // linuxdeploy looks up the libraries of the daemon before they are in place.
   return { ...env, LD_LIBRARY_PATH: [posix.join(stage, "bundled-libs"), env.LD_LIBRARY_PATH].filter(Boolean).join(":") };
@@ -234,9 +271,40 @@ function signApp(app) {
   run("codesign", ["--verify", "--deep", "--strict", app]);
 }
 
+// cargo-packager signs the main program and the installers only.
+function signWindowsPrograms(stage, thumbprint) {
+  for (const name of readdirSync(join(stage, "sidecars")).filter((name) => name.endsWith(".exe"))) {
+    const script = "$c = Get-Item \"Cert:\\CurrentUser\\My\\$env:THUMBPRINT\"; "
+      + "$s = Set-AuthenticodeSignature -LiteralPath $env:PROGRAM -Certificate $c -HashAlgorithm SHA256 -TimestampServer $env:TIMESTAMP; "
+      + "if ($s.Status -ne 'Valid') { throw \"Cannot sign ${env:PROGRAM}: $($s.StatusMessage)\" }";
+    run("pwsh", ["-NoProfile", "-Command", script], {
+      env: { ...process.env, THUMBPRINT: thumbprint, PROGRAM: join(stage, "sidecars", name), TIMESTAMP: windowsTimestampUrl },
+    });
+  }
+}
+
+// The application inside already carries its ticket; the image needs its own.
+export function notarizationCommands(dmg, env) {
+  return [
+    ["notarytool", "submit", dmg, "--wait", "--apple-id", env.APPLE_ID, "--password", env.APPLE_PASSWORD, "--team-id", env.APPLE_TEAM_ID],
+    ["stapler", "staple", dmg],
+    ["stapler", "validate", dmg],
+  ];
+}
+
+function notarize(dmg) {
+  for (const args of notarizationCommands(dmg, process.env)) {
+    const step = args.slice(0, 2).join(" ");
+    console.log(`> xcrun ${step} ${dmg}`);
+    // The arguments hold the password, and Node repeats them in its errors.
+    try { execFileSync("xcrun", args, { stdio: "inherit" }); } catch { throw new Error(`xcrun ${step} failed for ${dmg}`); }
+  }
+}
+
 async function buildPackages() {
   const target = hostTarget();
   const version = workspaceVersion();
+  const signing = signingFrom(target);
   // Before the long build, so that a missing library is reported at once.
   const appimageLibraries = target.includes("linux") ? findAppimageLibraries() : [];
   const base = join(root, "target/cpui-package", target);
@@ -250,6 +318,8 @@ async function buildPackages() {
   delete env.HIFIMULE_SKIP_SIDECAR_PREP;
   run("node", ["scripts/prepare-sidecar.mjs"], { env });
 
+  if (signing?.windowsThumbprint) signWindowsPrograms(stage, signing.windowsThumbprint);
+
   run("cargo", ["build", "--release", "--locked", "--package", "hifimule-cpui", "--target", target], { env: uiBuildEnv(target) });
   const ext = target.includes("windows") ? ".exe" : "";
   mkdirSync(join(stage, "bin"));
@@ -258,10 +328,10 @@ async function buildPackages() {
   copyFileSync(join(root, "target", target, "release", `hifimule-cpui${ext}`), ui);
   chmodSync(ui, 0o755);
 
-  const input = { target, version, stage, out, appimageLibraries };
+  const input = { target, version, stage, out, signing, appimageLibraries };
   const configPath = join(stage, "packager.json");
   writeFileSync(configPath, `${JSON.stringify(packagerConfig(input), null, 2)}\n`);
-  const toolEnv = packagerEnv(target, stage);
+  const toolEnv = packagerEnv(target, stage, process.env, signing);
   if (target.includes("linux")) {
     const { ensureAppImageRuntime } = await import("./run-tauri.mjs");
     toolEnv.LDAI_RUNTIME_FILE = ensureAppImageRuntime();
@@ -275,6 +345,7 @@ async function buildPackages() {
   }
 
   for (const name of readdirSync(out)) if (publishedName(name) !== name) renameSync(join(out, name), join(out, publishedName(name)));
+  if (signing?.appleIdentity) for (const name of readdirSync(out)) if (name.endsWith(".dmg")) notarize(join(out, name));
   console.log(`Packages in ${out}:`);
   for (const name of readdirSync(out)) if (!name.startsWith(".")) console.log(`  ${name}`);
 }

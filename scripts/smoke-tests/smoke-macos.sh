@@ -5,10 +5,13 @@
 #
 # Steps:
 #   1. Mount DMG and copy .app to /Applications
-#   2. Remove quarantine attribute (required for unsigned builds on CI)
-#   3. Launch application
-#   4. Poll daemon health endpoint (30s timeout)
-#   5. Kill app and remove .app from /Applications
+#      without its quarantine attribute (required for unsigned builds on CI)
+#   2. Launch application
+#   3. Poll daemon health endpoint (30s timeout)
+#   4. Kill app and remove .app from /Applications
+#
+# With HIFIMULE_SMOKE_UPGRADE_FROM=<folder with an older .dmg>, that version is
+# installed and used first, and the application is then replaced.
 #
 # Exit code 0 = PASS, non-zero = FAIL with diagnostic output.
 
@@ -105,6 +108,49 @@ require_second_ui_exit() {
     [[ "$exit_code" == 0 ]] || fail "concurrent-launch" "Second app launch exited with code $exit_code"
 }
 
+# Copies the application of an image to INSTALL_ROOT, in place of an older one.
+install_app() {
+    local image="$1" app_in_dmg
+    # Detach existing mount if stale
+    hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+
+    hdiutil attach "$image" -mountpoint "$MOUNT_POINT" -nobrowse -quiet ||
+        fail "install" "hdiutil attach failed"
+
+    app_in_dmg=$(find "$MOUNT_POINT" -maxdepth 1 -name "*.app" -print -quit)
+    if [[ -z "$app_in_dmg" ]]; then
+        fail "install" "No .app found at DMG mount point: $MOUNT_POINT"
+    fi
+    APP_NAME="$(basename "$app_in_dmg" .app)"
+    mkdir -p "$INSTALL_ROOT"
+    INSTALL_ROOT=$(cd "$INSTALL_ROOT" && pwd -P)
+    APP_PATH="${INSTALL_ROOT}/${APP_NAME}.app"
+
+    rm -rf "$APP_PATH"
+    cp -R "$app_in_dmg" "$INSTALL_ROOT/" ||
+        fail "install" "Failed to copy .app to $INSTALL_ROOT"
+    hdiutil detach "$MOUNT_POINT" -quiet || true
+    # Quarantine is removed because CI builds are not notarized.
+    xattr -d com.apple.quarantine "$APP_PATH" 2>/dev/null || true
+}
+
+# The version to upgrade, used as its owner would: started, set up, closed. Its
+# daemon stays, as it does when only the window was closed.
+install_baseline() {
+    local baseline
+    baseline=$(ls "$HIFIMULE_SMOKE_UPGRADE_FROM"/*.dmg 2>/dev/null | head -1 || true)
+    [[ -n "$baseline" ]] || fail "upgrade" "No .dmg to upgrade in $HIFIMULE_SMOKE_UPGRADE_FROM"
+    echo "  Upgrading from: ${baseline##*/}"
+    install_app "$baseline"
+    OLD_PROGRAM=$(program_hash "$APP_PATH/Contents/MacOS/hifimule-ui")
+    launch_installed_ui "upgrade-baseline"
+    poll_health 30 || fail "upgrade" "The older daemon did not respond"
+    DAEMON_PID=$(lifecycle_identity | cut -f1)
+    require_ui_ready "upgrade-baseline"
+    create_user_data || fail "upgrade" "Could not create user data with the older version"
+    close_installed_ui "upgrade-close-ui"
+}
+
 cleanup() {
     echo "  Cleaning up ..."
     local pid
@@ -129,23 +175,12 @@ fi
 echo "  Installer: $DMG"
 echo "  SHA256: $(shasum -a 256 "$DMG" | awk '{print $1}')"
 
-# Detach existing mount if stale
-hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
-
-hdiutil attach "$DMG" -mountpoint "$MOUNT_POINT" -nobrowse -quiet ||
-    fail "install" "hdiutil attach failed"
-
-APP_IN_DMG=$(find "$MOUNT_POINT" -maxdepth 1 -name "*.app" -print -quit)
-if [[ -z "$APP_IN_DMG" ]]; then
-    fail "install" "No .app found at DMG mount point: $MOUNT_POINT"
+if [[ -n "${HIFIMULE_SMOKE_UPGRADE_FROM:-}" ]]; then
+    install_baseline
 fi
-APP_NAME="$(basename "$APP_IN_DMG" .app)"
-mkdir -p "$INSTALL_ROOT"
-INSTALL_ROOT=$(cd "$INSTALL_ROOT" && pwd -P)
-APP_PATH="${INSTALL_ROOT}/${APP_NAME}.app"
-
-cp -R "$APP_IN_DMG" "$INSTALL_ROOT/" ||
-    fail "install" "Failed to copy .app to $INSTALL_ROOT"
+install_app "$DMG"
+[[ -z "${OLD_PROGRAM:-}" || "$(program_hash "$APP_PATH/Contents/MacOS/hifimule-ui")" != "$OLD_PROGRAM" ]] ||
+    fail "upgrade" "The installed interface is still the older one"
 
 LOCAL_NETWORK_USAGE=$(plutil -extract NSLocalNetworkUsageDescription raw -o - "$APP_PATH/Contents/Info.plist" 2>/dev/null || true)
 [[ -n "$LOCAL_NETWORK_USAGE" ]] ||
@@ -153,20 +188,13 @@ LOCAL_NETWORK_USAGE=$(plutil -extract NSLocalNetworkUsageDescription raw -o - "$
 python3 "$(dirname "$0")/check-macos-daemon-plist.py" "$APP_PATH/Contents/MacOS/hifimule-daemon" ||
     fail "install" "Daemon is missing its embedded local-network usage description"
 
-hdiutil detach "$MOUNT_POINT" -quiet || true
 echo "  Install OK"
 
-# --- STEP 2: Remove quarantine (unsigned builds on CI) ---
+# --- STEP 2: Launch ---
 echo ""
-echo "==> STEP 2: Removing quarantine attribute ..."
-xattr -d com.apple.quarantine "$APP_PATH" 2>/dev/null || true
-echo "  Quarantine removed (or not present)"
-
-# --- STEP 3: Launch ---
-echo ""
-echo "==> STEP 3: Launching ${APP_NAME} ..."
+echo "==> STEP 2: Launching ${APP_NAME} ..."
 launch_installed_ui "launch"
-# Give Tauri time to spawn the daemon sidecar
+# Give the interface time to start the daemon
 sleep 3
 if [[ -z "$(installed_ui_pids)" ]]; then
     ui_diagnostics "launch"
@@ -174,9 +202,9 @@ if [[ -z "$(installed_ui_pids)" ]]; then
 fi
 echo "  Launch triggered"
 
-# --- STEP 4: Daemon health poll ---
+# --- STEP 3: Daemon health poll ---
 echo ""
-echo "==> STEP 4: Polling daemon health (30s timeout) ..."
+echo "==> STEP 3: Polling daemon health (30s timeout) ..."
 # shellcheck source=smoke-common.sh
 source "${SCRIPT_DIR}/smoke-common.sh"
 if ! poll_health 30; then
@@ -190,7 +218,7 @@ INITIAL_IDENTITY=$(lifecycle_identity)
 DAEMON_PID=${INITIAL_IDENTITY%%$'\t'*}
 assert_unauthenticated_access_rejected || fail "local-access" "Unauthenticated health request was not rejected"
 
-echo "==> STEP 4a: Concurrent launch and UI close/reopen ..."
+echo "==> STEP 3a: Concurrent launch and UI close/reopen ..."
 INITIAL_UI_PID=$(installed_ui_pids)
 [[ "$INITIAL_UI_PID" =~ ^[0-9]+$ ]] || fail "concurrent-launch" "Expected exactly one original UI process"
 require_second_ui_exit
@@ -206,7 +234,7 @@ require_ui_ready "reopen-ui"
 [[ "$(lifecycle_identity)" == "$INITIAL_IDENTITY" ]] || fail "reopen-ui" "Reopen created a competing daemon"
 echo "  Concurrent launch and close/reopen preserved PID and instance"
 
-echo "==> STEP 4b: Daemon crash recovery ..."
+echo "==> STEP 3b: Daemon crash recovery ..."
 kill -9 "$DAEMON_PID" || fail "crash-recovery" "Could not terminate the original daemon"
 for _ in $(seq 1 20); do
     ! kill -0 "$DAEMON_PID" 2>/dev/null && break
@@ -221,10 +249,14 @@ RECOVERED_IDENTITY=$(lifecycle_identity)
 [[ "$RECOVERED_IDENTITY" != "$INITIAL_IDENTITY" ]] || fail "crash-recovery" "Recovered daemon retained stale identity"
 DAEMON_PID=${RECOVERED_IDENTITY%%$'\t'*}
 echo "  Crash recovery published a new PID and instance"
+if [[ -n "${HIFIMULE_SMOKE_UPGRADE_FROM:-}" ]]; then
+    user_data_kept || fail "upgrade" "User data of the older version was lost"
+    echo "  User data of the older version was kept"
+fi
 
-# --- STEP 5: Remove app ---
+# --- STEP 4: Remove app ---
 echo ""
-echo "==> STEP 5: Removing installed app ..."
+echo "==> STEP 4: Removing installed app ..."
 close_installed_ui "uninstall-close-ui"
 rm -rf "$APP_PATH" || fail "uninstall" "Failed to remove $APP_PATH"
 echo "  Removal OK"
