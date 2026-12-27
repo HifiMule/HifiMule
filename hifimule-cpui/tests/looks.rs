@@ -16,11 +16,42 @@ use support::world::devices::{Devices, GIB, device, file};
 use support::world::player::{Player, uuid};
 use support::{Fake, Screens, idle, launch, open, open_library, sees_soon, setup, wait};
 
-/// From one run to the next, the edges of a few icons come out a shade apart.
-const NOISE: usize = 20;
+/// An icon is kept in memory as it was first drawn, and reused up to 1/64 of a pixel from there:
+/// its edges depend on what moved before, and come out this many shades apart at most.
+const SHADES: u8 = 4;
 
-/// Compares what was drawn with the reference image, but for that noise. The harness, which
-/// allows no difference, records the image and shows what differs.
+/// How many pixels may differ so little. More of them are a color that changed.
+const FAINT: usize = 100;
+
+/// Whether two images are the same to the eye.
+fn looks_same(known: &[u32], drawn: &[u32]) -> bool {
+    let apart = |(a, b): (&u32, &u32)| {
+        let ([_, a @ ..], [_, b @ ..]) = (a.to_be_bytes(), b.to_be_bytes());
+        a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max()
+    };
+    let differences = known.iter().zip(drawn).filter_map(apart);
+    let differences: Vec<u8> = differences.filter(|shades| *shades > 0).collect();
+    known.len() == drawn.len()
+        && differences.len() <= FAINT
+        && differences.iter().all(|shades| *shades <= SHADES)
+}
+
+#[test]
+fn only_faint_differences_are_let_through() {
+    let known = [0x0040_4040; 1000];
+    let with = |count: usize, color: u32| {
+        let mut drawn = known;
+        drawn[..count].fill(color);
+        looks_same(&known, &drawn)
+    };
+    assert!(with(24, 0xff42_4140), "the edges of a few icons");
+    assert!(!with(1, 0x0040_4048), "a pixel of another color");
+    assert!(!with(500, 0x0041_4040), "a surface of another shade");
+    assert!(!looks_same(&known, &known[1..]), "another size");
+}
+
+/// Compares what was drawn with the reference image. The harness, which allows no difference,
+/// records the image and shows what differs.
 #[track_caller]
 fn assert_looks(harness: &Harness<Screens>, name: &str) {
     let package = env!("CARGO_MANIFEST_DIR");
@@ -32,9 +63,8 @@ fn assert_looks(harness: &Harness<Screens>, name: &str) {
             let [red, green, blue] = pixel.0;
             u32::from_be_bytes([0, red, green, blue])
         });
-        let drawn_now = drawn.pixels.iter().map(|pixel| pixel & 0x00ff_ffff);
         (reference.width(), reference.height()) == (drawn.width, drawn.height)
-            && known.zip(drawn_now).filter(|(a, b)| a != b).count() <= NOISE
+            && looks_same(&known.collect::<Vec<_>>(), &drawn.pixels)
     });
     if !same || std::env::var_os("CPUI_UPDATE_SNAPSHOTS").is_some() {
         harness.assert_snapshot(name);
@@ -97,9 +127,12 @@ fn press(harness: &mut Harness<Screens>, name: &str) {
     harness.frame();
 }
 
+/// The track plays on while the image is made. It lasts an hour, so that this moves nothing: with
+/// a short one, the image would depend on how fast the machine is.
 fn listening() -> Fake {
     let daemon = stocked(|_| {});
     let mut player = Player::playing(6, 2);
+    (player.position, player.duration) = (600_000, Some(3_600_000));
     player.save("Evening", &uuid(90));
     *daemon.world.player.lock().unwrap() = player;
     daemon
