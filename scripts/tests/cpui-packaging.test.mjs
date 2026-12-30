@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
 import { nfpmConfig, notarizationCommands, packagerConfig, packagerTargets, publishedName, packagerEnv, signingFrom, uiBuildEnv } from "../package-cpui.mjs";
-import { extractRpm, findInstallers, requirePrograms } from "../verify-cpui-packages.mjs";
+import { extractRpm, findInstallers, requirePrograms, sharesFolder } from "../verify-cpui-packages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 // Windows checks text files out with CRLF.
@@ -276,4 +276,13 @@ test("the Linux packager finds the private libraries of the daemon", () => {
   assert.equal(env.LD_LIBRARY_PATH, "/stage/bundled-libs:/prior");
   assert.equal(packagerEnv("x86_64-unknown-linux-gnu", "/stage", {}).LD_LIBRARY_PATH, "/stage/bundled-libs");
   assert.equal(packagerEnv("aarch64-apple-darwin", "/stage", {}).LD_LIBRARY_PATH, undefined);
+});
+
+test("the network share check is left out only for a local user without administrator rights", () => {
+  assert.equal(sharesFolder({}, () => "False\r\n"), false);
+  assert.equal(sharesFolder({}, () => "True\r\n"), true);
+  // In CI it always runs, and fails if it cannot.
+  assert.equal(sharesFolder({ CI: "true" }, () => "False\r\n"), true);
+  // An answer that is neither is no reason to leave a check out.
+  assert.throws(() => sharesFolder({}, () => ""), /administrator/);
 });

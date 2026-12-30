@@ -141,6 +141,10 @@ The installers are in `target/cpui-package/<target>/out`. For signed ones, see t
 On macOS, a checkout in a very deep folder fails while FFmpeg is installed ("larger updated load commands
 do not fit"). Use a shorter path, or set `HIFIMULE_FFMPEG_PREFIX` to a runtime installed by another checkout.
 
+On Windows, one check of `verify-cpui-packages.mjs` reads music from a temporary network share, which only
+an administrator may create. In an ordinary terminal it is left out and reported as `NOT CHECKED`; CI always
+runs it.
+
 ### The former Tauri interface
 
 `hifimule-ui` is no longer packaged by the release workflow. It still builds, for comparison:

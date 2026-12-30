@@ -79,6 +79,21 @@ function verifyLinux(target, installers, work) {
   }
 }
 
+/** What was not checked, for the closing message. */
+const skipped = [];
+
+const askElevated = () => execFileSync("pwsh", ["-NoProfile", "-Command",
+  "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+], { encoding: "utf8" });
+
+// Windows lets only an administrator share a folder. CI always is one, and never leaves the check out.
+export function sharesFolder(env, ask = askElevated) {
+  if (env.CI) return true;
+  const answer = ask().trim();
+  if (!["True", "False"].includes(answer)) throw new Error(`Cannot tell whether this is an administrator: "${answer}"`);
+  return answer === "True";
+}
+
 function verifyWindows(target, msi, work) {
   const folder = join(work, "msi");
   mkdirSync(folder);
@@ -88,6 +103,10 @@ function verifyWindows(target, msi, work) {
   if (!daemon) throw new Error("The MSI does not contain hifimule-daemon.exe");
   requirePrograms(daemon.parentPath, ".exe");
   verifyAudio("windows", target, folder);
+  if (!sharesFolder(process.env)) {
+    skipped.push("mediacheck on a network share, which needs a terminal opened as administrator");
+    return;
+  }
   run("pwsh", ["-File", "scripts/smoke-tests/check-mediacheck-windows-shares.ps1", "-MediaCheck", join(daemon.parentPath, "mediacheck.exe")]);
 }
 
@@ -104,4 +123,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     rmSync(work, { recursive: true, force: true });
   }
   console.log(`Verified: ${Object.values(installers).join(", ")}`);
+  for (const check of skipped) console.warn(`NOT CHECKED: ${check}`);
 }
