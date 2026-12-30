@@ -65,9 +65,9 @@ Use a reserved synthetic provider library ID such as `"playlists"` for the colle
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon subsonic_playlist --no-fail-fast` -- expected: focused regression tests pass.
-- `rtk cargo test -p hifimule-daemon providers::subsonic --no-fail-fast` -- expected: Subsonic provider tests still pass.
-- `rtk cargo test -p hifimule-daemon` -- expected: daemon suite passes.
+- `cargo test -p hifimule-daemon subsonic_playlist --no-fail-fast` -- expected: focused regression tests pass.
+- `cargo test -p hifimule-daemon providers::subsonic --no-fail-fast` -- expected: Subsonic provider tests still pass.
+- `cargo test -p hifimule-daemon` -- expected: daemon suite passes.
 
 ## Suggested Review Order
 

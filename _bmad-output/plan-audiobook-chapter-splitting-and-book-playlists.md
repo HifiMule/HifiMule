@@ -94,6 +94,6 @@ Use chapter starts as split points and include audio before the first marker and
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon m4b` exercises M4B copy and chapter conversion to MP3 and FLAC through the real fixture.
-- `rtk npm run build:daemon -- test -p hifimule-daemon sync::tests` covers transfer recovery, device ownership and playlist behavior.
-- `rtk npm run build:daemon -- test -p hifimule-daemon manifest_codec` verifies legacy storage and new ownership round trips.
+- `npm run build:daemon -- test -p hifimule-daemon m4b` exercises M4B copy and chapter conversion to MP3 and FLAC through the real fixture.
+- `npm run build:daemon -- test -p hifimule-daemon sync::tests` covers transfer recovery, device ownership and playlist behavior.
+- `npm run build:daemon -- test -p hifimule-daemon manifest_codec` verifies legacy storage and new ownership round trips.

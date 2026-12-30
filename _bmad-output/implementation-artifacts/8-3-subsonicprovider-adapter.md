@@ -18,7 +18,7 @@ so that users who prefer Navidrome can use HifiMule without switching media serv
 4. Given `provider.download_url()` is called, when no `TranscodeProfile` is supplied then it returns a `/rest/download.view` URL, and when a profile is supplied then it returns a `/rest/stream.view` URL with `format=mp3` and `maxBitRate` in kbps.
 5. Given `provider.changes_since(token)` is called on `SubsonicProvider`, when a timestamp token is supplied then it calls `getIndexes` with `ifModifiedSince` expressed as epoch milliseconds and returns coarse `ChangeEvent` values without implementing Story 8.6's full album-level fallback.
 6. Given Subsonic request URLs include auth parameters, when URLs are logged, asserted, or surfaced through errors, then credentials are sanitized or redacted and the raw password never leaves the provider module.
-7. Given the daemon crate is tested, when `rtk cargo test -p hifimule-daemon` runs, then Subsonic adapter, conversion, auth URL, and existing Jellyfin provider tests pass.
+7. Given the daemon crate is tested, when `cargo test -p hifimule-daemon` runs, then Subsonic adapter, conversion, auth URL, and existing Jellyfin provider tests pass.
 
 ## Tasks / Subtasks
 
@@ -63,7 +63,7 @@ so that users who prefer Navidrome can use HifiMule without switching media serv
   - [x] Add HTTP/client tests for `getArtists`, `getAlbum`, `getPlaylists`, `getPlaylist`, `search3`, `download_url`, `stream_url`, `cover_art_url`, ping/capabilities, and `getIndexes`.
   - [x] Add tests proving raw passwords and auth tokens are redacted in `Debug`, error messages, and any sanitizer helper.
   - [x] Keep existing `providers::jellyfin` tests passing.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ### Review Findings
 
@@ -127,7 +127,7 @@ so that users who prefer Navidrome can use HifiMule without switching media serv
 - Prefer the existing `mockito` dev dependency unless `opensubsonic` tests are materially easier with another mock server; avoid adding `wiremock` and `insta` unless the implementation genuinely needs them.
 - Assert URL query parameters with matchers rather than raw string order; signed Subsonic URLs may reorder query params.
 - Test that `maxBitRate` is kbps, not bps.
-- Run `rtk cargo test -p hifimule-daemon` before moving the story to review.
+- Run `cargo test -p hifimule-daemon` before moving the story to review.
 
 ### References
 
@@ -149,8 +149,8 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon providers::subsonic::tests -- --test-threads=1 --nocapture` - 16 Subsonic-focused tests passed.
-- `rtk cargo test -p hifimule-daemon` - full daemon suite passed, 246 tests.
+- `cargo test -p hifimule-daemon providers::subsonic::tests -- --test-threads=1 --nocapture` - 16 Subsonic-focused tests passed.
+- `cargo test -p hifimule-daemon` - full daemon suite passed, 246 tests.
 
 ### Completion Notes List
 

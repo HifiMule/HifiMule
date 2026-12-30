@@ -65,10 +65,10 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon artwork -- --quiet` â€” shared artwork/writer regressions pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon audiobookshelf -- --quiet` â€” provider regressions pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon podcast -- --quiet` â€” podcast regressions pass.
-- `rtk git diff --check` â€” clean.
+- `npm run build:daemon -- test -p hifimule-daemon artwork -- --quiet` â€” shared artwork/writer regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon audiobookshelf -- --quiet` â€” provider regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon podcast -- --quiet` â€” podcast regressions pass.
+- `git diff --check` â€” clean.
 
 These are offline checks; live server/file-manager rendering remains unverified.
 
@@ -79,7 +79,7 @@ The new folder-target regression failed before implementation (`missing Books/Au
 - `artwork`: 27 passed, 0 failed.
 - `audiobookshelf`: 92 passed, 0 failed, 1 ignored (opt-in live smoke test).
 - `podcast`: 37 passed, 0 failed, 1 ignored.
-- `rtk git diff --check`: clean.
+- `git diff --check`: clean.
 
 `npm` was unavailable on the execution shell's PATH. The equivalent `scripts/build-daemon.mjs test -p hifimule-daemon <filter> -- --quiet` calls ran through the bundled Node executable, with its directory added to the child PATH. The repository's Windows audio-runtime verification and cargo wrapper ran successfully. Existing unrelated compiler/FFmpeg warnings remain. Logs are in ignored `target/abs-artwork-tests.log`, `target/abs-provider-tests.log`, and `target/abs-podcast-tests.log`.
 

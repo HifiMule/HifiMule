@@ -429,8 +429,8 @@ so that my Jellyfin server playlists reflect my HifiMule selections.
     ```
 
 - [x] Task 6: Verify compilation and tests (AC: all)
-  - [x] Run `rtk cargo check` — zero errors.
-  - [x] Run `rtk cargo test` — all existing tests pass; all new tests pass.
+  - [x] Run `cargo check` — zero errors.
+  - [x] Run `cargo test` — all existing tests pass; all new tests pass.
 
 ### Review Findings
 

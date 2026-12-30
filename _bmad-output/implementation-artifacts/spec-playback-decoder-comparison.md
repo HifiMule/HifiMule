@@ -72,11 +72,11 @@ The installed FFmpeg 9.0.1 may behave differently from older releases. The resul
 
 ## Verification
 
-- `rtk proxy python3 experiments/playback-probe/test_tools.py`
-- `rtk proxy python3 experiments/playback-probe/test_ffmpeg_decode.py`
-- `rtk proxy python3 experiments/playback-probe/verify.py --decoder symphonia --output experiments/playback-probe/results/symphonia-comparison.json`
-- `rtk proxy python3 experiments/playback-probe/verify.py --decoder ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/ffmpeg-comparison.json`
-- `rtk cargo test --manifest-path experiments/playback-probe/Cargo.toml`
+- `python3 experiments/playback-probe/test_tools.py`
+- `python3 experiments/playback-probe/test_ffmpeg_decode.py`
+- `python3 experiments/playback-probe/verify.py --decoder symphonia --output experiments/playback-probe/results/symphonia-comparison.json`
+- `python3 experiments/playback-probe/verify.py --decoder ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/ffmpeg-comparison.json`
+- `cargo test --manifest-path experiments/playback-probe/Cargo.toml`
 
 Review production diff boundaries and generated-file exclusions before local commit. No live media server, external audio interface, Windows machine, or Linux desktop is presumed available.
 

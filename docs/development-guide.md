@@ -14,18 +14,18 @@ To make installers, also install [cargo-packager](https://github.com/crabnebula-
 on Linux [nfpm](https://nfpm.goreleaser.com/) for the RPM. CI pins the versions in `release.yml`:
 
 ```bash
-rtk cargo install cargo-packager --version 0.11.8 --locked
-rtk go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2   # Linux
+cargo install cargo-packager --version 0.11.8 --locked
+go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2   # Linux
 ```
 
 ### macOS
 ```bash
-rtk brew install pkg-config libmtp
+brew install pkg-config libmtp
 ```
 
 ### Ubuntu / Linux
 ```bash
-rtk sudo apt-get install -y \
+sudo apt-get install -y \
   libgtk-3-dev libxdo-dev libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
   libarchive-tools rpm libappindicator3-dev librsvg2-dev libfuse2 libmtp-dev libasound2-dev \
   libpulse-dev libdbus-1-dev build-essential clang libclang-dev libc6-dev \
@@ -38,12 +38,12 @@ The development packages provide the `pkg-config` metadata used by Rust and
 ### Fedora 44 x86_64
 
 ```bash
-rtk sudo dnf install gcc gcc-c++ make clang clang-devel glibc-devel \
+sudo dnf install gcc gcc-c++ make clang clang-devel glibc-devel \
   gtk3-devel libappindicator-gtk3-devel libXcursor libXi libxkbcommon-x11 \
   libxdo-devel libmtp-devel alsa-lib-devel pulseaudio-libs-devel dbus-devel \
   pkgconf-pkg-config curl tar xz binutils patchelf rpm cpio bsdtar \
   librsvg2-devel fuse-libs
-rtk node scripts/package-cpui.mjs
+node scripts/package-cpui.mjs
 ```
 
 A Linux build always makes the DEB, the AppImage and the RPM; releases make them on
@@ -90,16 +90,16 @@ wrapper. `hifimule-cpui` needs neither the wrapper nor npm.
 
 ```bash
 # Debug build
-rtk npm run build:daemon -- build -p hifimule-daemon
+npm run build:daemon -- build -p hifimule-daemon
 
 # Release build
-rtk npm run build:daemon -- build -p hifimule-daemon --release
+npm run build:daemon -- build -p hifimule-daemon --release
 
 # Check only (fast type-check, no binary)
-rtk npm run build:daemon -- check -p hifimule-daemon
+npm run build:daemon -- check -p hifimule-daemon
 
 # Clippy
-rtk npm run build:daemon -- clippy -p hifimule-daemon
+npm run build:daemon -- clippy -p hifimule-daemon
 ```
 
 Do not invoke raw `cargo build` for the daemon. FFmpeg's dependency build
@@ -129,9 +129,9 @@ hifimule-daemon.exe --service
 ## Build the interface
 
 ```bash
-rtk cargo build -p hifimule-cpui                 # development build
-rtk node scripts/package-cpui.mjs                # everything, as installers
-rtk node scripts/verify-cpui-packages.mjs        # open and check the installers
+cargo build -p hifimule-cpui                 # development build
+node scripts/package-cpui.mjs                # everything, as installers
+node scripts/verify-cpui-packages.mjs        # open and check the installers
 ```
 
 The installers are in `target/cpui-package/<target>/out`. For signed ones, see the
@@ -153,15 +153,15 @@ runs it.
 cd hifimule-ui
 
 # Install dependencies
-rtk npm ci
+npm ci
 
 # Development mode (Vite dev server + Tauri hot reload)
-rtk npm run tauri dev
+npm run tauri dev
 
 # Production build
-rtk npm run build                        # tsc + vite -> dist/
-rtk node ../scripts/prepare-sidecar.mjs  # copies daemon binary to src-tauri/sidecars/
-rtk npm run tauri build                  # bundles: .dmg / .deb / .exe
+npm run build                        # tsc + vite -> dist/
+node ../scripts/prepare-sidecar.mjs  # copies daemon binary to src-tauri/sidecars/
+npm run tauri build                  # bundles: .dmg / .deb / .exe
 ```
 
 TypeScript 7.0.2 provides the `tsc` build command through the `@typescript/native`
@@ -177,23 +177,23 @@ Before running `npm run tauri -- build`, the daemon binary must exist in `src-ta
 
 ```bash
 # All daemon tests (unit + integration)
-rtk npm run build:daemon -- test -p hifimule-daemon
+npm run build:daemon -- test -p hifimule-daemon
 
 # Specific test module
-rtk npm run build:daemon -- test -p hifimule-daemon --lib db::tests
-rtk npm run build:daemon -- test -p hifimule-daemon auto_fill
-rtk npm run build:daemon -- test -p hifimule-daemon providers::subsonic
-rtk npm run build:daemon -- test -p hifimule-daemon providers::audiobookshelf
+npm run build:daemon -- test -p hifimule-daemon --lib db::tests
+npm run build:daemon -- test -p hifimule-daemon auto_fill
+npm run build:daemon -- test -p hifimule-daemon providers::subsonic
+npm run build:daemon -- test -p hifimule-daemon providers::audiobookshelf
 
 # Interface: no daemon and no display needed
-rtk cargo test -p hifimule-cpui
+cargo test -p hifimule-cpui
 
 # Shared native lifecycle and localization contracts
-rtk cargo test -p hifimule-lifecycle
-rtk cargo test -p hifimule-i18n
+cargo test -p hifimule-lifecycle
+cargo test -p hifimule-i18n
 
 # With output (for debugging)
-rtk npm run build:daemon -- test -p hifimule-daemon -- --nocapture
+npm run build:daemon -- test -p hifimule-daemon -- --nocapture
 ```
 
 Tests in `api.rs` and `providers/*` use `mockito` (HTTP mock server). Tests in `db.rs` use in-memory SQLite. No external services are required for automated tests.
@@ -208,7 +208,7 @@ the private FFmpeg runtime remains available to the process:
 
 ```bash
 # Start daemon (interactive mode with system tray)
-rtk npm run build:daemon -- run -p hifimule-daemon
+npm run build:daemon -- run -p hifimule-daemon
 
 # The daemon binds an available loopback port. The current port and bearer
 # token are in the private <app-data>/runtime/owner.json descriptor.
@@ -220,10 +220,10 @@ rtk npm run build:daemon -- run -p hifimule-daemon
 
 ```bash
 # Terminal 1: the daemon
-rtk npm run build:daemon -- run -p hifimule-daemon
+npm run build:daemon -- run -p hifimule-daemon
 
 # Terminal 2: the interface
-rtk cargo run -p hifimule-cpui
+cargo run -p hifimule-cpui
 ```
 
 The interface attaches to the running daemon. Without one it starts the `hifimule-daemon` that lies beside
@@ -282,7 +282,7 @@ M4B direct support requires an explicit `m4b` container paired with `aac` in `Di
 
 The five M4B presets are `modern-dap-lossless-m4b`, `rockbox-audiobooks-m4b`, `audiobooks-m4b-mp3`, `pocketbook-audiobooks` and `android-voice-audiobooks`. Garmin's explicit AAC/M4B addition migrates only an identified unchanged legacy device profile and description; custom names/folders survive, and custom capability arrays stay untouched. The exact legacy Jellyfin-only Original Download description is updated only for the unchanged passthrough policy. New IDs are merged idempotently. See [Audiobookshelf implementation](./audiobookshelf-implementation.md#device-sync-and-auto-fill) for device qualifications, local encoding requirements and chapter/AAC variant limitations.
 
-M4B discovery uses the normal audio scanner. Unix/libmtp sends M4B with its M4A audio type. Windows WPD and its Shell fallback already preserve the original filename and accept generic files, so M4B uses that existing transfer path. These transport choices do not certify device indexing or playback. The focused regression command is `rtk node scripts/build-daemon.mjs test -p hifimule-daemon m4b`; the libmtp mapping test additionally requires a Unix build.
+M4B discovery uses the normal audio scanner. Unix/libmtp sends M4B with its M4A audio type. Windows WPD and its Shell fallback already preserve the original filename and accept generic files, so M4B uses that existing transfer path. These transport choices do not certify device indexing or playback. The focused regression command is `node scripts/build-daemon.mjs test -p hifimule-daemon m4b`; the libmtp mapping test additionally requires a Unix build.
 
 If an unchanged player reports every track as **transcoding profile changed**, open
 **Device Settings** on a mass-storage device with **No transcoding** selected. If you know its existing audio
@@ -320,9 +320,9 @@ The daemon supports Jellyfin, Subsonic, Navidrome, and OpenSubsonic through `Med
 Useful targeted tests:
 
 ```bash
-rtk npm run build:daemon -- test -p hifimule-daemon providers::subsonic
-rtk npm run build:daemon -- test -p hifimule-daemon providers::jellyfin
-rtk npm run build:daemon -- test -p hifimule-daemon rpc::tests::browse
+npm run build:daemon -- test -p hifimule-daemon providers::subsonic
+npm run build:daemon -- test -p hifimule-daemon providers::jellyfin
+npm run build:daemon -- test -p hifimule-daemon rpc::tests::browse
 ```
 
 ---
@@ -362,19 +362,19 @@ From the repository root with **Node.js 24 or newer**, display either compressed
 storage or a legacy JSON manifest as ordinary readable JSON:
 
 ```powershell
-rtk node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst"
-rtk node scripts/inspect-manifest.mjs "E:/.hifimule.json"
+node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst"
+node scripts/inspect-manifest.mjs "E:/.hifimule.json"
 ```
 
 On macOS/Linux, use the mounted device path, for example
-`rtk node scripts/inspect-manifest.mjs "/Volumes/YourDevice/.hifimule.json.zst"`.
+`node scripts/inspect-manifest.mjs "/Volumes/YourDevice/.hifimule.json.zst"`.
 The inspector runs without the daemon, preserves integer precision, and never
 modifies its input. Invalid/checksum-damaged/unsupported files produce a diagnostic
 on stderr and a nonzero exit status. Redirect stdout to a **separate** file when
 exporting JSON; never redirect onto the manifest itself:
 
 ```powershell
-rtk node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst" > "manifest-readable.json"
+node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst" > "manifest-readable.json"
 ```
 
 For MTP, copy the authoritative `<device_id>.json.zst` cache from the app-data
@@ -458,7 +458,7 @@ recovery evidence in a JSON export.
 Initialize the recipe submodule after cloning/updating HifiMule:
 
 ```bash
-rtk git submodule update --init --recursive
+git submodule update --init --recursive
 ```
 
 FFmpeg source builds now run from `dependencies/ffmpeg-runtime`. Once
@@ -475,7 +475,7 @@ and archive checksums. See the
 For an intentional native source rebuild:
 
 ```bash
-rtk node dependencies/ffmpeg-runtime/scripts/build-runtime.mjs aarch64-apple-darwin
+node dependencies/ffmpeg-runtime/scripts/build-runtime.mjs aarch64-apple-darwin
 ```
 
 Or set `HIFIMULE_FFMPEG_SOURCE_BUILD=1` for the build wrapper. Source builds need
@@ -495,10 +495,10 @@ and per-target receipts include dependency pins and encoder/muxer switches.
 Run native encoder tests through the controlled wrapper:
 
 ```bash
-rtk npm run build:daemon -- test -p hifimule-daemon transcoding::local
-rtk npm run build:daemon -- test -p hifimule-daemon local_encoding_pipeline
-rtk node --test dependencies/ffmpeg-runtime/tests/encoding-audio-runtime.test.mjs
-rtk node --test hifimule-ui/tests/serverTranscoding.test.mjs
+npm run build:daemon -- test -p hifimule-daemon transcoding::local
+npm run build:daemon -- test -p hifimule-daemon local_encoding_pipeline
+node --test dependencies/ffmpeg-runtime/tests/encoding-audio-runtime.test.mjs
+node --test hifimule-ui/tests/serverTranscoding.test.mjs
 ```
 
 The build wrapper verifies required encoder/muxer capabilities as well as ABI
@@ -514,7 +514,7 @@ not require a target profile. See [the mediacheck guide](./mediacheck.md) for
 installed locations, Windows shares, log semantics and exit codes.
 
 ```bash
-rtk npm run build:daemon -- build -p hifimule-daemon --bin mediacheck
-rtk npm run build:daemon -- test -p hifimule-daemon --lib
-rtk npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli
+npm run build:daemon -- build -p hifimule-daemon --bin mediacheck
+npm run build:daemon -- test -p hifimule-daemon --lib
+npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli
 ```

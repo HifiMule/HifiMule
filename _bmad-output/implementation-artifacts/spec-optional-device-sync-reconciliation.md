@@ -81,11 +81,11 @@ A shared guard in `reconcile` avoids inconsistent behavior among sync entry poin
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — passed: 1,536 unit tests, 12 ignored; 5 integration tests. The repository requires this wrapper to validate the controlled FFmpeg runtime; raw Cargo is intentionally rejected by its build script. The successful run used permission to bind local mock HTTP servers after the sandboxed run could not bind them.
-- Final focused rerun: `rtk npm run build:daemon -- test -p hifimule-daemon device_music_scan::tests` — all 12 passed, including measured-size refresh accounting.
-- From `hifimule-ui`: `rtk proxy node --test tests/deviceMusicScan.test.mjs tests/deviceSettings.test.mjs` — all 13 tests passed.
-- From `hifimule-ui`: `rtk npm run build` — TypeScript, localization, and production bundle passed (existing bundle warnings remain).
-- `rtk git diff --check` — passed.
+- `npm run build:daemon -- test -p hifimule-daemon` — passed: 1,536 unit tests, 12 ignored; 5 integration tests. The repository requires this wrapper to validate the controlled FFmpeg runtime; raw Cargo is intentionally rejected by its build script. The successful run used permission to bind local mock HTTP servers after the sandboxed run could not bind them.
+- Final focused rerun: `npm run build:daemon -- test -p hifimule-daemon device_music_scan::tests` — all 12 passed, including measured-size refresh accounting.
+- From `hifimule-ui`: `node --test tests/deviceMusicScan.test.mjs tests/deviceSettings.test.mjs` — all 13 tests passed.
+- From `hifimule-ui`: `npm run build` — TypeScript, localization, and production bundle passed (existing bundle warnings remain).
+- `git diff --check` — passed.
 - Audited manual preparation (`finish_sync_delta`), direct sync, and automatic sync: all call the shared gated `reconcile`. Force sync bypasses it as before. Setup `scan` is independent; setup import regression asserts the setting remains false before and after import.
 - Current compact state implementation is named `polling_metadata` (there is no `compact_for_state` in this revision). It and the exhaustive manifest storage codec both preserve the new setting.
 - Focused regression coverage includes legacy defaults, saved true/false values and omitted updates, invalid boolean input, prepared-plan fingerprint invalidation, disabled device access, enabled reuse, final duplicate ambiguity counts, zero-work summaries, failure/cancellation terminal wording, and measured-size refresh accounting.

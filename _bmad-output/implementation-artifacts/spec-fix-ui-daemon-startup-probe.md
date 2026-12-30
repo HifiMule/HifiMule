@@ -54,7 +54,7 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-ui` -- expected: UI crate tests compile and pass.
+- `cargo test -p hifimule-ui` -- expected: UI crate tests compile and pass.
 
 ## Suggested Review Order
 

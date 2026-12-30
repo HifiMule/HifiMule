@@ -78,8 +78,8 @@ Larger buffers/queues do not guarantee improvement or add download workers. Chec
 
 ## Verification
 
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` — all daemon regressions pass using the controlled FFmpeg runtime.
-- `rtk node scripts/build-daemon.mjs check -p hifimule-daemon` — daemon compiles.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` — all daemon regressions pass using the controlled FFmpeg runtime.
+- `node scripts/build-daemon.mjs check -p hifimule-daemon` — daemon compiles.
 - Review changed-file formatting and the config example. Document a repeatable real-device comparison, but make no hardware throughput claim from temporary-directory tests.
 
 

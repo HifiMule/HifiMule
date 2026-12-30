@@ -62,4 +62,4 @@ Audiobookshelf Books use book/author labels and presentation credits; Podcasts u
 
 ## Tests
 
-`hifimule-ui/tests/` covers browse and server switching, Audiobookshelf Book/Podcast views, recent episode paging, and role-specific sync policy. `scripts/tests/` covers playback and broader UI/runtime contracts. Run frontend type/build checks through `rtk npm run build` from `hifimule-ui/`.
+`hifimule-ui/tests/` covers browse and server switching, Audiobookshelf Book/Podcast views, recent episode paging, and role-specific sync policy. `scripts/tests/` covers playback and broader UI/runtime contracts. Run frontend type/build checks through `npm run build` from `hifimule-ui/`.

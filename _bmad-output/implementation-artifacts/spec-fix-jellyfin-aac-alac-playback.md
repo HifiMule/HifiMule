@@ -72,14 +72,14 @@ The current playback model intentionally accepts suffix-style codec hints includ
 
 **Commands:**
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon providers::jellyfin` — provider regression tests and existing Jellyfin tests pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon providers::tests -- --test-threads=1` — shared playback admission tests pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon playback::decoder` — existing decoder and M4A seek coverage passes.
-- `rtk git diff --check` — no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon providers::jellyfin` — provider regression tests and existing Jellyfin tests pass.
+- `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon providers::tests -- --test-threads=1` — shared playback admission tests pass.
+- `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon playback::decoder` — existing decoder and M4A seek coverage passes.
+- `git diff --check` — no whitespace errors.
 
 **Runtime confirmation:** Play and seek both original samples from Jellyfin after rebuilding. Actual source audio and a connected server are unavailable in this chat, so fixture-based admission checks do not establish live playback success.
 
-**Results (2026-10-24):** 58 Jellyfin tests passed, 34 shared-provider tests passed serially, and 38 decoder tests passed with 6 intentionally ignored external-file diagnostics. The controlled FFmpeg 9.0.2 runtime was verified. The initial sandboxed provider run could not bind HTTP mock servers; rerunning outside the sandbox passed. Two shared cleanup-registry tests failed in parallel and passed in the serial suite. `rtk git diff --check` passed.
+**Results (2026-10-24):** 58 Jellyfin tests passed, 34 shared-provider tests passed serially, and 38 decoder tests passed with 6 intentionally ignored external-file diagnostics. The controlled FFmpeg 9.0.2 runtime was verified. The initial sandboxed provider run could not bind HTTP mock servers; rerunning outside the sandbox passed. Two shared cleanup-registry tests failed in parallel and passed in the serial suite. `git diff --check` passed.
 
 **Review:** Blind adversarial, edge-case, and acceptance reviews reported no actionable findings. No source changes outside the Jellyfin provider were required.
 

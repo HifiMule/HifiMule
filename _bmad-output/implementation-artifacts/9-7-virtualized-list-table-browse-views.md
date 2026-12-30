@@ -73,7 +73,7 @@ So that I can scan libraries of thousands of items quickly without waiting for p
   - [x] Keep `renderGrid` direct calls in non-artists/albums modes (genres, playlists, history, favorites) unchanged — list view only applies to artists/albums root.
 
 - [x] Task 7: Verification (AC: 1–8)
-  - [x] Run `rtk tsc` from `hifimule-ui` — zero TypeScript errors (only pre-existing `baseUrl` deprecation in tsconfig, not a type error).
+  - [x] Run `tsc` from `hifimule-ui` — zero TypeScript errors (only pre-existing `baseUrl` deprecation in tsconfig, not a type error).
   - [ ] Manually smoke test: Artists grid → switch to list → scroll a 500+ artist library smooth.
   - [ ] Manually verify: A–Z click in list view scrolls to correct position (no spinner, no re-fetch).
   - [ ] Manually verify: clicking artist in list view drills down to albums grid (or list if albums view mode is list).
@@ -247,7 +247,7 @@ For simplicity, list row basket-add only needs the non-fetch path: all artists a
 
 - 9.6 was daemon-only (subsonic provider). No UI precedent from that story.
 - The relevant UI patterns come from earlier stories: `renderGrid` / `MediaCard` from Stories 3.x/9.x.
-- `rtk tsc` from `hifimule-ui` sometimes fails if `npx` is not on PATH — use `./node_modules/.bin/tsc` as fallback (see 9.6 debug log).
+- `tsc` from `hifimule-ui` sometimes fails if `npx` is not on PATH — use `./node_modules/.bin/tsc` as fallback (see 9.6 debug log).
 
 ### References
 
@@ -268,7 +268,7 @@ claude-sonnet-4-6
 
 ### Debug Log References
 
-- `rtk tsc` from `hifimule-ui`: 1 pre-existing error (tsconfig `baseUrl` deprecation, TS7.0 warning). No type errors in new code.
+- `tsc` from `hifimule-ui`: 1 pre-existing error (tsconfig `baseUrl` deprecation, TS7.0 warning). No type errors in new code.
 - `basketStore.removeEventListener` confirmed safe: `BasketStore extends EventTarget` (native method).
 - `getImageUrl` confirmed exported from `rpc.ts` at line 89.
 

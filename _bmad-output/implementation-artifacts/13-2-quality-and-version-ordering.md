@@ -60,7 +60,7 @@ This story extends the **pure-function pipeline engine** built in Epic 12 with t
 
 11. **Backward compatibility & scope.** A pipeline with default Quality/Version settings (`best_version = false`, empty `version_preference`, and no `Quality` ordering key) behaves **exactly** as today — zero migration. The legacy fast path (`run_auto_fill*`) is untouched. The `OrderingKey::Quality` enhancement (AC 1) only affects pipelines that explicitly list `Quality` in `ordering`. Config stays in the manifest; **no DB, no `autofill_history`/rotation interaction** in this story. Do **NOT** implement other Epic 13 features: memory/rotation (13.1 — done), discovery sources (13.3), rarity draws & pity timer (13.4), context/encoding-from-goals (13.5), advanced units & promotion (13.6).
 
-12. **Build & tests green.** `rtk cargo test -p hifimule-daemon` passes (no regression; if the sandbox blocks mockito/networking run targeted `rtk cargo test -p hifimule-daemon auto_fill::`). New tests cover: `format_quality_rank` (lossless > lossy > unknown; case-insensitive); lossless-aware `OrderingKey::Quality` ordering (FLAC ranks above 320k MP3; bitrate breaks ties within a tier); version-trait detection (each trait + the false-positive guards "Alive"/"Demolition"; multi-trait songs); `version_preference` parse (dedup, unknown dropped, empty = no-op) + ordering tiebreak; best-version logical-key normalization (groups versions; does NOT over-merge distinct titles/artists; `None` artist stays unique); best-version winner selection (preference > quality > ordering > id) and global cross-pool collapse; `best_version = false`/empty preference == today; `needs_configurable_expansion` for each new trigger; serde round-trip for the new config. `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `rtk npx tsc --noEmit` + `rtk npm run build` stay green; `rtk cargo test -p hifimule-i18n` parity green.
+12. **Build & tests green.** `cargo test -p hifimule-daemon` passes (no regression; if the sandbox blocks mockito/networking run targeted `cargo test -p hifimule-daemon auto_fill::`). New tests cover: `format_quality_rank` (lossless > lossy > unknown; case-insensitive); lossless-aware `OrderingKey::Quality` ordering (FLAC ranks above 320k MP3; bitrate breaks ties within a tier); version-trait detection (each trait + the false-positive guards "Alive"/"Demolition"; multi-trait songs); `version_preference` parse (dedup, unknown dropped, empty = no-op) + ordering tiebreak; best-version logical-key normalization (groups versions; does NOT over-merge distinct titles/artists; `None` artist stays unique); best-version winner selection (preference > quality > ordering > id) and global cross-pool collapse; `best_version = false`/empty preference == today; `needs_configurable_expansion` for each new trigger; serde round-trip for the new config. `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `npx tsc --noEmit` + `npm run build` stay green; `cargo test -p hifimule-i18n` parity green.
 
 ## Tasks / Subtasks
 
@@ -93,7 +93,7 @@ This story extends the **pure-function pipeline engine** built in Epic 12 with t
   - [x] Added `basket.autofill.quality_version`, `.best_version` (+`_hint`), `.version_preference` (+`_hint`, +`_add`), `.no_version_preference`, and `.version_trait_studio`/`_live`/`_remastered`/`_remix`/`_acoustic`/`_demo` to `en`/`fr`/`es`/`de` (13 keys ×4 → 65×4 → 78×4). Parity verified.
 
 - [x] **Full verification** (AC: 12)
-  - [x] `rtk cargo test -p hifimule-daemon` (557 pass), `rtk cargo clippy -p hifimule-daemon --all-targets` (no new warnings in touched modules), `rtk cargo test -p hifimule-i18n` (6 pass), frontend `rtk npx tsc --noEmit` (clean) + `rtk npm run build` (green).
+  - [x] `cargo test -p hifimule-daemon` (557 pass), `cargo clippy -p hifimule-daemon --all-targets` (no new warnings in touched modules), `cargo test -p hifimule-i18n` (6 pass), frontend `npx tsc --noEmit` (clean) + `npm run build` (green).
 
 ### Review Findings
 
@@ -157,7 +157,7 @@ Marker matching must not fire on substrings of unrelated words. Concretely: `liv
 - **Serialize-only-when-meaningful:** 13.1's `serializePipeline` emits new Memory fields only when non-default to keep the manifest JSON clean and backward-compatible. Do the same for the `quality` stage (omit when `bestVersion=false` and `versionPreference=[]`).
 - **i18n parity is a hard gate (currently 65×4):** every new key in all 4 locales or the parity test fails. 13.1 went 58×4 → 65×4; this story adds ~13 keys → ~78×4 (count precisely).
 - **Persona suite is the engine acceptance bar:** Antoine (audiophile, quality-first) already asserts bitrate ordering — extend him to assert lossless-first and, ideally, a best-version collapse. No `if persona` branches.
-- **Sandbox caveat (recurring across Epic 12/13):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. New tests here are **pure engine** (`auto_fill::`) + serde — run targeted: `rtk cargo test -p hifimule-daemon auto_fill::`.
+- **Sandbox caveat (recurring across Epic 12/13):** full `cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. New tests here are **pure engine** (`auto_fill::`) + serde — run targeted: `cargo test -p hifimule-daemon auto_fill::`.
 
 ### Git intelligence
 
@@ -195,11 +195,11 @@ claude-opus-4-8 (dev-story workflow)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon auto_fill::` → 80 passed (engine + routing)
-- `rtk cargo test -p hifimule-daemon` → 557 passed (no regression; full suite ran in-sandbox)
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in `pipeline.rs`/`fetch.rs`/`device/tests.rs` (89 pre-existing repo-wide warnings unchanged)
-- `rtk cargo test -p hifimule-i18n` → 6 passed; catalog parity 343 keys ×4 (78 `basket.autofill.*` ×4)
-- `rtk npx tsc --noEmit` → no errors; `rtk npm run build` → green
+- `cargo test -p hifimule-daemon auto_fill::` → 80 passed (engine + routing)
+- `cargo test -p hifimule-daemon` → 557 passed (no regression; full suite ran in-sandbox)
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in `pipeline.rs`/`fetch.rs`/`device/tests.rs` (89 pre-existing repo-wide warnings unchanged)
+- `cargo test -p hifimule-i18n` → 6 passed; catalog parity 343 keys ×4 (78 `basket.autofill.*` ×4)
+- `npx tsc --noEmit` → no errors; `npm run build` → green
 
 ### Completion Notes List
 

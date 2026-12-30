@@ -76,10 +76,10 @@ Regression tests should exercise the routing seam with real request/response han
 
 ## Verification
 
-- `rtk npm run build:daemon -- check -p hifimule-daemon --offline` — compiles using the project's controlled FFmpeg runtime.
-- `rtk npm run build:daemon -- test -p hifimule-daemon sync_runtime_isolation --offline` — routing, storage and shutdown regressions pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --offline` — full daemon suite passes.
-- `rtk git diff --check` — no whitespace errors.
+- `npm run build:daemon -- check -p hifimule-daemon --offline` — compiles using the project's controlled FFmpeg runtime.
+- `npm run build:daemon -- test -p hifimule-daemon sync_runtime_isolation --offline` — routing, storage and shutdown regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon --offline` — full daemon suite passes.
+- `git diff --check` — no whitespace errors.
 
 
 ## Verification Results and Review

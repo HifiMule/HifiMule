@@ -66,10 +66,10 @@ RUNPATH is the executable loader contract and must be authoritative. Resolve its
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/linux-audio-runtime.test.mjs scripts/tests/release-runtime-contract.test.mjs` -- Linux topology and all newline forms pass.
-- `rtk node --test scripts/tests/*.test.mjs` -- full Node suite passes.
-- `rtk python3 -m unittest discover -s scripts/tests -p 'test_*.py'` -- playback evidence and Python regressions pass.
-- `rtk git diff --check` -- no whitespace errors.
+- `node --test scripts/tests/linux-audio-runtime.test.mjs scripts/tests/release-runtime-contract.test.mjs` -- Linux topology and all newline forms pass.
+- `node --test scripts/tests/*.test.mjs` -- full Node suite passes.
+- `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` -- playback evidence and Python regressions pass.
+- `git diff --check` -- no whitespace errors.
 
 ## Suggested Review Order
 

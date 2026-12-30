@@ -50,9 +50,9 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo check -p hifimule-daemon` -- passed with 0 errors and 4 existing dead-code warnings.
-- `rtk cargo test -p hifimule-daemon mtp_write_with_verify_writes_target_only` -- passed.
-- `rtk cargo test -p hifimule-daemon test_construct_file_path_extension_override` -- passed.
+- `cargo check -p hifimule-daemon` -- passed with 0 errors and 4 existing dead-code warnings.
+- `cargo test -p hifimule-daemon mtp_write_with_verify_writes_target_only` -- passed.
+- `cargo test -p hifimule-daemon test_construct_file_path_extension_override` -- passed.
 
 ## Suggested Review Order
 

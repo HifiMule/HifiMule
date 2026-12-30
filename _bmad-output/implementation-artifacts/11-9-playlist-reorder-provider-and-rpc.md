@@ -300,9 +300,9 @@ async fn handle_playlist_reorder(
 
 ### Task 7: Verify compilation and tests (AC: all)
 
-- `rtk cargo check` — zero new errors. Changed Rust files: `providers/mod.rs`, `api.rs`, `providers/jellyfin.rs`, `providers/subsonic.rs`, `rpc.rs`.
-- `rtk cargo test` — all pass (Story 11.8 baseline was 411 passing after review). New tests from Task 6 included.
-- No `rtk tsc` needed — **this is a backend-only story.** No TypeScript, no i18n, no UI. (Frontend is Story 11.10.)
+- `cargo check` — zero new errors. Changed Rust files: `providers/mod.rs`, `api.rs`, `providers/jellyfin.rs`, `providers/subsonic.rs`, `rpc.rs`.
+- `cargo test` — all pass (Story 11.8 baseline was 411 passing after review). New tests from Task 6 included.
+- No `tsc` needed — **this is a backend-only story.** No TypeScript, no i18n, no UI. (Frontend is Story 11.10.)
 
 ## Dev Notes
 
@@ -417,7 +417,7 @@ claude-sonnet-4-6
 - Task 4: Implemented `reorder_playlist` in `SubsonicProvider` delegating to `set_playlist_order` client method, which calls `createPlaylist` with `playlistId` + ordered `songId` params deserializing as `PlaylistWithSongsBody`.
 - Task 5: Added `"playlist.reorder"` dispatch in RPC match table and `handle_playlist_reorder` handler (capability-guard first, then param extraction, then provider call).
 - Task 6: Added 4 tests — trait-default (mod.rs), Jellyfin out-of-order + already-sorted (jellyfin.rs), Subsonic createPlaylist call (subsonic.rs), plus RPC capability-gate extended (rpc.rs).
-- Task 7: `rtk cargo check` — 0 errors. `rtk cargo test` — 419 passing (baseline was 411 after 11.8 review commit `7a63bb5`).
+- Task 7: `cargo check` — 0 errors. `cargo test` — 419 passing (baseline was 411 after 11.8 review commit `7a63bb5`).
 
 ### File List
 

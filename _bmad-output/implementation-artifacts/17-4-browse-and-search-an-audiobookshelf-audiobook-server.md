@@ -49,7 +49,7 @@ so that I can choose books without confusing them with music or podcasts.
   - [x] Add co-located Audiobookshelf `mockito` tests for capability/role, safe cover fetch/proxy, exact authentication behavior, refresh once, 403/404/429/5xx classification, bounded body handling, and secret redaction.
   - [x] Add Rust RPC tests alongside the existing album/browse tests for additive album search results and legacy tracks-only compatibility.
   - [x] Add Node UI tests using the established `hifimule-ui/tests/*.test.mjs` convention for vocabulary/hierarchy, state presentation, focus/accessibility, no-premature-action gating, and generic-provider regressions.
-  - [x] Run `rtk cargo fmt --check`, focused provider/RPC/contract tests, `rtk cargo test -p hifimule-daemon`, applicable UI tests, UI type-check/build, and `rtk git diff --check`. Run strict Clippy where practical and report the existing baseline blocker truthfully if it remains.
+  - [x] Run `cargo fmt --check`, focused provider/RPC/contract tests, `cargo test -p hifimule-daemon`, applicable UI tests, UI type-check/build, and `git diff --check`. Run strict Clippy where practical and report the existing baseline blocker truthfully if it remains.
 
 ## Dev Notes
 

@@ -96,16 +96,16 @@ Currently supported languages:
 5. Test language selection.
 
    ```bash
-   HIFIMULE_LANG=xx rtk cargo run -p hifimule-cpui
-   HIFIMULE_LANG=xx rtk npm run build:daemon -- run -p hifimule-daemon
+   HIFIMULE_LANG=xx cargo run -p hifimule-cpui
+   HIFIMULE_LANG=xx npm run build:daemon -- run -p hifimule-daemon
    ```
 
 6. Run verification.
 
    ```bash
-   rtk cargo test -p hifimule-i18n
-   rtk cargo test -p hifimule-cpui --lib text
-   rtk npm run build:daemon -- check -p hifimule-daemon
+   cargo test -p hifimule-i18n
+   cargo test -p hifimule-cpui --lib text
+   npm run build:daemon -- check -p hifimule-daemon
    ```
 
 ## Add Or Change A String

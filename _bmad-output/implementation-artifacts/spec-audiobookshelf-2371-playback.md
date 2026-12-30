@@ -64,9 +64,9 @@ context:
 
 ## Verification
 
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon providers::audiobookshelf` — first observe new regression failures, then pass all provider tests.
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon` — daemon suite.
-- `rtk cargo fmt --all -- --check` — formatting.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon providers::audiobookshelf` — first observe new regression failures, then pass all provider tests.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` — daemon suite.
+- `cargo fmt --all -- --check` — formatting.
 - Opt-in provider smoke test against the supplied disposable account — confirm admission/range for both roles; no progress writes.
 
 ## Verification Results

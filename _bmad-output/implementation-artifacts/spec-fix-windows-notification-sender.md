@@ -61,8 +61,8 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon` -- expected: focused regression and daemon test suite pass.
-- `rtk cargo check -p hifimule-daemon --target x86_64-pc-windows-msvc` -- expected: Windows-specific notification code compiles.
+- `cargo test -p hifimule-daemon` -- expected: focused regression and daemon test suite pass.
+- `cargo check -p hifimule-daemon --target x86_64-pc-windows-msvc` -- expected: Windows-specific notification code compiles.
 
 ## Suggested Review Order
 

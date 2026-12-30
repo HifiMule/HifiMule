@@ -132,12 +132,12 @@ Follow production-module Node patterns in `scripts/tests/destination-ui.test.mjs
 Commands from repository root:
 
 ```sh
-rtk npm --prefix hifimule-ui run build
-rtk node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
+npm --prefix hifimule-ui run build
+node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
 # If a focused regression file is added:
-rtk node --test scripts/tests/browse-mode-ui.test.mjs
+node --test scripts/tests/browse-mode-ui.test.mjs
 # Only when catalog changes:
-rtk cargo test -p hifimule-i18n
+cargo test -p hifimule-i18n
 ```
 
 Rendered checks: column widths around 360/720/1000px plus actual divider extremes, EN/FR/ES/DE, broad/limited capabilities, selected/unselected/loading states, keyboard navigation, 200% text and short-window scrolling. Exercise actual supported themes without inventing another theme. Check normal-text contrast (4.5:1), applicable icon/state contrast and unclipped focus rings. Capture matched before/after bar/content dimensions. Smaller natural height at normal scale plus safe scroll at large text is acceptable; the prototype alone does not certify these constraints.

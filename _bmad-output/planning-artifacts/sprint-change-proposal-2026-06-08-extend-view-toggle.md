@@ -96,7 +96,7 @@ See `_bmad-output/implementation-artifacts/9-8-extend-view-toggle-all-modes.md`
 1. In `hifimule-ui/src/library.ts`:
    - Remove the `(state.browseMode === 'artists' || state.browseMode === 'albums') && state.breadcrumbStack.length === 0` guard from `renderViewToggle()` (lines ~593–596)
    - Remove the matching guard from `renderCurrentView()` (lines ~823–826)
-2. Verify `rtk tsc` — zero new TypeScript errors
+2. Verify `tsc` — zero new TypeScript errors
 3. Manual smoke test: toggle grid/list on Playlists, Genres, a history mode, and while drilled into artist albums
 
 **Success criteria:**

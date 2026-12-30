@@ -64,11 +64,11 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon generate_m3u`
-- `rtk cargo test -p hifimule-daemon relocation`
-- `rtk cargo test -p hifimule-daemon destructive_cleanup_threshold`
-- `rtk cargo test -p hifimule-daemon`
-- `rtk powershell -NoProfile -Command "& 'C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' .\node_modules\typescript\bin\tsc --noEmit"`
+- `cargo test -p hifimule-daemon generate_m3u`
+- `cargo test -p hifimule-daemon relocation`
+- `cargo test -p hifimule-daemon destructive_cleanup_threshold`
+- `cargo test -p hifimule-daemon`
+- `powershell -NoProfile -Command "& 'C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' .\node_modules\typescript\bin\tsc --noEmit"`
 
 ### Completion Notes List
 

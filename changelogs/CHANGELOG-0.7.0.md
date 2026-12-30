@@ -140,7 +140,7 @@ Missing or unreadable selected transcoding profiles now fail safely instead of f
 ## Validation
 
 Automated verification recorded during implementation included:
-- `rtk cargo test -p hifimule-daemon` passing with the expanded daemon test suite
+- `cargo test -p hifimule-daemon` passing with the expanded daemon test suite
 - focused provider tests for Subsonic/OpenSubsonic history capabilities and sorting
 - focused sync tests for single-song expansion, album plus selected-track dedupe, transcoding compatibility, skipped item manifest behavior, and idempotent delete cleanup
 - TypeScript checks for the UI using the repo-local TypeScript compiler

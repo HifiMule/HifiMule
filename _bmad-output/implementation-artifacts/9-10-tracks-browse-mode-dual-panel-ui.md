@@ -219,10 +219,10 @@ So that I can quickly find and queue individual songs without drilling through a
 
 - [x] **Task 6: i18n type declaration update** (AC: all)
   - [x] `hifimule-ui/src/i18n-catalog.d.ts` uses `Record<string, string>` catch-all — no change needed.
-  - [x] `rtk tsc --noEmit` — only the pre-existing baseUrl deprecation warning, zero new errors.
+  - [x] `tsc --noEmit` — only the pre-existing baseUrl deprecation warning, zero new errors.
 
 - [x] **Task 7: Build and test gates**
-  - [x] `rtk tsc --noEmit` — zero new errors (pre-existing baseUrl deprecation only).
+  - [x] `tsc --noEmit` — zero new errors (pre-existing baseUrl deprecation only).
   - [x] `npm run build` — only pre-existing `MediaCard.ts` activeContextMenu error; zero new errors.
   - [x] No lint script configured for this project (no pnpm, no eslint script in package.json).
 

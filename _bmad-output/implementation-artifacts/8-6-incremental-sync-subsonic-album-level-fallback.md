@@ -65,7 +65,7 @@ so that a new track added to an album I have synced is picked up on the next inc
   - [x] Add a test where `getIndexes` returns no artists, existing manifest album data is re-fetched via `getAlbum`, and a new song ID emits `ChangeType::Created`.
   - [x] Add tests for removed song IDs and metadata-only updates using `size`, `contentType`, and `suffix`.
   - [x] Add manifest serialization/deserialization tests proving new fields default cleanly on old manifests and serialize in the existing camelCase style where applicable.
-  - [x] Run `rtk cargo test -p hifimule-daemon subsonic --no-fail-fast`, `rtk cargo test -p hifimule-daemon sync --no-fail-fast`, and `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon subsonic --no-fail-fast`, `cargo test -p hifimule-daemon sync --no-fail-fast`, and `cargo test -p hifimule-daemon`.
 
 ## Dev Notes
 
@@ -140,9 +140,9 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- 2026-05-09: `rtk cargo test -p hifimule-daemon subsonic --no-fail-fast` — 35 passed, 241 filtered out.
-- 2026-05-09: `rtk cargo test -p hifimule-daemon sync --no-fail-fast` — 56 passed, 220 filtered out.
-- 2026-05-09: `rtk cargo test -p hifimule-daemon` — 276 passed.
+- 2026-05-09: `cargo test -p hifimule-daemon subsonic --no-fail-fast` — 35 passed, 241 filtered out.
+- 2026-05-09: `cargo test -p hifimule-daemon sync --no-fail-fast` — 56 passed, 220 filtered out.
+- 2026-05-09: `cargo test -p hifimule-daemon` — 276 passed.
 
 ### Completion Notes List
 
@@ -186,7 +186,7 @@ GPT-5 Codex
 ### Review Findings
 
 - [x] [Review][Patch] `sync_detect_changes` is not wired into the current sync workflow — the new RPC handler calls `changes_since_with_context`, but the UI still invokes only `sync_calculate_delta` and `sync_execute`, so AC1 remains non-functional through the existing user sync path. [hifimule-daemon/src/rpc.rs:213]
-- [x] [Review][Patch] `sync_detect_changes` has no regression tests — `rtk cargo test -p hifimule-daemon sync_detect_changes --no-fail-fast` runs zero tests, leaving the new manifest-context RPC, error mapping, and response contract unverified. [hifimule-daemon/src/rpc.rs:1242]
+- [x] [Review][Patch] `sync_detect_changes` has no regression tests — `cargo test -p hifimule-daemon sync_detect_changes --no-fail-fast` runs zero tests, leaving the new manifest-context RPC, error mapping, and response contract unverified. [hifimule-daemon/src/rpc.rs:1242]
 - [x] [Review][Patch] RPC layer parses Subsonic internals from `ChangeEvent.version` — `handle_sync_detect_changes` splits the literal `subsonic:{id}|{size}|{contentType}|{suffix}` format, moving provider-specific metadata parsing into `rpc.rs` instead of keeping the provider contract explicit and neutral. [hifimule-daemon/src/rpc.rs:1296]
 - [x] [Review][Patch] Missing manifest metadata can still produce false updates — `provider_change_context()` sends `content_type: None` and `suffix: None` for old/current manifest rows, while `song_metadata_changed` treats server-side `Some(contentType)`/`Some(suffix)` as a difference, so legacy rows can still emit spurious `Updated` events. [hifimule-daemon/src/device/mod.rs:100]
 - [x] [Review][Patch] Album 404s are converted into mass delete events — `album_fallback_changes` maps `ProviderError::NotFound` for an album fetch to `Deleted` for every expected song, but a stale/wrong/provider-switched album ID does not prove every track was removed. [hifimule-daemon/src/providers/subsonic.rs:114]

@@ -200,16 +200,16 @@ Add `nativeEvidenceVersion: 1` and validated native observations separately from
 Run from the repository root using its controlled audio build wrapper:
 
 ```sh
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets
-rtk cargo test -p hifimule-lifecycle
-rtk cargo test -p hifimule-i18n
-rtk proxy node --test scripts/tests/*.test.mjs
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback*.py'
-rtk npm run build --prefix hifimule-ui
-rtk cargo fmt --all -- --check
-rtk git diff --check
+node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
+node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets
+cargo test -p hifimule-lifecycle
+cargo test -p hifimule-i18n
+node --test scripts/tests/*.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test_playback*.py'
+npm run build --prefix hifimule-ui
+cargo fmt --all -- --check
+git diff --check
 ```
 
 Run native patch tests and platform build/link checks for each supported target in addition to daemon tests. Serial daemon tests avoid the known shared-vault parallel race. Keep existing clippy warnings distinct from new diagnostics. Build/fixture evidence does not certify physical media-key routing.

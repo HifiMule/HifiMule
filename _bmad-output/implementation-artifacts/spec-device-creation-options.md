@@ -64,22 +64,22 @@ context: []
 
 ## Verification
 
-- From `hifimule-ui`, `rtk proxy node --test tests/initDeviceOptions.test.mjs tests/initDeviceLoading.test.mjs tests/deviceMusicScan.test.mjs tests/deviceSettings.test.mjs` — new and existing regressions pass.
-- From `hifimule-ui`, `rtk npm run build` — TypeScript, localization, production build pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon device_initialize` plus focused manager/settings tests — persistence, validation, and destination lifecycle pass using the required FFmpeg wrapper.
+- From `hifimule-ui`, `node --test tests/initDeviceOptions.test.mjs tests/initDeviceLoading.test.mjs tests/deviceMusicScan.test.mjs tests/deviceSettings.test.mjs` — new and existing regressions pass.
+- From `hifimule-ui`, `npm run build` — TypeScript, localization, production build pass.
+- `npm run build:daemon -- test -p hifimule-daemon device_initialize` plus focused manager/settings tests — persistence, validation, and destination lifecycle pass using the required FFmpeg wrapper.
 - Inspect creation options off/on in normal and compact desktop windows; controls stay reachable and text wraps.
-- `rtk git diff --check` — no whitespace errors.
+- `git diff --check` — no whitespace errors.
 
 ### Execution Results — 2026-10-21
 
 - Focused UI command above: **24 passed**, including all-off defaults, hide/show retention, explicit true/false creation payloads, existing device settings, credential loading, and independent setup scan consent/cancellation.
-- UI `rtk npm run build`: **passed** (TypeScript and Vite production build).
-- `rtk npm run build:daemon -- test -p hifimule-daemon device_initialize`: **7 passed**.
-- `rtk npm run build:daemon -- test -p hifimule-daemon initialize`: **19 passed**, including MSC first-write preferences on an unselected pending target, reconnect, MTP authoritative-cache preferences with failed mirror, and initialization failure behavior.
-- `rtk npm run build:daemon -- test -p hifimule-daemon device_update_manifest`: **2 passed**, including strict validation and preservation of omitted artwork members on editing.
-- `rtk npm run build:daemon -- test -p hifimule-daemon device::tests::pending_`: **4 passed**, covering stale revision, duplicate submission, and removal during commit.
+- UI `npm run build`: **passed** (TypeScript and Vite production build).
+- `npm run build:daemon -- test -p hifimule-daemon device_initialize`: **7 passed**.
+- `npm run build:daemon -- test -p hifimule-daemon initialize`: **19 passed**, including MSC first-write preferences on an unselected pending target, reconnect, MTP authoritative-cache preferences with failed mirror, and initialization failure behavior.
+- `npm run build:daemon -- test -p hifimule-daemon device_update_manifest`: **2 passed**, including strict validation and preservation of omitted artwork members on editing.
+- `npm run build:daemon -- test -p hifimule-daemon device::tests::pending_`: **4 passed**, covering stale revision, duplicate submission, and removal during commit.
 - Broader exploratory `pending_` daemon filter: **36 passed, 1 failed**. The unrelated existing `rpc::tests::reviewed_invalid_or_busy_preparation_preserves_pending_plan` panics in macOS `system-configuration` dynamic store with “Attempted to create a NULL object.” Its code is unchanged by this work.
-- `rtk git diff --check`: **passed**.
+- `git diff --check`: **passed**.
 - Rendered actual creation component with local Shoelace and application styles in an isolated Vite preview at 1280×720 and a 640×480 iframe viewport: defaults and expanded native options inspected; labels/helpers wrap, body scrolls, footer stays reachable. No physical device creation was performed.
 
 ## Review Outcome

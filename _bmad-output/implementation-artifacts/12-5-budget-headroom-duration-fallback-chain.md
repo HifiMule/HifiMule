@@ -41,7 +41,7 @@ What exists today:
 
 7. **Scope: daemon-only; no RPC/UI/i18n/manifest-schema/new-dep changes.** Given this is Story 12.5, when implementation is complete, then it activates budget semantics only in the existing sync-time expansion path. It does **not** add or change RPC methods (`autoFill.setPipeline`, `basket.autoFill` — Story 12.7), any UI (Story 12.6), i18n keys (12.7), manifest serialization (the `BudgetStage` fields already serialize per 12.1/12.2), or `Song`/provider models; and it introduces no new crate dependency. [Source: epics.md#Story-12.5, #Story-12.6, #Story-12.7]
 
-8. **Build & tests green.** Given the workspace builds, when `rtk cargo test -p hifimule-daemon` runs, then all existing tests still pass (baseline: 505 daemon tests from Story 12.4) and the new tests for headroom-vs-capacity reconciliation, live duration target, fallback-reaches-target through the async path, and discriminator routing pass. `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
+8. **Build & tests green.** Given the workspace builds, when `cargo test -p hifimule-daemon` runs, then all existing tests still pass (baseline: 505 daemon tests from Story 12.4) and the new tests for headroom-vs-capacity reconciliation, live duration target, fallback-reaches-target through the async path, and discriminator routing pass. `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
 
 ## Tasks / Subtasks
 
@@ -68,8 +68,8 @@ What exists today:
   - [x] Confirm a default pipeline (no budget refinements) still resolves to the fast path via `expand_auto_fill_slot` (existing `discriminator_default_pipelines_take_fast_path` should remain green).
 
 - [x] **Regression + green build** (AC: 6, 7, 8)
-  - [x] Run `rtk cargo test -p hifimule-daemon`; confirm the 505-test baseline plus the new tests pass with no regressions (especially the 12.1 `auto_fill::pipeline::tests` guarantee tests and 12.4 `fetch` tests).
-  - [x] Run `rtk cargo clippy -p hifimule-daemon --all-targets`; no new warnings.
+  - [x] Run `cargo test -p hifimule-daemon`; confirm the 505-test baseline plus the new tests pass with no regressions (especially the 12.1 `auto_fill::pipeline::tests` guarantee tests and 12.4 `fetch` tests).
+  - [x] Run `cargo clippy -p hifimule-daemon --all-targets`; no new warnings.
   - [x] Confirm no new crate added to `Cargo.toml` and no RPC/UI/manifest files touched.
 
 ## Review Findings
@@ -136,7 +136,7 @@ The fast path (`run_auto_fill_provider`) only knows `max_fill_bytes`; it cannot 
 ### Testing standards
 
 - Pure-engine guarantees are tested in `pipeline.rs::tests` (hand-built `Song` fixtures, no async). Async materialization is tested in `fetch.rs` with a stub `MediaProvider` and `#[tokio::test]`. Put **headroom-vs-capacity reconciliation and live duration/fallback** tests in `fetch.rs` (they exercise the seam where the bug lived); put any pure-ceiling assertions in `pipeline.rs` if needed (the existing ones likely suffice). Mirror existing fixture helpers — do not add mockito or a new provider-mock pattern. [Source: hifimule-daemon/src/auto_fill/fetch.rs tests; hifimule-daemon/src/auto_fill/pipeline.rs:718+]
-- Run via `rtk cargo test -p hifimule-daemon`. Note from 12.1: the sandbox cannot run the *full* suite if mockito/local networking is blocked (`Operation not permitted`); in that case run the targeted modules `rtk cargo test -p hifimule-daemon auto_fill` and report the environment limitation rather than claiming a clean full run.
+- Run via `cargo test -p hifimule-daemon`. Note from 12.1: the sandbox cannot run the *full* suite if mockito/local networking is blocked (`Operation not permitted`); in that case run the targeted modules `cargo test -p hifimule-daemon auto_fill` and report the environment limitation rather than claiming a clean full run.
 
 ### Latest technical context
 
@@ -171,9 +171,9 @@ claude-opus-4-8[1m] (Opus 4.8, 1M context)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 510 passed (505 baseline − 1 removed inert test + 6 new tests).
-- `rtk cargo test -p hifimule-daemon auto_fill` → 53 passed.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched files (`fetch.rs` clean; the pre-existing `field_reassign_with_default` at `rpc.rs:7685-7686` is the 12.4 test, not introduced here).
+- `cargo test -p hifimule-daemon` → 510 passed (505 baseline − 1 removed inert test + 6 new tests).
+- `cargo test -p hifimule-daemon auto_fill` → 53 passed.
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched files (`fetch.rs` clean; the pre-existing `field_reassign_with_default` at `rpc.rs:7685-7686` is the 12.4 test, not introduced here).
 
 ### Completion Notes List
 

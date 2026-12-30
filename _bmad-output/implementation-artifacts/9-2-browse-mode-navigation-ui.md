@@ -117,11 +117,11 @@ so that I can switch between Artists, Albums, Playlists, Genres, Recently Added,
   - [x] Alternatively: `BasketStore.has()` guarding is already provider-side; the AC states add buttons must be *disabled* (not hidden). In `MediaCard.create()`, pass `deviceSelectionEnabled: basketStore.getActiveServerId() !== null && selectedDevicePath !== null`. The cleanest approach: add a module-level `let deviceSelected = false` to `library.ts`, updated when the daemon state reports a selected device; pass it through to `renderGrid()` and `MediaCard.create()`.
 
 - [x] Task 8: Verify TypeScript compilation and render correctness (AC: 1–5)
-  - [x] Run `rtk tsc` from `hifimule-ui/` — must compile with zero errors
+  - [x] Run `tsc` from `hifimule-ui/` — must compile with zero errors
   - [x] Verify: switching mode from Artists to Albums preserves basket contents (check `basketStore.getItems()` is unchanged after switch)
   - [x] Verify: cache keys include browseMode — e.g., after navigating into an artist in Artists mode, switching to Albums mode and back to Artists mode should restore from cache
   - [x] Verify: mode bar shows only modes returned by `browse.listModes` (test with a mock/fake by temporarily hardcoding the mode list)
-  - [x] Run `rtk cargo build` from workspace root to catch any Rust side-effects (there should be none for this story)
+  - [x] Run `cargo build` from workspace root to catch any Rust side-effects (there should be none for this story)
 
 ## Dev Notes
 
@@ -235,8 +235,8 @@ For `BrowseDisplayItem` in MediaCard's basket toggle:
 
 No vitest/jest setup exists in `hifimule-ui/` — do not add a test framework in this story. Verification is via TypeScript compilation and manual smoke-test.
 
-- Run `rtk tsc` from `hifimule-ui/` — must pass with zero type errors; this is the primary quality gate
-- After implementing, run `rtk cargo build` from the workspace root to confirm no Rust regressions (expected: zero Rust changes)
+- Run `tsc` from `hifimule-ui/` — must pass with zero type errors; this is the primary quality gate
+- After implementing, run `cargo build` from the workspace root to confirm no Rust regressions (expected: zero Rust changes)
 - Key correctness checks to reason through in code:
   - `state.browseMode` is set before any cache lookup in `loadItems()` — otherwise cache misses on every call
   - `clearNavigationCache()` preserves `state.browseMode` and `state.availableModes` (only reset navigation state, not mode state)
@@ -275,7 +275,7 @@ claude-sonnet-4-6
 - Task 5: `loadModeRoot()` dispatches to mode-specific loaders. Artists/Albums/Genres support pagination (Load More). Playlists returns all in one call. Flat track modes (recentlyAdded, frequentlyPlayed, recentlyPlayed, favorites) use `mapFlatTracks`. Quick-nav bar (`A–Z + #`) now calls `fetchBrowseArtists(letter)` directly; only shown for Artists mode at root with ≥20 items.
 - Task 6: Full hierarchical navigation: `navigateToArtist` → `loadArtistAlbums` (artist albums, no pagination), `navigateToAlbum` → `loadAlbumTracks` (all tracks, no pagination), `navigateToPlaylist` → `loadPlaylistTracks`, `navigateToGenre` → `loadGenreTracks` (paginated). `navigateToBrowseItem()` dispatches by item type. `navigateToCrumb()` slices stack and calls `reloadCurrentLevel()`. Breadcrumb Home button calls `loadModeRoot()`. Cache key includes browse mode for all levels.
 - Task 7: `#browse-mode-bar` div added to `renderMainLayout()` between `<header>` and `#library-content`. `deviceSelected` module-level flag read from `get_daemon_state.selectedDevicePath` in `initLibraryView()`. Genre container items (`MusicGenre` type) always pass `deviceSelectionEnabled: false` to MediaCard (Story 9.3 scope). Other items pass `deviceSelected`.
-- Task 8: `rtk tsc` → 0 errors. `rtk cargo build` → 0 errors (2 pre-existing warnings unrelated to this story).
+- Task 8: `tsc` → 0 errors. `cargo build` → 0 errors (2 pre-existing warnings unrelated to this story).
 
 ### File List
 

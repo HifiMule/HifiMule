@@ -17,7 +17,7 @@
 - PCM: at most 500 ms and 1 MiB; consume complete mono/stereo frames.
 - Start/refill: 100 ms or clean short-track EOF. Preparation: 60-second wall budget, cancellable throughout.
 - Preserve bounded worker retirement and shutdown acknowledgement; callbacks must not allocate, block or acquire locks.
-- Prefix shell commands with `rtk`; use the controlled daemon wrapper: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1`.
+- Prefix shell commands with `rtk`; use the controlled daemon wrapper: `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1`.
 - Add a failing behavioral regression before implementation. Do not use source-text checks for UI behavior.
 - Only one implementation subagent edits at a time. No commits or pushes. Parent performs task review and final independent review.
 

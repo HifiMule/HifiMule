@@ -71,10 +71,10 @@ The dedicated endpoint supports Fields, StartIndex, and Limit in the bundled Ope
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon providers::jellyfin::tests` — provider read and mutation tests pass against dedicated endpoint mocks.
-- `rtk npm run build:daemon -- test -p hifimule-daemon test_rpc_sync_calculate_delta_expands_playlist_to_tracks` — sync preparation retains ordered playlist metadata.
-- `rtk npm run build:daemon -- test -p hifimule-daemon ordered_playlist_tracks_round_trip_duplicates_separately_from_metadata` — plan persistence preserves sequence and repeated entries.
-- `rtk npm run build:daemon -- test -p hifimule-daemon test_generate_m3u` — playlist output and rewrite regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon providers::jellyfin::tests` — provider read and mutation tests pass against dedicated endpoint mocks.
+- `npm run build:daemon -- test -p hifimule-daemon test_rpc_sync_calculate_delta_expands_playlist_to_tracks` — sync preparation retains ordered playlist metadata.
+- `npm run build:daemon -- test -p hifimule-daemon ordered_playlist_tracks_round_trip_duplicates_separately_from_metadata` — plan persistence preserves sequence and repeated entries.
+- `npm run build:daemon -- test -p hifimule-daemon test_generate_m3u` — playlist output and rewrite regressions pass.
 - Run focused new API regressions and any additional affected endpoint-mock tests found during implementation.
 
 **Manual validation:** After implementation and rebuilding, resync the source playlist in the user's app and compare all 91 entries with the supplied JSON. This requires a live user session and is not yet performed. No permission to write mounted-device files or edit server playlists is inferred from this bug report.
@@ -85,9 +85,9 @@ The dedicated endpoint supports Fields, StartIndex, and Limit in the bundled Ope
 - Implemented full and optional window reads through `/Playlists/{id}/Items`, with `MediaSources,ProviderIds`, user scoping, existing authentication, base-path construction and HTTP status errors. Removed the library-based playlist helpers.
 - Provider reads retain only Audio/MusicVideo entries after applying the returned server window; raw API reads retain all entry types and PlaylistItemId for mutation callers. No change to mutation semantics.
 - Direct single-server Jellyfin sync selects dedicated retrieval for playlists while keeping library child retrieval for other containers. Repeated playlist entries remain separate from deduplicated audio transfers.
-- `rtk npm run build:daemon -- test -p hifimule-daemon playlist` — **65 passed**, including API base path/auth/metadata/entry-ID coverage, provider reads and mutations, direct RPC delta order/duplicates, shared plan round-trip and unrelated playlist consumers.
-- `rtk npm run build:daemon -- test -p hifimule-daemon test_generate_m3u` — **11 passed**, including the new non-album-order, repeated-entry and order-only rewrite regression. Existing audio remains unchanged, with no audio adds/deletes in the calculated delta.
-- `rtk git diff --check` — passed. Searches found no remaining old playlist-library helper references or affected library-endpoint playlist mocks.
+- `npm run build:daemon -- test -p hifimule-daemon playlist` — **65 passed**, including API base path/auth/metadata/entry-ID coverage, provider reads and mutations, direct RPC delta order/duplicates, shared plan round-trip and unrelated playlist consumers.
+- `npm run build:daemon -- test -p hifimule-daemon test_generate_m3u` — **11 passed**, including the new non-album-order, repeated-entry and order-only rewrite regression. Existing audio remains unchanged, with no audio adds/deletes in the calculated delta.
+- `git diff --check` — passed. Searches found no remaining old playlist-library helper references or affected library-endpoint playlist mocks.
 - The initial provider-module run passed 49/50 tests; the new empty-result fixture needed an explicit query matcher. That fixture was corrected and passes in the 65-test playlist run. Compiler warnings are existing deprecation/dead-code/unused-result warnings in unrelated code.
 - Live Jellyfin and mounted-device validation remains unperformed; normal resync with the rebuilt app is still required to compare the supplied 91-entry playlist. No mounted-device or server data was modified. Review remains pending.
 
@@ -98,7 +98,7 @@ The dedicated endpoint supports Fields, StartIndex, and Limit in the bundled Ope
 - This supersedes the initial assumption that filtering a single returned raw window was sufficient. A non-audio prefix no longer yields an empty playback prefix, and successive playable windows no longer repeat or skip tracks after filtered entries.
 - Added a full 200-entry first-page regression with a filtered entry, a second raw page, a window spanning both pages, and a subsequent playable window. Added a one-entry raw-page non-audio prefix regression plus zero-limit/no-HTTP checks.
 - Preserved non-success HTTP response bodies in the consolidated raw helper; an existing failure fixture now asserts the diagnostic text survives mapping.
-- `rtk npm run build:daemon -- test -p hifimule-daemon playlist` — **66 passed** after review fixes. `rtk git diff --check` — passed.
+- `npm run build:daemon -- test -p hifimule-daemon playlist` — **66 passed** after review fixes. `git diff --check` — passed.
 - Deliberate limitation: windows rescan from raw offset zero to translate playable offsets. The adjacent ponytail note identifies future raw-cursor metadata as the way to avoid this O(offset) scan without adding state now. Live Jellyfin/device comparison remains unperformed.
 
 ### Review outcome

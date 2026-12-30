@@ -20,7 +20,7 @@ so that the sync engine, auto-fill, and scrobble bridge never depend on server-s
    - Cover art references are `Option<String>` and are separate from item IDs.
 3. Given provider errors are surfaced to callers, when a provider operation fails, then failures are represented by a shared `ProviderError` with HTTP, auth, not found, unsupported capability, deserialization, and catch-all variants.
 4. Given this is Story 8.1, when implementation is complete, then it creates the provider/domain foundation and compile-time tests without migrating existing Jellyfin callers; the full `api.rs` to `JellyfinProvider` adapter and caller migration belongs to Story 8.2.
-5. Given the workspace builds, when `rtk cargo test -p hifimule-daemon` runs, then the new modules compile and unit tests prove the normalization traps that would break Navidrome/Subsonic support.
+5. Given the workspace builds, when `cargo test -p hifimule-daemon` runs, then the new modules compile and unit tests prove the normalization traps that would break Navidrome/Subsonic support.
 
 ## Tasks / Subtasks
 
@@ -51,7 +51,7 @@ so that the sync engine, auto-fill, and scrobble bridge never depend on server-s
   - [x] Do not introduce `jellyfin-sdk` in this story; Story 8.2 owns the Jellyfin adapter decision.
 
 - [x] Verify build and tests (AC: 5)
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
   - [x] If compile errors appear in existing unrelated tests, document them in the story's Dev Agent Record instead of broadening this story's scope.
 
 ## Dev Notes
@@ -105,7 +105,7 @@ so that the sync engine, auto-fill, and scrobble bridge never depend on server-s
 - Test that Jellyfin ticks convert using `ticks / 10_000_000` and do not overflow for realistic audio durations.
 - Test that Subsonic-style durations and kbps values pass through unchanged.
 - Test that `cover_art_id` can differ from `id` and remains preserved.
-- Run `rtk cargo test -p hifimule-daemon` before handing off.
+- Run `cargo test -p hifimule-daemon` before handing off.
 
 ### References
 
@@ -134,7 +134,7 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` - passed, 209 tests.
+- `cargo test -p hifimule-daemon` - passed, 209 tests.
 
 ### Completion Notes List
 

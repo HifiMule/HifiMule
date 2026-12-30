@@ -494,8 +494,8 @@ so that I can build and expand playlists track-by-track without needing to creat
     - `basket.actions.cancel` i18n key already exists in catalog.json — reuse it.
 
 - [x] Task 7: Verify compilation (AC: all)
-  - [x] Run `rtk cargo check` — zero new Rust errors. Rust changes: `browse.search` handler, `playlist.addItems` handler, `api.rs` Jellyfin search fix.
-  - [x] Run `rtk tsc` — zero TypeScript errors. Common pitfalls:
+  - [x] Run `cargo check` — zero new Rust errors. Rust changes: `browse.search` handler, `playlist.addItems` handler, `api.rs` Jellyfin search fix.
+  - [x] Run `tsc` — zero TypeScript errors. Common pitfalls:
     - `fetchBrowseSearch` added to rpc.ts imports in PlaylistCurationView.ts
     - `MediaCard.showItemContextMenu` is `static` — callable directly from library.ts
     - `selectedIds: Set<string>` in `openAddTracksDialog` — type inferred from `new Set<string>()`
@@ -665,7 +665,7 @@ _No blocking issues encountered._
 - Task 4: Replaced `showContextMenu` (artist/album, new-playlist-only) with unified `showItemContextMenu` for all item types. Added `openAddToPlaylistDialog` (uses `playlist.addItems` with entity resolution, not `playlist.addTracks`). Added `handle_playlist_add_items` to rpc.rs. Added context menu to `MediaCard.create()` for Audio items (grid mode) — tracks almost always render as grid cards. Dynamic `await import('../rpc')` pattern maintained.
 - Task 5: Unified `renderListRow()` context menu to single block covering artist/album/track. Both list and grid modes now support the context menu for all three types.
 - Task 6: Updated `PlaylistCurationView.ts` — new import, `isAddingTracks` guard, updated `renderStats()` with "Add tracks" button, `bindEvents()` wiring, `openAddTracksDialog()` with debounced search + multi-select + pessimistic re-fetch. Fixed `sl-checkbox` interaction: Shoelace fires `sl-change` not a bubbling click — added `sl-change` handler on checkbox and guarded row click with `.closest('sl-checkbox')`.
-- Task 7: `rtk cargo check` — 0 new errors. `rtk tsc` — 0 errors.
+- Task 7: `cargo check` — 0 new errors. `tsc` — 0 errors.
 
 ### File List
 
@@ -682,7 +682,7 @@ _No blocking issues encountered._
 - 2026-06-07: Story 11.7 created — add tracks to playlist via browse context menu and curation view ready for dev.
 - 2026-06-07: Story 11.7 implemented — `browse.search` RPC, `fetchBrowseSearch` TS wrapper, 27 i18n additions, unified `showItemContextMenu` + `openAddToPlaylistDialog` (with new `playlist.addItems` RPC for entity resolution) in MediaCard covering all item types in both grid and list mode, "Add tracks" button and search dialog in `PlaylistCurationView`.
 - 2026-06-07: Post-implementation fixes — Jellyfin `search_audio_items` missing `Recursive=true` (returned root folders instead of tracks); `sl-checkbox` requires `sl-change` event not row `click`; context menus unified across artist/album/track replacing the separate `showContextMenu`/`showTrackContextMenu` split.
-- 2026-06-07: Code review — 6 patches applied (new `toast.ts` helper + `playlist.context.added_success`/`no_playlists_yet` wired for AC 3; removed duplicate DOM appends; localized empty-state; `browse.search` empty-query guard; latest-query token + per-search selection reset in Add Tracks dialog). 3 findings deferred, 8 dismissed. `rtk tsc` + `rtk cargo check` clean. Status → done.
+- 2026-06-07: Code review — 6 patches applied (new `toast.ts` helper + `playlist.context.added_success`/`no_playlists_yet` wired for AC 3; removed duplicate DOM appends; localized empty-state; `browse.search` empty-query guard; latest-query token + per-search selection reset in Add Tracks dialog). 3 findings deferred, 8 dismissed. `tsc` + `cargo check` clean. Status → done.
 
 ## Review Findings
 

@@ -147,11 +147,11 @@ Search all `Song` literals when adding a field; a default serde field does not u
 Use the controlled runtime wrapper, **not bare cargo test** (the build guard rejects an unverified runtime):
 
 ```sh
-rtk npm run build:daemon -- test -p hifimule-daemon playback::
-rtk npm run build:daemon -- test -p hifimule-daemon providers::
-rtk npm run build:daemon -- test -p hifimule-daemon
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
-rtk git diff --check
+npm run build:daemon -- test -p hifimule-daemon playback::
+npm run build:daemon -- test -p hifimule-daemon providers::
+npm run build:daemon -- test -p hifimule-daemon
+python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
+git diff --check
 ```
 
 Run focused tests first, then the full daemon suite after shared provider/model/persistence edits. Build actual Windows and Linux daemon targets in addition to macOS; a vendored-library compile or extracted harness does not validate callers/native behavior. Only run UI checks when its contract/files change. Production decoder reference tests need a version-matched FFmpeg executable on PATH or `HIFIMULE_TEST_FFMPEG`, in addition to the controlled linked libraries. Missing fixture/runtime/network permissions are explicit prerequisites, not silent passing skips. Do not copy previous test counts as current evidence.

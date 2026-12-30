@@ -73,17 +73,17 @@ The provider's global collection is requested without a library filter, matching
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon playback::selection` — source validation and bounded fetching tests pass.
-- `rtk cargo test -p hifimule-daemon rpc::playback_selection` — default resolution and start regressions pass.
-- `rtk cargo test -p hifimule-daemon playback::radio` — replenishment/session behavior remains valid.
-- `rtk proxy node --test hifimule-ui/tests/radioDefaults.test.mjs` — default UI behavior passes.
-- `rtk npm run build --prefix hifimule-ui` — TypeScript and production UI build pass.
+- `cargo test -p hifimule-daemon playback::selection` — source validation and bounded fetching tests pass.
+- `cargo test -p hifimule-daemon rpc::playback_selection` — default resolution and start regressions pass.
+- `cargo test -p hifimule-daemon playback::radio` — replenishment/session behavior remains valid.
+- `node --test hifimule-ui/tests/radioDefaults.test.mjs` — default UI behavior passes.
+- `npm run build --prefix hifimule-ui` — TypeScript and production UI build pass.
 
 **Implementation verification (2026-10-01):**
-- Daemon tests ran through `rtk npm run build:daemon -- test -p hifimule-daemon <filter>` because the repository build script requires controlled FFmpeg verification before Cargo. Selection: 21 passed; RPC default resolution: 4 passed; Radio: 37 passed; failed-start session preservation regression: 1 passed.
-- `rtk proxy node --test hifimule-ui/tests/radioDefaults.test.mjs`: 3 passed.
-- `rtk npm run build --prefix hifimule-ui`: passed (existing bundling warnings).
-- `rtk git diff --check`: passed.
+- Daemon tests ran through `npm run build:daemon -- test -p hifimule-daemon <filter>` because the repository build script requires controlled FFmpeg verification before Cargo. Selection: 21 passed; RPC default resolution: 4 passed; Radio: 37 passed; failed-start session preservation regression: 1 passed.
+- `node --test hifimule-ui/tests/radioDefaults.test.mjs`: 3 passed.
+- `npm run build --prefix hifimule-ui`: passed (existing bundling warnings).
+- `git diff --check`: passed.
 - Automatic defaults remain ephemeral; the concrete global source is serialized only with session settings. Added shared translations and native/row error mappings for the music-server requirement.
 
 ## Review Results

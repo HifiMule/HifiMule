@@ -97,7 +97,7 @@ so that multi-server and Auto-Fill syncs stay responsive while respecting my exp
 
 - Extend the existing Mockito and `BlockingFirstWriteDeviceIo` harness near the provider-sync tests in `hifimule-daemon/src/sync.rs`; do not add a test framework.
 - Add focused `sync.rs` regressions for fairness, priority ordering, both retry policies, staging cleanup, and no overlapping writes. Add `rpc.rs` coverage only where priority metadata/delta routing requires it.
-- Run at minimum: `rtk cargo test -p hifimule-daemon test_execute_provider_sync`, targeted new retry/fairness tests, then `rtk cargo test -p hifimule-daemon` and `rtk cargo check -p hifimule-daemon`.
+- Run at minimum: `cargo test -p hifimule-daemon test_execute_provider_sync`, targeted new retry/fairness tests, then `cargo test -p hifimule-daemon` and `cargo check -p hifimule-daemon`.
 
 ### Project Structure Notes
 
@@ -129,9 +129,9 @@ GPT-5 Codex
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
 - Implemented shared multi-server producer staging with one serial writer, explicit/Auto-Fill priority buckets, provider routing, source retry policies, and device-write retry.
-- Validated with `rtk cargo test -p hifimule-daemon` (626 passed), `rtk cargo check -p hifimule-daemon`, and `rtk cargo fmt --check`.
+- Validated with `cargo test -p hifimule-daemon` (626 passed), `cargo check -p hifimule-daemon`, and `cargo fmt --check`.
 - Review patches replaced permit-retaining Auto-Fill buckets with an explicit-phase barrier, completed source retries and priority propagation, preserved failure status, and added deadlock/HTTP retry regressions.
-- Review validation: `rtk cargo test -p hifimule-daemon` (627 passed), `rtk cargo check -p hifimule-daemon`, `rtk cargo fmt --check`, and `rtk git diff --check`.
+- Review validation: `cargo test -p hifimule-daemon` (627 passed), `cargo check -p hifimule-daemon`, `cargo fmt --check`, and `git diff --check`.
 
 ### File List
 

@@ -90,8 +90,8 @@ so that every release artifact is verifiable, installable on clean machines, and
   - [x] In `scripts/smoke-tests/smoke-windows.ps1`, read install location from registry first, then fall back to common locations. Add/update WiX config to write `HKLM\SOFTWARE\HifiMule\InstallDir`.
 
 - [x] **T8: Validate the hardening work** (AC: all)
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
-  - [x] Run `rtk tsc` or `npm run build` in `hifimule-ui` after script/config edits.
+  - [x] Run `cargo test -p hifimule-daemon`.
+  - [x] Run `tsc` or `npm run build` in `hifimule-ui` after script/config edits.
   - [x] Run `node scripts/prepare-sidecar.mjs` from the workspace root and from `hifimule-ui` to prove path handling.
   - [x] If local platform limits prevent full installer verification, document which checks were deferred to GitHub Actions and why.
 
@@ -128,7 +128,7 @@ so that every release artifact is verifiable, installable on clean machines, and
 - Story 7.3 touched `hifimule-daemon/src/device/mod.rs`, `hifimule-daemon/src/device/tests.rs`, `hifimule-daemon/src/rpc.rs`, `hifimule-ui/src/components/BasketSidebar.ts`, and `hifimule-ui/src/components/InitDeviceModal.ts`.
 - Story 7.3 added tests around `cleanup_tmp_files`, empty device names, MTP probe retryability, and storage-aware MTP backend creation. Continue this pattern: small focused tests in existing Rust test modules, not broad integration rewrites.
 - The Story 7.3 review patched freshly initialized MTP manifests missing `storage_id`. Packaging checks in this story must preserve MTP runtime dependency handling; otherwise the UI can look correct locally while installers fail on clean machines.
-- Recent validation baseline from Story 7.3: `rtk cargo test -p hifimule-daemon` passed 198 tests, daemon clippy had 32 pre-existing warnings, and UI TypeScript had no errors. Treat new failures as regressions unless clearly unrelated.
+- Recent validation baseline from Story 7.3: `cargo test -p hifimule-daemon` passed 198 tests, daemon clippy had 32 pre-existing warnings, and UI TypeScript had no errors. Treat new failures as regressions unless clearly unrelated.
 
 ### Project Structure Notes
 
@@ -165,11 +165,11 @@ GPT-5
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon test_boot_volume_device` — 3 boot-volume helper tests passed.
-- `rtk cargo test -p hifimule-daemon` — 202 daemon tests passed.
-- `rtk cmd /c "set PATH=... && npm.cmd run build"` from `hifimule-ui` — TypeScript and Vite production build passed.
-- `rtk cmd /c "set PATH=... && node scripts/prepare-sidecar.mjs"` from repo root — sidecar preparation passed.
-- `rtk cmd /c "set PATH=... && node ..\scripts\prepare-sidecar.mjs"` from `hifimule-ui` — sidecar preparation passed outside sandbox after sandboxed cargo hit `.cargo-lock` access denied.
+- `cargo test -p hifimule-daemon test_boot_volume_device` — 3 boot-volume helper tests passed.
+- `cargo test -p hifimule-daemon` — 202 daemon tests passed.
+- `cmd /c "set PATH=... && npm.cmd run build"` from `hifimule-ui` — TypeScript and Vite production build passed.
+- `cmd /c "set PATH=... && node scripts/prepare-sidecar.mjs"` from repo root — sidecar preparation passed.
+- `cmd /c "set PATH=... && node ..\scripts\prepare-sidecar.mjs"` from `hifimule-ui` — sidecar preparation passed outside sandbox after sandboxed cargo hit `.cargo-lock` access denied.
 - PowerShell JSON/XML parse checks passed for `tauri.conf.json` and `startup-fragment.wxs`.
 
 ### Completion Notes List

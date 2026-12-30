@@ -92,11 +92,11 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon execute_provider_sync` - 6 passed
-- `rtk cargo test -p hifimule-daemon provider_sync_staging_path_component_bounds_long_values` - 1 passed
-- `rtk cargo test -p hifimule-daemon` - 620 passed
-- `rtk cargo check -p hifimule-daemon` - 0 errors, 1 pre-existing dead-code warning
-- `rtk cargo clippy -p hifimule-daemon --all-targets -- -D warnings` - blocked by pre-existing clippy/dead-code warnings outside this story; also surfaced the story dependency placement issue, now fixed
+- `cargo test -p hifimule-daemon execute_provider_sync` - 6 passed
+- `cargo test -p hifimule-daemon provider_sync_staging_path_component_bounds_long_values` - 1 passed
+- `cargo test -p hifimule-daemon` - 620 passed
+- `cargo check -p hifimule-daemon` - 0 errors, 1 pre-existing dead-code warning
+- `cargo clippy -p hifimule-daemon --all-targets -- -D warnings` - blocked by pre-existing clippy/dead-code warnings outside this story; also surfaced the story dependency placement issue, now fixed
 
 ### Completion Notes List
 

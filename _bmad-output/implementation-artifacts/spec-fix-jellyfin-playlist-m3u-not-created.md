@@ -64,9 +64,9 @@ Use the existing relative path already passed to `DeviceIO::write_with_verify` a
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon test_rpc_sync_calculate_delta_expands_playlist_to_tracks --no-fail-fast` -- expected: Jellyfin delta includes playlist metadata and track adds.
-- `rtk cargo test -p hifimule-daemon test_generate_m3u --no-fail-fast` -- expected: M3U generation regressions pass.
-- `rtk cargo test -p hifimule-daemon` -- expected: daemon suite passes.
+- `cargo test -p hifimule-daemon test_rpc_sync_calculate_delta_expands_playlist_to_tracks --no-fail-fast` -- expected: Jellyfin delta includes playlist metadata and track adds.
+- `cargo test -p hifimule-daemon test_generate_m3u --no-fail-fast` -- expected: M3U generation regressions pass.
+- `cargo test -p hifimule-daemon` -- expected: daemon suite passes.
 
 ## Suggested Review Order
 

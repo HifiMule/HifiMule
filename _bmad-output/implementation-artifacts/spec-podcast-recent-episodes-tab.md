@@ -62,9 +62,9 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon --target x86_64-pc-windows-msvc recent_podcast_episodes_` — provider tests pass using the verified FFmpeg runtime.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon --target x86_64-pc-windows-msvc podcast_rpc_returns_typed_show_and_episode_fields` — RPC test passes.
-- `rtk node --test tests/podcastRecents.test.mjs` in `hifimule-ui` — paging and stale-request tests pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon --target x86_64-pc-windows-msvc recent_podcast_episodes_` — provider tests pass using the verified FFmpeg runtime.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon --target x86_64-pc-windows-msvc podcast_rpc_returns_typed_show_and_episode_fields` — RPC test passes.
+- `node --test tests/podcastRecents.test.mjs` in `hifimule-ui` — paging and stale-request tests pass.
 - TypeScript check and Vite build in `hifimule-ui` — successful.
 
 ## Suggested Review Order

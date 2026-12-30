@@ -47,4 +47,4 @@ Set `epic-9` back to `in-progress` and add `9-5-hierarchical-favorites-navigatio
 
 Scope classification: Moderate.
 
-Route to Developer agent for implementation of Story 9.5, using the partial favorite-tree work already present in the working tree. Success criteria are the Story 9.5 acceptance criteria plus `rtk tsc`, `rtk cargo test -p hifimule-daemon`, and manual smoke tests for favorite artist, favorite album, and isolated favorite track cases.
+Route to Developer agent for implementation of Story 9.5, using the partial favorite-tree work already present in the working tree. Success criteria are the Story 9.5 acceptance criteria plus `tsc`, `cargo test -p hifimule-daemon`, and manual smoke tests for favorite artist, favorite album, and isolated favorite track cases.

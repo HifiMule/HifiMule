@@ -53,8 +53,8 @@ so that switching from Jellyfin does not remove core curation workflows.
   - [x] Add provider tests for classic Subsonic capability lists.
   - [x] Add sorting tests for recently added, frequently played, and recently played where implemented.
   - [x] Add album letter filtering tests for Subsonic/Navidrome.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
-  - [x] Run `rtk tsc` from `hifimule-ui`.
+  - [x] Run `cargo test -p hifimule-daemon`.
+  - [x] Run `tsc` from `hifimule-ui`.
   - [x] Manually smoke test against a Navidrome server.
 
 ## Dev Notes
@@ -88,13 +88,13 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- 2026-05-23: `rtk cargo test -p hifimule-daemon providers::subsonic` red phase failed on missing OpenSubsonic history methods/modes and `#` album filtering.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon providers::subsonic` passed: 42 passed.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon` passed: 327 passed.
-- 2026-05-23: `rtk tsc` from `hifimule-ui` could not start because `npx` is not on PATH; repo-local `.\node_modules\.bin\tsc.cmd` passed after approval.
+- 2026-05-23: `cargo test -p hifimule-daemon providers::subsonic` red phase failed on missing OpenSubsonic history methods/modes and `#` album filtering.
+- 2026-05-23: `cargo test -p hifimule-daemon providers::subsonic` passed: 42 passed.
+- 2026-05-23: `cargo test -p hifimule-daemon` passed: 327 passed.
+- 2026-05-23: `tsc` from `hifimule-ui` could not start because `npx` is not on PATH; repo-local `.\node_modules\.bin\tsc.cmd` passed after approval.
 - 2026-05-23: Manual Navidrome smoke test validated by Alexis.
-- 2026-05-23: Review patch verified with `rtk cargo test -p hifimule-daemon providers::subsonic` (43 passed) and `rtk cargo test -p hifimule-daemon` (328 passed).
-- 2026-05-23: Follow-up performance patch changed frequent/recent played retrieval from full `search3` song dumps to `getAlbumList2(type=frequent|recent)` plus targeted `getAlbum` calls; verified with `rtk cargo test -p hifimule-daemon providers::subsonic` (43 passed) and `rtk cargo test -p hifimule-daemon` (328 passed).
+- 2026-05-23: Review patch verified with `cargo test -p hifimule-daemon providers::subsonic` (43 passed) and `cargo test -p hifimule-daemon` (328 passed).
+- 2026-05-23: Follow-up performance patch changed frequent/recent played retrieval from full `search3` song dumps to `getAlbumList2(type=frequent|recent)` plus targeted `getAlbum` calls; verified with `cargo test -p hifimule-daemon providers::subsonic` (43 passed) and `cargo test -p hifimule-daemon` (328 passed).
 
 ### Completion Notes List
 

@@ -496,8 +496,8 @@ so that I can remove specific artists or albums from a playlist without rebuildi
     - The `PlaylistCurationView` replaces `container.innerHTML` on `load()` — the existing playlist grid is overwritten. This is the same pattern used by all `loadX()` functions via `renderGrid()`.
 
 - [x] Task 6: Verify compilation (AC: all)
-  - [x] Run `rtk cargo check` — no new Rust errors (no Rust files changed in this story; verify zero delta).
-  - [x] Run `rtk tsc` — zero TypeScript errors. Common pitfalls to check:
+  - [x] Run `cargo check` — no new Rust errors (no Rust files changed in this story; verify zero delta).
+  - [x] Run `tsc` — zero TypeScript errors. Common pitfalls to check:
     - `PlaylistCurationView` constructor and `load()` method types
     - `onCurate` optional parameter threading through `renderGrid()` → `MediaCard.create()`
     - `(btn as any).dataset?.artist` — verify `any` cast compiles cleanly under strict mode
@@ -776,7 +776,7 @@ claude-sonnet-4-6
 - Updated `renderGrid(items, onCurate?)` and both `renderGrid` call sites in `loadPlaylists()` to pass `openCurationView` when `_supportsPlaylistWrite` is true.
 - Created `PlaylistCurationView` class: loads tracks via `fetchBrowsePlaylist`, renders dual-panel (artist list 40% / album panel flex-1), stats header (track count + duration + bytes), optimistic removal via `playlist.removeTracks` RPC, HTML-escaping via separate `escapeHtml`/`escapeAttr` methods per Story 11.5 review learnings.
 - Added `openCurationView(id, name)` function to library.ts before `loadPlaylists()`: calls `saveScroll()`, mounts the view, on-close invalidates both the specific playlist's track cache and all `playlists:*` cache entries, then restores the playlist list via `loadPlaylists()`.
-- TypeScript: zero errors (`rtk tsc` → "No errors found"). JSON catalog: valid.
+- TypeScript: zero errors (`tsc` → "No errors found"). JSON catalog: valid.
 
 ### File List
 

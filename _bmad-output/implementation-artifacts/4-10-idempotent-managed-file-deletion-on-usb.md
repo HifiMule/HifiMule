@@ -40,7 +40,7 @@ so that stale manifest entries do not turn into noisy sync failures.
   - [x] Add a test proving a real deletion error remains visible.
   - [x] Add a sync cleanup test proving stale manifest entries are removed without failing the operation.
   - [x] Add or update an MTP mock test if missing-object classification is implemented.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ### Review Findings
 
@@ -79,14 +79,14 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon msc_delete_missing_file_is_idempotent` - passed
-- `rtk cargo test -p hifimule-daemon mtp_delete_missing_object_is_idempotent_when_distinguishable` - passed
-- `rtk cargo test -p hifimule-daemon test_execute_sync_removes_manifest_entry_when_managed_file_missing` - passed
-- `rtk cargo test -p hifimule-daemon msc_delete_directory_reports_real_io_error` - passed
-- `rtk cargo test -p hifimule-daemon mtp_delete_generic_failure_remains_visible` - passed
-- `rtk cargo test -p hifimule-daemon test_delete_validation_rejects_unmanaged_relative_path` - passed
-- `rtk cargo test -p hifimule-daemon delete` - passed, 13 tests
-- `rtk cargo test -p hifimule-daemon` - passed, 339 tests
+- `cargo test -p hifimule-daemon msc_delete_missing_file_is_idempotent` - passed
+- `cargo test -p hifimule-daemon mtp_delete_missing_object_is_idempotent_when_distinguishable` - passed
+- `cargo test -p hifimule-daemon test_execute_sync_removes_manifest_entry_when_managed_file_missing` - passed
+- `cargo test -p hifimule-daemon msc_delete_directory_reports_real_io_error` - passed
+- `cargo test -p hifimule-daemon mtp_delete_generic_failure_remains_visible` - passed
+- `cargo test -p hifimule-daemon test_delete_validation_rejects_unmanaged_relative_path` - passed
+- `cargo test -p hifimule-daemon delete` - passed, 13 tests
+- `cargo test -p hifimule-daemon` - passed, 339 tests
 
 ### Completion Notes List
 

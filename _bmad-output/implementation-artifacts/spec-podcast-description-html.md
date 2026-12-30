@@ -55,8 +55,8 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/browse-mode-ui.test.mjs` -- podcast Library checks pass.
-- `rtk node node_modules/typescript/bin/tsc --noEmit` in `hifimule-ui` -- TypeScript check passes.
+- `node --test scripts/tests/browse-mode-ui.test.mjs` -- podcast Library checks pass.
+- `node node_modules/typescript/bin/tsc --noEmit` in `hifimule-ui` -- TypeScript check passes.
 
 ## Suggested Review Order
 

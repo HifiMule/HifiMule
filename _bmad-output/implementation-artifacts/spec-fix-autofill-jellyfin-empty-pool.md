@@ -79,8 +79,8 @@ Returning the real `total_record_count` is safe: both consumers loop on `songs.l
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon jellyfin` -- expected: new + existing Jellyfin tests pass.
-- `rtk cargo clippy -p hifimule-daemon` -- expected: no new warnings.
+- `cargo test -p hifimule-daemon jellyfin` -- expected: new + existing Jellyfin tests pass.
+- `cargo clippy -p hifimule-daemon` -- expected: no new warnings.
 
 ## Suggested Review Order
 

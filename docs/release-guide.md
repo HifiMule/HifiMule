@@ -7,7 +7,7 @@ Releases package the CPUI interface, `hifimule-cpui`. Version 0.23.0 is the last
 ## Updating the FFmpeg dependency
 
 FFmpeg has an independent release lifecycle in `dependencies/ffmpeg-runtime`.
-Initialize recipes with `rtk git submodule update --init --recursive`; its README
+Initialize recipes with `git submodule update --init --recursive`; its README
 documents native builds and dependency releases.
 
 For a dependency bump, publish a new `ffmpeg-<version>-r<revision>` release. Wait
@@ -16,7 +16,7 @@ Update the submodule pointer to that producer commit, align build requirements i
 `hifimule-daemon/audio-runtime.json`, download `release-manifest.json`, and run:
 
 ```bash
-rtk node scripts/pin-audio-runtime.mjs /path/to/release-manifest.json
+node scripts/pin-audio-runtime.mjs /path/to/release-manifest.json
 ```
 
 The generated `hifimule-daemon/audio-runtime-lock.json` pins release, producer
@@ -57,7 +57,7 @@ The required same-host upgrade baseline is `0.23.0`, which the smoke tests downl
 
 Distribution signing is optional. With no platform signing secrets, the workflow produces unsigned Windows artifacts and ad-hoc signed macOS apps and DMGs, and skips only the corresponding trust verification. Every macOS build must pass strict bundle signature verification, sealed-resource checks, and individual daemon and dylib signature verification. `scripts/package-cpui.mjs` signs from the inside out: libraries, daemon and MediaCheck, then the app, before the DMG is made. The same ad-hoc default applies to local builds. When configured, `APPLE_SIGNING_IDENTITY` replaces the ad-hoc signature and turns the hardened runtime on; the app and the DMG are then notarized and stapled. On Windows the interface, the daemon, MediaCheck, the MSI and the setup program are signed; the private FFmpeg DLLs are not. Ad-hoc builds leave the hardened runtime disabled because its library validation rejects the bundled libraries without a shared Team ID. A partial credential set is a configuration error and fails before packaging. Unsigned Windows builds can trigger SmartScreen warnings, and ad-hoc signed macOS builds are not notarized or Developer ID trusted and can trigger Gatekeeper warnings or require an explicit user override. Missing target hardware, provider fixtures or other required results remain blockers.
 
-For a local signed build, set these variables and run `rtk node scripts/package-cpui.mjs`:
+For a local signed build, set these variables and run `node scripts/package-cpui.mjs`:
 
 | Platform | Variables |
 | --- | --- |
@@ -139,14 +139,14 @@ For a local Fedora build, follow the Development Guide, then inspect and extract
 the actual artifact (replace the filename):
 
 ```bash
-rtk rpm -qp --requires target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm
-rtk rpm -qpl target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm
-rtk mkdir -p /tmp/hifimule-rpm-root
-rtk rpm2cpio target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm > /tmp/hifimule-rpm.cpio
+rpm -qp --requires target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm
+rpm -qpl target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm
+mkdir -p /tmp/hifimule-rpm-root
+rpm2cpio target/cpui-package/x86_64-unknown-linux-gnu/out/HifiMule-X.Y.Z-1.x86_64.rpm > /tmp/hifimule-rpm.cpio
 cd /tmp/hifimule-rpm-root
-rtk cpio -idm --no-absolute-filenames < /tmp/hifimule-rpm.cpio
+cpio -idm --no-absolute-filenames < /tmp/hifimule-rpm.cpio
 cd <repository>
-rtk node scripts/linux-audio-runtime.mjs verify-bundle x86_64-unknown-linux-gnu /tmp/hifimule-rpm-root
+node scripts/linux-audio-runtime.mjs verify-bundle x86_64-unknown-linux-gnu /tmp/hifimule-rpm-root
 ```
 
 Use a fresh extraction directory. The verifier checks the daemon RUNPATH,

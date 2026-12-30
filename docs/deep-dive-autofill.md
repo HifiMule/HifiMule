@@ -311,8 +311,8 @@ that builds a Shoelace `<sl-dialog>` imperatively and renders by assigning `inne
 
 ### Verification before changing this area
 ```bash
-rtk cargo test -p hifimule-daemon auto_fill   # pure engine + routing + stage unit tests
-rtk cargo test -p hifimule-daemon             # full suite (device manifest round-trips, DB counters)
+cargo test -p hifimule-daemon auto_fill   # pure engine + routing + stage unit tests
+cargo test -p hifimule-daemon             # full suite (device manifest round-trips, DB counters)
 ```
 For UI/contract changes, also run the UI typecheck/build so the serde mirror stays valid.
 

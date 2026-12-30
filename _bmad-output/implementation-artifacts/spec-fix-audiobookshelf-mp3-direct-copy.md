@@ -69,17 +69,17 @@ Empty direct-play lists intentionally force conversion: repair this preset witho
 
 ## Verification
 
-- Test-first evidence: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon mp3_direct_copy -- --nocapture` initially ran 3 regressions: 1 passed, 2 failed on the empty embedded direct-play list and the reported 128000 bps podcast block, before production edits.
-- Final targeted run: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon mp3_direct_copy` — 4 passed, 0 failed. Log: `target/mp3-direct-copy-targeted.log`.
-- Final full run: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` — 1657 passed, 2 failed, 12 ignored (18.62 seconds). Both failures repeat in unchanged Windows path-policy tests: `sync::tests::music_destination_policy_preserves_other_media_and_inspection_errors` and `sync::tests::selected_music_collisions_keep_one_owner_across_retry_force_and_missing_files`. The expanded shared direct-media compatibility test passed. Log: `target/mp3-direct-copy-tests-final.log`.
+- Test-first evidence: `node scripts/build-daemon.mjs test -p hifimule-daemon mp3_direct_copy -- --nocapture` initially ran 3 regressions: 1 passed, 2 failed on the empty embedded direct-play list and the reported 128000 bps podcast block, before production edits.
+- Final targeted run: `node scripts/build-daemon.mjs test -p hifimule-daemon mp3_direct_copy` — 4 passed, 0 failed. Log: `target/mp3-direct-copy-targeted.log`.
+- Final full run: `node scripts/build-daemon.mjs test -p hifimule-daemon` — 1657 passed, 2 failed, 12 ignored (18.62 seconds). Both failures repeat in unchanged Windows path-policy tests: `sync::tests::music_destination_policy_preserves_other_media_and_inspection_errors` and `sync::tests::selected_music_collisions_keep_one_owner_across_retry_force_and_missing_files`. The expanded shared direct-media compatibility test passed. Log: `target/mp3-direct-copy-tests-final.log`.
 - The direct Node command uses the same controlled audio runtime wrapper as `npm run build:daemon`; npm is unavailable in this host's PATH. Wrapper child processes required approved sandbox escalation.
 - The real Audiobookshelf provider mock covers bps boundary/over-ceiling/unknown/malformed evidence and bitrate overrides in preview; transfer copies byte-identical original MP3, records current source bitrate despite stale planned evidence, and refuses changed over-ceiling media or a lower override before publication. Book/podcast DTO tests cover missing/null/zero/negative/out-of-range/fractional/malformed properties. The shared helper covers channels, sample rate, bit depth and AAC rejection.
-- `rtk git diff --check` — no whitespace errors.
+- `git diff --check` — no whitespace errors.
 - Baseline confirmation: an unchanged archive of `cadc7fe40a29a05a02bc7d1111447bbeccecc0d3` ran 34 music tests: 32 passed and the same two Windows path tests failed. Log: `target/mp3-direct-copy-baseline.log`. Both are recorded in `deferred-work.md`.
 - Independent blind, edge-case and acceptance reviews completed. The migration's later-edit ambiguity was patched by matching the old shipped description as well as its payload. A new regression failed before that patch; acceptance re-review found no actionable deviation. Speculative coverage/style observations were rejected as non-defects or already covered by the shared helpers and existing provider tests.
 - Live-device validation unavailable.
-- Final reviewed unit run: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon` — 1658 passed, the same 2 baseline failures, 12 ignored. All five new regressions passed, including preservation of a later direct-play edit. Log: `target/mp3-direct-copy-reviewed-tests.log`.
-- Final Audiobookshelf contract run: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon --test audiobookshelf_contract` — 5 passed, 0 failed. Log: `target/mp3-direct-copy-contract.log`.
+- Final reviewed unit run: `node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon` — 1658 passed, the same 2 baseline failures, 12 ignored. All five new regressions passed, including preservation of a later direct-play edit. Log: `target/mp3-direct-copy-reviewed-tests.log`.
+- Final Audiobookshelf contract run: `node scripts/build-daemon.mjs test -p hifimule-daemon --test audiobookshelf_contract` — 5 passed, 0 failed. Log: `target/mp3-direct-copy-contract.log`.
 - Local commit attempted but Git could not sign with configured key `6F368F9DB9D4B8AE` (`No secret key`). Changes remain staged; signing configuration was preserved. No push performed.
 
 ## Suggested Review Order

@@ -64,8 +64,8 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon` — expected: affected provider and RPC tests pass.
-- `rtk npm run build --prefix hifimule-ui` — expected: UI type checking and build pass.
+- `cargo test -p hifimule-daemon` — expected: affected provider and RPC tests pass.
+- `npm run build --prefix hifimule-ui` — expected: UI type checking and build pass.
 
 ## Suggested Review Order
 

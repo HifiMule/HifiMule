@@ -145,7 +145,7 @@ So that I can build my basket or a playlist in seconds instead of clicking every
   - [x] The `device-locked` CSS only matches `.basket-toggle-btn`, which grid `MediaCard` buttons have ([MediaCard.ts:89](hifimule-ui/src/components/MediaCard.ts:89)) but the list row's `toggleBtn` ([library.ts:680](hifimule-ui/src/library.ts:680)) does NOT — so list (+) buttons are currently never disabled when no device is selected. AC 7 defines the bulk button as "mirroring per-row (+) behavior"; for the mirror to be true, add `toggleBtn.classList.add('basket-toggle-btn')` to `renderListRow` so both per-row and bulk buttons obey the same rule. (Same 1-line treatment for the curate button is NOT needed — curation is not device-gated.)
 
 - [x] **Task 10: Build gates & manual verification** (AC: all)
-  - [x] `rtk tsc --noEmit` — zero NEW errors. Pre-existing: `tsconfig.json` baseUrl deprecation warning + `MediaCard.ts` TS6133 (`activeContextMenu`) — do not count these, do not "fix" them here.
+  - [x] `tsc --noEmit` — zero NEW errors. Pre-existing: `tsconfig.json` baseUrl deprecation warning + `MediaCard.ts` TS6133 (`activeContextMenu`) — do not count these, do not "fix" them here.
   - [x] `npm run build` — zero new errors.
   - [x] No test framework exists in `hifimule-ui` (no vitest/jest config, no test script in package.json) — do NOT scaffold one in this story. Manually verify instead, in artists AND albums list view:
     1. Checkbox hover/focus reveal; always-visible while selection active.

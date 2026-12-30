@@ -9,8 +9,8 @@ failures and 10 ignored unit tests (including the explicit benchmark). It ran
 serially because the default concurrent suite exposed an existing RPC test race:
 
 ```powershell
-rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
-rtk node scripts/build-daemon.mjs check -p hifimule-daemon
+node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
+node scripts/build-daemon.mjs check -p hifimule-daemon
 ```
 
 Local output: `target/manifest-full-test-serial.log` and `target/manifest-check.log`.
@@ -28,9 +28,9 @@ production fixes. Small limits exercise size boundaries without a 512 MiB alloca
 ## Reproduce the Rust benchmark and inspector fixtures
 
 ```powershell
-rtk node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon --release manifest_codec_benchmark_and_rust_fixtures -- --ignored --nocapture
-rtk node --test scripts/tests/inspect-manifest.test.mjs
-rtk node scripts/inspect-manifest.mjs target/manifest-compression-rust.json.zst
+node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon --release manifest_codec_benchmark_and_rust_fixtures -- --ignored --nocapture
+node --test scripts/tests/inspect-manifest.test.mjs
+node scripts/inspect-manifest.mjs target/manifest-compression-rust.json.zst
 ```
 
 The ignored Rust test generates 45,522 deterministic typed tracks and 45,522
@@ -72,7 +72,7 @@ not the inspector's UTF-8 stdout or source frame.
 The final whitespace check passed using the repository's existing mixed line endings:
 
 ```powershell
-rtk proxy git -c safe.directory=C:/Workspaces/HifiMule -c core.whitespace=cr-at-eol diff --check
+git -c safe.directory=C:/Workspaces/HifiMule -c core.whitespace=cr-at-eol diff --check
 ```
 
 ## Patches following formal review

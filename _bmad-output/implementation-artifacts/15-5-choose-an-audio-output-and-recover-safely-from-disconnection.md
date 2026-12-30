@@ -190,14 +190,14 @@ Exercise production RPC/owner behavior using fake endpoint adapters and determin
 Use the controlled daemon wrapper from the repository root:
 
 ```sh
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets
-rtk proxy node --test scripts/tests/*.test.mjs
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback*.py'
-rtk npm run build --prefix hifimule-ui
-rtk cargo fmt --all -- --check
-rtk git diff --check
+node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1
+node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets
+node --test scripts/tests/*.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test_playback*.py'
+npm run build --prefix hifimule-ui
+cargo fmt --all -- --check
+git diff --check
 ```
 
 Serial daemon tests avoid the known shared-vault parallel race. Use relevant lifecycle/i18n/native proxy regressions when their boundaries change. Record existing clippy warnings separately; do not claim a clean strict gate that did not pass. Extend the existing installed collector/checklist rather than relabel old evidence or build another test-only player. Hardware environments unavailable to an implementer remain explicit outstanding acceptance evidence; they do not prevent writing/running deterministic implementation tests.

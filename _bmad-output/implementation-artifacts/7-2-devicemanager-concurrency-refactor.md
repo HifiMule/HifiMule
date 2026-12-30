@@ -70,7 +70,7 @@ so that multi-device scenarios are reliable and concurrent operations never dead
   - [x] Add a DeviceManager concurrency test that uses `tokio::time::timeout` around concurrent `select_device` and `update_manifest` calls; the test must fail on deadlock.
   - [x] Add an MTP backend serialization test in `device_io.rs` using a mock `MtpHandle` with an atomic in-flight counter; assert max in-flight operations for one backend is 1.
   - [x] If `run_mtp_observer` is hard to test directly because it loops forever, extract a small pure/helper function for one observed device and test `known_ids` insertion rules there.
-  - [x] Run `rtk cargo test` from the repository root.
+  - [x] Run `cargo test` from the repository root.
 
 ### Review Findings
 
@@ -177,7 +177,7 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test` - 195 passed (4 suites, 5.00s)
+- `cargo test` - 195 passed (4 suites, 5.00s)
 
 ### Completion Notes List
 

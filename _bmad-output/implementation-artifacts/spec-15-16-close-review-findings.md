@@ -65,10 +65,10 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/browse-mode-ui.test.mjs scripts/tests/preview-browse-mode.test.mjs` -- expected: all focused regressions pass.
-- `rtk node --test scripts/tests/*.test.mjs` -- expected: all frontend Node regressions pass.
-- `rtk npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite build succeeds with only documented existing warnings.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `node --test scripts/tests/browse-mode-ui.test.mjs scripts/tests/preview-browse-mode.test.mjs` -- expected: all focused regressions pass.
+- `node --test scripts/tests/*.test.mjs` -- expected: all frontend Node regressions pass.
+- `npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite build succeeds with only documented existing warnings.
+- `git diff --check` -- expected: no whitespace errors.
 
 **Results (2026-09-19):** 13 focused tests and 165 full Node tests passed; the production build and diff whitespace check passed. Vite emitted only the documented existing chunk/import warnings.
 

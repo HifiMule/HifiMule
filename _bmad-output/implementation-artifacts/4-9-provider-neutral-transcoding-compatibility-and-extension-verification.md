@@ -55,7 +55,7 @@ so that the device never receives unplayable media.
   - [x] Add tests for skipped incompatible direct downloads.
   - [x] Add tests for skipped tracks when required transcoding cannot be honored.
   - [x] Add tests proving skipped items are excluded from the manifest.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ### Review Findings
 
@@ -96,12 +96,12 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon execute_provider_sync_` - red phase failed before implementation because `execute_provider_sync` lacked active profile input; green phase passed 4 provider-sync tests.
-- `rtk cargo test -p hifimule-daemon test_rpc_sync_detect_changes_returns_stable_wire_fields_and_metadata` - passed after aligning the test fixture with album-managed change detection.
-- `rtk cargo test -p hifimule-daemon` - passed, 348 tests.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` - exited successfully; repo still reports existing clippy warning categories.
-- `rtk cargo test -p hifimule-daemon` - passed after review fixes, 349 tests.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` - exited successfully after review fixes; repo still reports existing clippy warning categories.
+- `cargo test -p hifimule-daemon execute_provider_sync_` - red phase failed before implementation because `execute_provider_sync` lacked active profile input; green phase passed 4 provider-sync tests.
+- `cargo test -p hifimule-daemon test_rpc_sync_detect_changes_returns_stable_wire_fields_and_metadata` - passed after aligning the test fixture with album-managed change detection.
+- `cargo test -p hifimule-daemon` - passed, 348 tests.
+- `cargo clippy -p hifimule-daemon --all-targets` - exited successfully; repo still reports existing clippy warning categories.
+- `cargo test -p hifimule-daemon` - passed after review fixes, 349 tests.
+- `cargo clippy -p hifimule-daemon --all-targets` - exited successfully after review fixes; repo still reports existing clippy warning categories.
 
 ### Completion Notes List
 

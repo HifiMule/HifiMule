@@ -16,7 +16,7 @@ The release matrix covers Windows x64, Linux x64, macOS x64, and macOS ARM64. Th
 
 ## Native runtime and package sequence
 
-The daemon uses FFmpeg, CPAL, and platform audio libraries. `rtk node scripts/package-cpui.mjs` does the whole sequence for the current platform: it provisions the audio runtime, builds the daemon, MediaCheck and the interface, stages them with their private libraries, then calls cargo-packager, and nfpm for the RPM. Packages are written to `target/cpui-package/<target>/out`. `rtk node scripts/verify-cpui-packages.mjs` opens them and checks programs, libraries, notices and signatures; CI runs both. Platform prerequisites and local commands are in the [Development Guide](./development-guide.md).
+The daemon uses FFmpeg, CPAL, and platform audio libraries. `node scripts/package-cpui.mjs` does the whole sequence for the current platform: it provisions the audio runtime, builds the daemon, MediaCheck and the interface, stages them with their private libraries, then calls cargo-packager, and nfpm for the RPM. Packages are written to `target/cpui-package/<target>/out`. `node scripts/verify-cpui-packages.mjs` opens them and checks programs, libraries, notices and signatures; CI runs both. Platform prerequisites and local commands are in the [Development Guide](./development-guide.md).
 
 ## Upgrading from 0.23 or earlier
 

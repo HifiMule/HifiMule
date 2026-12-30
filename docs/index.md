@@ -128,13 +128,13 @@
 # Prerequisites: Rust 1.99.1, Node.js 26.12.1 + npm 12.2.1, platform audio/MTP libs
 
 # Build daemon
-rtk npm run build:daemon -- build -p hifimule-daemon
+npm run build:daemon -- build -p hifimule-daemon
 
 # Build & run the interface
-rtk cargo run -p hifimule-cpui
+cargo run -p hifimule-cpui
 
 # Run all daemon tests
-rtk npm run build:daemon -- test -p hifimule-daemon
+npm run build:daemon -- test -p hifimule-daemon
 
 # The daemon's port and bearer token are in <app-data>/runtime/owner.json
 ```

@@ -77,8 +77,8 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo check` -- expected: no errors in hifimule-daemon
-- `rtk tsc` -- expected: no TypeScript errors in hifimule-ui
+- `cargo check` -- expected: no errors in hifimule-daemon
+- `tsc` -- expected: no TypeScript errors in hifimule-ui
 
 **Manual checks (if no CLI):**
 - With a device that has synced items and an empty basket: verify sync button is enabled in the sidebar empty-basket view

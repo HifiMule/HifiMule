@@ -108,7 +108,7 @@ This story sits on top of a fully-built, persona-validated daemon pipeline. **Yo
 
 ### Quality gates
 
-17. **Daemon build & tests green.** `rtk cargo test -p hifimule-daemon` passes with no regressions (baseline 510 tests from Story 12.5) plus new tests for: `set_pipeline` (upsert + clears legacy + leaves other servers untouched), `autoFill.setPipeline` round-trip (persist → `get_daemon_state.pipelines` reflects it), legacy device → empty `pipelines` map, and `basket.autoFill`+serverId routing/validation. `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
+17. **Daemon build & tests green.** `cargo test -p hifimule-daemon` passes with no regressions (baseline 510 tests from Story 12.5) plus new tests for: `set_pipeline` (upsert + clears legacy + leaves other servers untouched), `autoFill.setPipeline` round-trip (persist → `get_daemon_state.pipelines` reflects it), legacy device → empty `pipelines` map, and `basket.autoFill`+serverId routing/validation. `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
 
 18. **Frontend builds & typechecks.** `cd hifimule-ui && npx tsc --noEmit` (the project's typecheck; there is no vitest harness) passes with no errors. The full `pnpm build` / `tsc && vite build` succeeds. New camelCase JSON produced by the panel matches the daemon `AutoFillPipeline` serde shape exactly (notably `ref` not `refId`, `kind` lowercase camelCase, `playCount`/`dateCreated` ordering keys).
 
@@ -156,7 +156,7 @@ This story sits on top of a fully-built, persona-validated daemon pipeline. **Yo
   - [x] Add all new `basket.autofill.*` keys (stage labels, advanced labels, source kinds, ordering keys, budget labels, fallback hint, per-server slot readout) to en/fr/es/de in `hifimule-i18n/catalog.json`. Extend, don't rename existing keys.
 
 - [x] **Quality gates** (AC: 17, 18, 19)
-  - [x] `rtk cargo test -p hifimule-daemon` (510 baseline + new) and `rtk cargo clippy -p hifimule-daemon --all-targets` clean.
+  - [x] `cargo test -p hifimule-daemon` (510 baseline + new) and `cargo clippy -p hifimule-daemon --all-targets` clean.
   - [x] `cd hifimule-ui && npx tsc --noEmit` and `pnpm build` succeed.
   - [x] Manual: single-server legacy device unchanged; two servers each get an independent enabled slot; switching servers swaps the panel config; non-selected slot read-locked.
 
@@ -260,8 +260,8 @@ claude-opus-4-8 (Dev Story workflow)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 519 passed (510 baseline + 9 new).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings (only pre-existing vault/device_io/jellyfin dead-code advisories).
+- `cargo test -p hifimule-daemon` → 519 passed (510 baseline + 9 new).
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings (only pre-existing vault/device_io/jellyfin dead-code advisories).
 - `hifimule-ui` `tsc --noEmit` (pinned TS 5.6.3) → clean; `npm run build` (`tsc && vite build`) → success.
 - Caught during dev: the `basket.autoFill` routed subsonic test initially returned 0 tracks — `run_auto_fill_provider` sizes by `bitrate × duration` (≈4.8 MB), not the reported `size`; raised the test budget. Also hardened the per-server slot mutators to NOT fire the basket `update` event, which would otherwise re-enter `refreshAndRender` (infinite loop) and race the in-flight `setPipeline` write.
 

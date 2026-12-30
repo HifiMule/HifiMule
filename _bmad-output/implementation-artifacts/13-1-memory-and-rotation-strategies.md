@@ -48,7 +48,7 @@ This story **activates the Memory stage end-to-end**. Story 12.1 already built t
 
 12. **Backward compatibility & scope.** Given existing devices/manifests, when this story ships, then: a pipeline with a default Memory stage behaves **exactly** as today (zero migration); the legacy fast path (`run_auto_fill_provider`) is untouched; config stays in the manifest and history/rotation state stays in the daemon DB (never mixed — [architecture.md line 922](../../_bmad-output/planning-artifacts/architecture.md)); and the story does **NOT** implement Epic 13 features owned by later stories — best-version/quality ordering (13.2), discovery sources (13.3), rarity draws & pity-timer (13.4 — note `tier` is *recorded* here but pity-timer *consumption* is 13.4), context/encoding-from-goals (13.5), advanced units & promotion (13.6).
 
-13. **Build & tests green.** Given the workspace, when `rtk cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression) and new tests cover: DB upsert/read/prune; cooldown & played-exclusion with populated history (extend the persona suite — Claire already asserts cooldown at [pipeline.rs:788-853](../../hifimule-daemon/src/auto_fill/pipeline.rs#L788-L853)); stable-core partition; repeat-tolerance window scaling (boundaries t=0, t=1, mid); rotation cursor advance + lead-tier shift; `needs_configurable_expansion` for new fields. `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `tsc` + build stay green.
+13. **Build & tests green.** Given the workspace, when `cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression) and new tests cover: DB upsert/read/prune; cooldown & played-exclusion with populated history (extend the persona suite — Claire already asserts cooldown at [pipeline.rs:788-853](../../hifimule-daemon/src/auto_fill/pipeline.rs#L788-L853)); stable-core partition; repeat-tolerance window scaling (boundaries t=0, t=1, mid); rotation cursor advance + lead-tier shift; `needs_configurable_expansion` for new fields. `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `tsc` + build stay green.
 
 ## Tasks / Subtasks
 
@@ -98,7 +98,7 @@ This story **activates the Memory stage end-to-end**. Story 12.1 already built t
   - [x] Add `basket.autofill.stable_core_pct` (+ `_hint`), `basket.autofill.repeat_tolerance` (+ `_hint`), `basket.autofill.tiers` (+ `_hint`, + add/remove labels) to `en`, `fr`, `es`, `de`. Keep parity test green.
 
 - [x] **Full verification** (AC: 13)
-  - [x] `rtk cargo test -p hifimule-daemon` (or targeted `auto_fill::`, `db::`, `device::` if sandbox blocks mockito — see Dev Notes), `rtk cargo clippy -p hifimule-daemon --all-targets`, frontend `rtk tsc` + build.
+  - [x] `cargo test -p hifimule-daemon` (or targeted `auto_fill::`, `db::`, `device::` if sandbox blocks mockito — see Dev Notes), `cargo clippy -p hifimule-daemon --all-targets`, frontend `tsc` + build.
 
 ## Dev Notes
 
@@ -149,7 +149,7 @@ The source brainstorm catalog (idea #25/#26) is not in this checkout; the only s
 
 - **12.2 review deferred two items to Epic 13 that this story now owns:** "`autofill_history` timestamp unit & NULL semantics undefined" → define here: **Unix seconds (i64), NULL `last_synced_at` = never synced, NULL `tier` = untiered**. And the multi-server accessor seam went live in 12.3 — history/rotation must likewise be keyed per server. [Source: 12-2 story Review Findings, deferred items]
 - **12.1 left the engine under a module-level `#![allow(dead_code)]`** with `stable_core_pct`/`repeat_tolerance`/`tiers` reserved and `OrderingKey::Random` a no-op. Consuming these fields is expected; don't strip the blanket allow (other internals stay unused until later 13.x stories).
-- **Sandbox caveat (recurring across Epic 12):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. New tests here are pure engine (`auto_fill::`), in-memory SQLite (`db::`), and serde — run targeted: `rtk cargo test -p hifimule-daemon auto_fill::`, `… db::`. [Source: 12.2/12.6 dev notes]
+- **Sandbox caveat (recurring across Epic 12):** full `cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. New tests here are pure engine (`auto_fill::`), in-memory SQLite (`db::`), and serde — run targeted: `cargo test -p hifimule-daemon auto_fill::`, `… db::`. [Source: 12.2/12.6 dev notes]
 - **Persona suite is the acceptance bar for engine behavior** — Claire (commuter, hates repeats) already asserts cooldown ([pipeline.rs:788-853](../../hifimule-daemon/src/auto_fill/pipeline.rs#L788-L853)) but with hand-built history. Strengthen her test with the new repeat-tolerance dial and stable-core, and avoid `if persona == …` branches — every behavior must emerge from config composition ([pipeline.rs:780-785](../../hifimule-daemon/src/auto_fill/pipeline.rs#L780-L785)).
 
 ### Git intelligence
@@ -190,11 +190,11 @@ claude-opus-4-8 (Opus 4.8, 1M context) — bmad-dev-story workflow.
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → **534 passed** (full suite; includes the new `auto_fill::`, `db::` tests).
-- `rtk cargo test -p hifimule-daemon auto_fill::` → 57 passed; `… db::` → 29 passed; `… sync::` → 66 passed.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → 0 errors; **no new warnings in touched modules** (pre-existing warnings only).
-- `rtk cargo test -p hifimule-i18n` → 6 passed (catalog embeds + parses).
-- Frontend `rtk npx tsc --noEmit` → No errors found; `rtk npm run build` → built green.
+- `cargo test -p hifimule-daemon` → **534 passed** (full suite; includes the new `auto_fill::`, `db::` tests).
+- `cargo test -p hifimule-daemon auto_fill::` → 57 passed; `… db::` → 29 passed; `… sync::` → 66 passed.
+- `cargo clippy -p hifimule-daemon --all-targets` → 0 errors; **no new warnings in touched modules** (pre-existing warnings only).
+- `cargo test -p hifimule-i18n` → 6 passed (catalog embeds + parses).
+- Frontend `npx tsc --noEmit` → No errors found; `npm run build` → built green.
 
 ### Completion Notes List
 

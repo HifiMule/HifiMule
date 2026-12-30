@@ -60,10 +60,10 @@ The test-only identity belongs at the narrow authentication-header boundary. Thi
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon api::tests::` -- expected: all API tests pass with parallel execution.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` -- expected: 993 passed, 6 ignored, zero failures.
-- `rtk npm run build:daemon -- fmt --all -- --check` -- expected: no formatting diff.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon api::tests::` -- expected: all API tests pass with parallel execution.
+- `npm run build:daemon -- test -p hifimule-daemon` -- expected: 993 passed, 6 ignored, zero failures.
+- `npm run build:daemon -- fmt --all -- --check` -- expected: no formatting diff.
+- `git diff --check` -- expected: no whitespace errors.
 
 ## Suggested Review Order
 

@@ -1,5 +1,5 @@
 // Reproducible browser fixture: production modules + Shoelace, mocked Tauri IPC.
-// Run: rtk node scripts/preview-browse-mode.mjs
+// Run: node scripts/preview-browse-mode.mjs
 // Open http://localhost:1422/.browse-preview.html. Ctrl-C removes generated files.
 import { closeSync, openSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';

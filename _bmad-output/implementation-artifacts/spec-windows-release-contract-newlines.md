@@ -63,9 +63,9 @@ Normalize only the workflow text passed to the structural helpers. This keeps YA
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/*.test.mjs` -- expected: all JavaScript contract tests pass.
-- `rtk python -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'` -- expected: playback session evidence tests pass.
-- `rtk python -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'` -- expected: installed evidence tests pass after the adjacent signing change.
+- `node --test scripts/tests/*.test.mjs` -- expected: all JavaScript contract tests pass.
+- `python -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'` -- expected: playback session evidence tests pass.
+- `python -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'` -- expected: installed evidence tests pass after the adjacent signing change.
 
 ## Suggested Review Order
 

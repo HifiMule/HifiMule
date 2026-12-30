@@ -8,7 +8,7 @@ are dedicated to the public domain (CC0-1.0).
 Run from the repository root, substituting each row's encoder options and name:
 
 ```sh
-rtk ffmpeg -hide_banner -loglevel error -y -f lavfi \
+ffmpeg -hide_banner -loglevel error -y -f lavfi \
   -i 'sine=frequency=440:sample_rate=48000:duration=2' -ac 2 \
   -map_metadata -1 -fflags +bitexact -flags:a +bitexact \
   <encoder options> hifimule-daemon/tests/fixtures/<name>
@@ -87,7 +87,7 @@ execution decode them through HifiMule's controlled runtime; system FFmpeg is
 used only to generate assets because AC3 is not an output profile.
 
 ```sh
-rtk ffmpeg -hide_banner -loglevel error -y -f lavfi \
+ffmpeg -hide_banner -loglevel error -y -f lavfi \
   -i 'sine=frequency=440:sample_rate=48000:duration=2' -ac <channels> \
   -map_metadata -1 -fflags +bitexact -flags:a +bitexact \
   -c:a ac3 -b:a 192k hifimule-daemon/tests/fixtures/generated-ac3-<layout>.ac3
@@ -97,7 +97,7 @@ Use channels `1` / layout `mono` and channels `2` / layout `stereo`. For
 `generated-ac3-5point1.ac3`, use the following center-only source and 512 kbps:
 
 ```sh
-rtk ffmpeg -hide_banner -loglevel error -y -f lavfi \
+ffmpeg -hide_banner -loglevel error -y -f lavfi \
   -i 'aevalsrc=0|0|0.2*sin(2*PI*440*t)|0|0|0:s=48000:d=2:c=5.1' \
   -map_metadata -1 -fflags +bitexact -flags:a +bitexact \
   -c:a ac3 -b:a 512k hifimule-daemon/tests/fixtures/generated-ac3-5point1.ac3

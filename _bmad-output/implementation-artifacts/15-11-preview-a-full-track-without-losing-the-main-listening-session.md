@@ -193,12 +193,12 @@ Recommended new focused modules: `playback/session/preview.rs`, `playback/sessio
 Run focused tests first, then shared regressions and the full daemon suite after integration:
 
 ```sh
-rtk npm run build:daemon -- test -p hifimule-daemon playback::
-rtk npm run build:daemon -- test -p hifimule-daemon
-rtk proxy node --test scripts/tests/playback-ui.test.mjs
-rtk npm --prefix hifimule-ui run build
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
-rtk git diff --check
+npm run build:daemon -- test -p hifimule-daemon playback::
+npm run build:daemon -- test -p hifimule-daemon
+node --test scripts/tests/playback-ui.test.mjs
+npm --prefix hifimule-ui run build
+python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
+git diff --check
 ```
 
 Use the controlled runtime build wrapper, not bare cargo tests that bypass its guard. Production decoder fixture generation needs the matching FFmpeg executable (`HIFIMULE_TEST_FFMPEG` where configured) as well as linked libraries. Run actual target builds; library-only cross-compilation does not validate daemon callers. No production tests were run during story preparation, which changes documentation only.

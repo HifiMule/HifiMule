@@ -61,8 +61,8 @@ Example: `[2026-07-12 14:05:33] [Sync] 'What’s That You’re Doing?' size=4039
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon` -- expected: daemon tests, including timestamp-format coverage, pass.
-- `rtk cargo test -p hifimule-ui` -- expected: UI Tauri tests, including timestamp-format coverage, pass.
+- `cargo test -p hifimule-daemon` -- expected: daemon tests, including timestamp-format coverage, pass.
+- `cargo test -p hifimule-ui` -- expected: UI Tauri tests, including timestamp-format coverage, pass.
 
 ## Suggested Review Order
 
