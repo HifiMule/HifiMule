@@ -9,6 +9,7 @@ use crate::state::profiles::{self, BITRATE, FORMATS, LIMITS, Mode};
 use crate::text::Strings;
 use crate::theme;
 use crate::widgets::failure::failure;
+use crate::widgets::fold::fold;
 
 pub const DIALOG: &str = "profiles";
 const DISCARD: &str = "discard-profile";
@@ -244,16 +245,14 @@ fn audio(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
         number(ui, manager, BITRATE, text);
     }
     let mut open = manager.open[0];
-    ui.collapsible(text.get("profiles.limits"))
-        .open(&mut open)
-        .children(|ui| {
-            ui.column().w_fill().gap(12).children(|ui| {
-                hint(ui, &text.get("profiles.unlimited_help"));
-                for key in LIMITS {
-                    number(ui, manager, key, text);
-                }
-            });
+    fold(ui, text.get("profiles.limits"), Some(&mut open), |ui| {
+        ui.column().w_fill().gap(12).children(|ui| {
+            hint(ui, &text.get("profiles.unlimited_help"));
+            for key in LIMITS {
+                number(ui, manager, key, text);
+            }
         });
+    });
     manager.open[0] = open;
 }
 
@@ -303,25 +302,23 @@ fn folders(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
         return;
     };
     let open = &mut manager.open[1];
-    ui.collapsible(text.get("profiles.folders"))
-        .open(open)
-        .children(|ui| {
-            ui.column().w_fill().gap(12).children(|ui| {
-                hint(ui, &text.get("profiles.folders_help"));
-                for (value, label) in [
-                    (&mut draft.music, "basket.device.music_folder"),
-                    (&mut draft.playlists, "basket.device.playlist_folder"),
-                    (&mut draft.audiobooks, "basket.device.audiobook_folder"),
-                    (&mut draft.podcasts, "basket.device.podcast_folder"),
-                ] {
-                    ui.field(text.get(label)).children(|ui| {
-                        ui.text_input(value).w_fill();
-                    });
-                }
-                ui.checkbox(&mut draft.artwork, text.get("profiles.artwork"));
-                hint(ui, &text.get("profiles.artwork_help"));
-            });
+    fold(ui, text.get("profiles.folders"), Some(open), |ui| {
+        ui.column().w_fill().gap(12).children(|ui| {
+            hint(ui, &text.get("profiles.folders_help"));
+            for (value, label) in [
+                (&mut draft.music, "basket.device.music_folder"),
+                (&mut draft.playlists, "basket.device.playlist_folder"),
+                (&mut draft.audiobooks, "basket.device.audiobook_folder"),
+                (&mut draft.podcasts, "basket.device.podcast_folder"),
+            ] {
+                ui.field(text.get(label)).children(|ui| {
+                    ui.text_input(value).w_fill();
+                });
+            }
+            ui.checkbox(&mut draft.artwork, text.get("profiles.artwork"));
+            hint(ui, &text.get("profiles.artwork_help"));
         });
+    });
 }
 
 fn footer(ui: &mut Ui<'_>, manager: &Manager, text: &Strings, actions: &mut Vec<Action>) {

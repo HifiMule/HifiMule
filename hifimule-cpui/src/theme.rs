@@ -27,6 +27,9 @@ pub const BORDER_SOFT: Color = WHITE.alpha(0.08);
 pub const BORDER_FAINT: Color = WHITE.alpha(0.06);
 pub const FILL: Color = WHITE.alpha(0.03);
 pub const FILL_HOVER: Color = WHITE.alpha(0.06);
+/// The same as an opaque color, for the `muted` of toggles and of what folds: there, CPUI fades it
+/// in by setting its opacity, and would end with plain white under white words.
+pub const HOVER: Color = Color::hex(0x2c3344);
 pub const SPLASH_PRIMARY: Color = Color::hex(0x8b5cf6);
 pub const SPLASH_BG: Color = Color::hex(0x1a2336).alpha(0.97);
 const WHITE: Color = Color::hex(0xffffff);

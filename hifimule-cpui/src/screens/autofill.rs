@@ -12,6 +12,7 @@ use crate::state::autofill::{
 use crate::text::Strings;
 use crate::theme;
 use crate::widgets::failure::failure;
+use crate::widgets::fold::fold;
 
 pub const DIALOG: &str = "auto-fill";
 /// The settings scroll, so that the buttons under them are always there.
@@ -120,8 +121,7 @@ fn settings(ui: &mut Ui<'_>, filler: &mut Filler, form: &mut Form<'_>) {
     }
     rule(ui, theme::BORDER_SOFT);
     let mut advanced = filler.advanced;
-    let folded = ui.collapsible(form.t("advanced")).open(&mut advanced);
-    folded.children(|ui| {
+    fold(ui, form.t("advanced"), Some(&mut advanced), |ui| {
         ui.column()
             .w_fill()
             .pt(8)
@@ -405,7 +405,7 @@ fn stage(
     let mut open = filler.open[which as usize];
     let title = form.t(title);
     ui.key(which as usize, |ui| {
-        ui.collapsible(title).open(&mut open).children(|ui| {
+        fold(ui, title, Some(&mut open), |ui| {
             let area = ui.column().w_fill().pt(4).gap(10);
             area.children(|ui| content(ui, filler, form));
         });

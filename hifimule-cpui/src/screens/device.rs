@@ -12,6 +12,7 @@ use crate::state::setup::{Form, ICONS, Purpose, Setup, Stage};
 use crate::text::Strings;
 use crate::theme;
 use crate::widgets::failure::failure;
+use crate::widgets::fold::fold;
 
 pub const DIALOG: &str = "device";
 pub const SCAN_DIALOG: &str = "music-scan";
@@ -343,33 +344,31 @@ pub(super) fn rockbox_fields(
     disabled: bool,
     text: &Strings,
 ) {
-    ui.collapsible(text.get("rockbox.title"))
-        .open(open)
-        .children(|ui| {
-            ui.column()
-                .w_fill()
-                .gap(12)
-                .disabled(disabled)
-                .children(|ui| {
-                    hint(ui, &text.get("rockbox.help"));
-                    ui.checkbox(&mut rockbox.enabled, text.get("rockbox.maintain"));
-                    ui.checkbox(&mut rockbox.import_ratings, text.get("rockbox.ratings"));
-                    hint(ui, &text.get("rockbox.ratings_help"));
-                    ui.field(text.get("rockbox.format")).children(|ui| {
-                        let formats = [
-                            ("4.0".to_owned(), "Rockbox 4.0"),
-                            ("3.15".to_owned(), "Rockbox 3.15"),
-                        ];
-                        ui.select(&mut rockbox.format, &formats).w_fill();
-                    });
-                    let field = ui.field(text.get("rockbox.prefix"));
-                    field
-                        .description(text.get("rockbox.prefix_help"))
-                        .children(|ui| {
-                            ui.text_input(&mut rockbox.path_prefix).w_fill();
-                        });
+    fold(ui, text.get("rockbox.title"), Some(open), |ui| {
+        ui.column()
+            .w_fill()
+            .gap(12)
+            .disabled(disabled)
+            .children(|ui| {
+                hint(ui, &text.get("rockbox.help"));
+                ui.checkbox(&mut rockbox.enabled, text.get("rockbox.maintain"));
+                ui.checkbox(&mut rockbox.import_ratings, text.get("rockbox.ratings"));
+                hint(ui, &text.get("rockbox.ratings_help"));
+                ui.field(text.get("rockbox.format")).children(|ui| {
+                    let formats = [
+                        ("4.0".to_owned(), "Rockbox 4.0"),
+                        ("3.15".to_owned(), "Rockbox 3.15"),
+                    ];
+                    ui.select(&mut rockbox.format, &formats).w_fill();
                 });
-        });
+                let field = ui.field(text.get("rockbox.prefix"));
+                field
+                    .description(text.get("rockbox.prefix_help"))
+                    .children(|ui| {
+                        ui.text_input(&mut rockbox.path_prefix).w_fill();
+                    });
+            });
+    });
 }
 
 pub fn scan_dialog(ui: &mut Ui<'_>, scan: &Scan, text: &Strings, actions: &mut Vec<Action>) {

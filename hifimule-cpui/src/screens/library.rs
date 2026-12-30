@@ -12,6 +12,7 @@ use crate::state::player::Press;
 use crate::state::selection::Selection;
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::fold::fold;
 use crate::widgets::item_row::{DISC, Marks, check, item_row, words};
 use crate::widgets::media_card::{
     artwork, basket_button, curate_button, media_card, playlist_button, playlist_menu,
@@ -295,6 +296,7 @@ pub fn tabs(ui: &mut Ui<'_>, library: &Library, cx: &mut Cx<'_>) {
                 let mut on = library.view == view;
                 let lit = Theme {
                     secondary: theme::PRIMARY,
+                    muted: theme::HOVER,
                     foreground: if on { theme::APP_BG } else { theme::INK },
                     ..ui.theme()
                 };
@@ -321,6 +323,7 @@ fn tab(ui: &mut Ui<'_>, mode: Mode, library: &Library, cx: &mut Cx<'_>) {
         muted_foreground: ink,
         secondary_foreground: ink,
         secondary: theme::ACCENT.alpha(0.09),
+        muted: theme::HOVER,
         ..ui.theme()
     };
     ui.with_theme(small, |ui| {
@@ -585,7 +588,7 @@ fn chapters(ui: &mut Ui<'_>, chapters: &[(f64, f64)], side: f32, text: &Strings)
             text.get("library.books.chapters"),
             chapters.len()
         );
-        ui.collapsible(title).children(|ui| {
+        fold(ui, title, None, |ui| {
             for (index, (start, end)) in chapters.iter().enumerate() {
                 let (number, start, end) = ((index + 1).to_string(), clock(*start), clock(*end));
                 let values = [("number", &*number), ("start", &start), ("end", &end)];

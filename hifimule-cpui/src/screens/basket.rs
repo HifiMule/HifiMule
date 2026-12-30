@@ -16,6 +16,7 @@ use crate::state::servers::Servers;
 use crate::state::sync::Sync;
 use crate::text::Strings;
 use crate::theme;
+use crate::widgets::fold::fold;
 use crate::widgets::long_button::{self, Look, long_button};
 use crate::widgets::media_card::artwork;
 
@@ -813,9 +814,11 @@ fn folder_list(ui: &mut Ui<'_>, found: &Folders, open: &mut bool, text: &Strings
         ..ui.theme()
     };
     ui.with_theme(title, |ui| {
-        ui.collapsible(text.get("basket.device.folders").to_uppercase())
-            .open(open)
-            .children(|ui| {
+        fold(
+            ui,
+            text.get("basket.device.folders").to_uppercase(),
+            Some(open),
+            |ui| {
                 if found.folders.is_empty() {
                     let none = ui.text(text.get("basket.device.no_folders_found"));
                     none.text_size(12.8).text_color(theme::INK_DIM);
@@ -842,7 +845,8 @@ fn folder_list(ui: &mut Ui<'_>, found: &Folders, open: &mut bool, text: &Strings
                         });
                     }
                 });
-            });
+            },
+        );
     });
     let counts = ui.text(format!("{managed} | {others}")).text_size(12);
     counts.text_color(theme::INK_DIM);

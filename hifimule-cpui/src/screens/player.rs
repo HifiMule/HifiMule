@@ -347,6 +347,7 @@ fn opinions(ui: &mut Ui<'_>, bar: &mut Bar<'_>) {
         let lit = Theme {
             control_height: 32.0,
             secondary: theme::ACCENT,
+            muted: theme::HOVER,
             foreground: if on { theme::APP_BG } else { theme::INK },
             ..ui.theme()
         };

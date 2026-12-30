@@ -251,6 +251,7 @@ fn pick_icon(
             let ring = theme::PRIMARY.alpha(if on { 1.0 } else { 0.0 });
             let lit = Theme {
                 secondary: theme::ACCENT.alpha(0.18),
+                muted: theme::HOVER,
                 ..ui.theme()
             };
             let clicked = ui.with_theme(lit, |ui| {

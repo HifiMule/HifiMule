@@ -1,6 +1,7 @@
 //! Pieces shared by the screens.
 
 pub mod failure;
+pub mod fold;
 pub mod item_row;
 pub mod long_button;
 pub mod media_card;
