@@ -15,6 +15,8 @@ pub struct Look {
     pub small: bool,
     /// As wide as there is room for, not as its words are.
     pub wide: bool,
+    /// Its words begin at the left, as in a list, rather than being centered.
+    pub at_start: bool,
     pub enabled: bool,
     pub busy: bool,
 }
@@ -26,6 +28,7 @@ impl Look {
             icon: None,
             small: false,
             wide: true,
+            at_start: false,
             enabled: true,
             busy: false,
         }
@@ -66,7 +69,7 @@ pub fn long_button(ui: &mut Ui<'_>, words: &str, look: Look, room: f32) -> bool 
     let size = if look.small { 13.0 } else { theme.font_size };
     let icon = if look.icon.is_some() { ICON } else { 0.0 };
     let (lines, widest) = lines(words, size, room - SIDES - icon);
-    if lines == 1 {
+    if lines == 1 && !look.at_start {
         let button = ui.button(words).variant(look.kind);
         let button = button.when(look.small, |button| button.small());
         let button = button.when(look.wide, |button| button.w_fill());
@@ -74,7 +77,7 @@ pub fn long_button(ui: &mut Ui<'_>, words: &str, look: Look, room: f32) -> bool 
         let button = button.disabled(!look.enabled).loading(look.busy);
         return button.clicked();
     }
-    let height = lines as f32 * size * 1.35 + 14.0;
+    let height = (lines as f32 * size * 1.35 + 14.0).max(theme.control_height);
     let ink = match look.kind {
         ButtonVariant::Primary => theme.accent_foreground,
         _ => theme.foreground,
@@ -90,7 +93,8 @@ pub fn long_button(ui: &mut Ui<'_>, words: &str, look: Look, room: f32) -> bool 
             let button = ui.button("").variant(look.kind).w_fill().aria_label(words);
             button.disabled(!enabled).clicked()
         });
-        let over = ui.row().fill().px(12).gap(8).center();
+        let over = ui.row().fill().px(12).gap(8).items_center();
+        let over = over.when(!look.at_start, |over| over.justify_center());
         over.children(|ui| {
             if look.busy {
                 ui.spinner().size(size + 2.0);
@@ -99,9 +103,12 @@ pub fn long_button(ui: &mut Ui<'_>, words: &str, look: Look, room: f32) -> bool 
             }
             // The button is named already.
             let told = ui.text(words).text_size(size).text_color(ink);
-            told.text_align(Align::Center)
-                .w(widest)
-                .aria_role(Role::GenericContainer);
+            let told = told.aria_role(Role::GenericContainer);
+            if look.at_start {
+                told.w_fill();
+            } else {
+                told.text_align(Align::Center).w(widest);
+            }
         });
         button
     })

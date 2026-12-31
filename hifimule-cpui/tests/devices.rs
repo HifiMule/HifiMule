@@ -418,3 +418,57 @@ fn a_device_that_cannot_be_looked_at_is_still_set_up() {
     harness.click(Role::Button, "Done");
     over(&mut harness);
 }
+
+/// Those the daemon comes with that have the longest names, and one longer still.
+const LONG: [&str; 4] = [
+    "Modern DAP — Lossless + M4B Audiobooks",
+    "Livres audio / Podcasts — MP3 96 kbit/s",
+    "No Transcoding (Download Original)",
+    "The player in the kitchen that only takes MP3 files of 128 kbps",
+];
+
+/// Shows the manager with long names, and returns how tall each is once nothing of it is cut off.
+fn whole_names(width: u32, height: u32) -> Vec<f32> {
+    let daemon = Arc::new(Fake::default());
+    let more = (0..16).map(|index| profile(&format!("more-{index}"), "Another", "system"));
+    let long = LONG.iter().map(|name| profile(name, name, "system"));
+    let profiles = long.chain(more).collect::<Vec<_>>();
+    (daemon.world.devices.lock().unwrap().profiles).extend(profiles);
+    *daemon.opened_for.lock().unwrap() = Some("profiles");
+    let mut harness = open_library(&daemon, setup(width, height));
+    wait(&mut harness, "the manager", |app| {
+        app.manager().is_some_and(|manager| !manager.busy)
+    });
+    harness.settle();
+    let drawn = harness.snapshot();
+    let tall = LONG.iter().map(|name| {
+        let row = harness.get(Role::Button, name).rect();
+        // Words that go too far reach the edge, where there should be nothing but the ground.
+        let edge = (row.x + row.w) as u32;
+        let ground = drawn.pixels[((row.y as u32 + 1) * drawn.width + edge - 2) as usize];
+        for y in row.y as u32 + 1..(row.y + row.h) as u32 - 1 {
+            for x in edge - 8..edge - 1 {
+                let found = drawn.pixels[(y * drawn.width + x) as usize];
+                assert_eq!(found, ground, "{name} is cut off at {width} x {height}");
+            }
+        }
+        row.h
+    });
+    tall.collect()
+}
+
+#[test]
+fn the_names_of_the_profiles_have_the_room_they_need() {
+    let tall = whole_names(1280, 860);
+    // On one line each, except for the one nobody would expect.
+    assert!(
+        tall[0] == tall[1] && tall[1] == tall[2] && tall[2] < tall[3],
+        "{tall:?}"
+    );
+}
+
+#[test]
+fn in_a_small_window_the_names_of_the_profiles_take_more_lines() {
+    let tall = whole_names(900, 640);
+    assert!(tall[3] > tall[2], "{tall:?}");
+}

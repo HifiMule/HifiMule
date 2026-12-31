@@ -1,6 +1,6 @@
 //! The manager of device profiles: the list at the left, the profile picked beside it.
 
-use cpui::{IconName, Ui};
+use cpui::{ButtonVariant, IconName, Theme, Ui};
 
 use super::device::{hint, rockbox_fields};
 use super::{Action, dialog, rule};
@@ -10,18 +10,27 @@ use crate::text::Strings;
 use crate::theme;
 use crate::widgets::failure::failure;
 use crate::widgets::fold::fold;
+use crate::widgets::long_button::{Look, long_button};
 
 pub const DIALOG: &str = "profiles";
 const DISCARD: &str = "discard-profile";
-const WIDTH: f32 = 860.0;
-const LIST: f32 = 230.0;
+/// Wide enough for the longest name of the profiles that come with the daemon.
+const LIST: f32 = 340.0;
+/// The profile picked, and what is around it and the list.
+const EDITOR: f32 = 620.0;
+/// What stays visible of the window beside the manager.
+const ASIDE: f32 = 40.0;
+/// Beside the names, for the scroll bar.
+const BAR: f32 = 12.0;
 
 pub fn manager(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings, actions: &mut Vec<Action>) {
     if !ui.is_dialog_open(DIALOG) {
         ui.open_dialog(DIALOG);
     }
+    // In a small window, the list gives way and its names take more lines.
+    let width = (LIST + EDITOR).min(ui.window_size().0 - ASIDE);
     let sheet = ui.sheet(DIALOG).title(text.get("profiles.title"));
-    let sheet = sheet.description(text.get("profiles.intro")).size(WIDTH);
+    let sheet = sheet.description(text.get("profiles.intro")).size(width);
     sheet.children(|ui| {
         ui.column().fill().gap(12).children(|ui| {
             if let Some(error) = &manager.error {
@@ -35,7 +44,7 @@ pub fn manager(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings, actions: 
                 }
             }
             ui.row().fill().gap(20).children(|ui| {
-                list(ui, manager, text, actions);
+                list(ui, manager, width - EDITOR, text, actions);
                 ui.scroll().fill().children(|ui| {
                     ui.column().w_fill().pr(12).pb(12).gap(16).children(|ui| {
                         editor(ui, manager, text);
@@ -76,14 +85,18 @@ fn discard(ui: &mut Ui<'_>, manager: &Manager, text: &Strings, actions: &mut Vec
     }
 }
 
-fn list(ui: &mut Ui<'_>, manager: &Manager, text: &Strings, actions: &mut Vec<Action>) {
-    ui.column().w(LIST).h_fill().gap(12).children(|ui| {
+fn list(ui: &mut Ui<'_>, manager: &Manager, width: f32, text: &Strings, actions: &mut Vec<Action>) {
+    let names = Theme {
+        font_size: 14.0,
+        ..ui.theme()
+    };
+    ui.column().w(width).h_fill().gap(12).children(|ui| {
         let new = ui.button(text.get("profiles.new")).icon(IconName::Plus);
         if new.outline().w_fill().disabled(manager.busy).clicked() {
             actions.push(Action::Manage(Next::New));
         }
         ui.scroll().fill().children(|ui| {
-            ui.column().w_fill().gap(4).children(|ui| {
+            ui.column().w_fill().pr(BAR).gap(4).children(|ui| {
                 for (key, system) in [("profiles.custom", false), ("profiles.system", true)] {
                     let mut group = manager.list.iter();
                     if !group.any(|profile| profile.system == system) {
@@ -94,9 +107,18 @@ fn list(ui: &mut Ui<'_>, manager: &Manager, text: &Strings, actions: &mut Vec<Ac
                     for profile in manager.list.iter().filter(|p| p.system == system) {
                         let shown = !manager.creating && manager.id() == profile.id;
                         let row = ui.key(&profile.id, |ui| {
-                            let row = ui.button(&profile.name).w_fill();
-                            let row = if shown { row.primary() } else { row.ghost() };
-                            row.disabled(manager.busy).clicked()
+                            let kind = match shown {
+                                true => ButtonVariant::Primary,
+                                false => ButtonVariant::Ghost,
+                            };
+                            let look = Look {
+                                at_start: true,
+                                enabled: !manager.busy,
+                                ..Look::new(kind)
+                            };
+                            ui.with_theme(names, |ui| {
+                                long_button(ui, &profile.name, look, width - BAR)
+                            })
                         });
                         if row && !shown {
                             actions.push(Action::Manage(Next::Open(profile.id.clone())));
