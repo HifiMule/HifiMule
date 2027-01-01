@@ -231,8 +231,9 @@ export function packagerEnv(target, stage, env = process.env, signing = undefine
     return { ...visible, CI: env.CI ?? "true" };
   }
   if (!target.includes("linux")) return { ...env };
-  // linuxdeploy looks up the libraries of the daemon before they are in place.
-  return { ...env, LD_LIBRARY_PATH: [posix.join(stage, "bundled-libs"), env.LD_LIBRARY_PATH].filter(Boolean).join(":") };
+  // linuxdeploy's bundled strip cannot read newer ELF RELR sections.
+  // It also looks up the daemon's libraries before they are in place.
+  return { ...env, NO_STRIP: "1", LD_LIBRARY_PATH: [posix.join(stage, "bundled-libs"), env.LD_LIBRARY_PATH].filter(Boolean).join(":") };
 }
 
 function run(command, args, options = {}) {

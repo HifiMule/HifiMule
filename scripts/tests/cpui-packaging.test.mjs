@@ -298,6 +298,11 @@ test("the Linux packager finds the private libraries of the daemon", () => {
   assert.equal(packagerEnv("aarch64-apple-darwin", "/stage", {}).LD_LIBRARY_PATH, undefined);
 });
 
+test("Linux AppImage packaging avoids linuxdeploy's outdated strip", () => {
+  assert.equal(packagerEnv(linux, "/stage", {}).NO_STRIP, "1");
+  assert.equal(packagerEnv(mac, "/stage", {}).NO_STRIP, undefined);
+});
+
 test("the network share check is left out only for a local user without administrator rights", () => {
   assert.equal(sharesFolder({}, () => "False\r\n"), false);
   assert.equal(sharesFolder({}, () => "True\r\n"), true);

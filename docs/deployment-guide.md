@@ -18,6 +18,8 @@ The release matrix covers Windows x64, Linux x64, macOS x64, and macOS ARM64. Th
 
 The daemon uses FFmpeg, CPAL, and platform audio libraries. `node scripts/package-cpui.mjs` does the whole sequence for the current platform: it provisions the audio runtime, builds the daemon, MediaCheck and the interface, stages them with their private libraries, then calls cargo-packager, and nfpm for the RPM. Packages are written to `target/cpui-package/<target>/out`. `node scripts/verify-cpui-packages.mjs` opens them and checks programs, libraries, notices and signatures; CI runs both. Platform prerequisites and local commands are in the [Development Guide](./development-guide.md).
 
+On Linux the packaging script sets `NO_STRIP=1` for linuxdeploy: its bundled strip cannot read the RELR sections used by some newer system libraries. When invoking cargo-packager directly for an existing stage, set `NO_STRIP=1` as well; the normal packaging script also supplies the staged library path and pinned AppImage runtime.
+
 ## Upgrading from 0.23 or earlier
 
 Version 0.23.0 is the last one with the Tauri interface. Later versions install over it: same MSI upgrade
