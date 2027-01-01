@@ -33,6 +33,7 @@ storage as ordinary JSON with Node.js 24+. Older builds cannot read migrated sto
 
 ```rust
 pub struct DeviceManifest {
+    pub mode: DeviceMode,                          // "default", "rockbox" or "apple"
     pub device_id: String,                         // UUID v4, generated once on initialize
     pub version: String,                           // manifest schema version
     pub name: Option<String>,                      // human-readable name (max 40 chars)
@@ -58,6 +59,12 @@ pub struct DeviceManifest {
     pub folder_artwork_max_size: Option<u32>,      // longest side of folder.jpg; absent = 512
 }
 ```
+
+`mode` says what the player's firmware expects. A manifest written before it existed decodes as `rockbox` when
+`rockbox.enabled` is true, otherwise as `default`; the other Rockbox settings are kept. A stored `mode` always wins, and
+any other value is refused. Until the mode can be chosen in device setup, turning **Maintain database after sync** on or
+off through `device_initialize` or `device.update_manifest` sets `rockbox` or `default`. Sync does not read `mode` yet:
+it still follows the Rockbox settings. Nothing sets `apple` yet, nor checks that the device is an Apple one.
 
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the

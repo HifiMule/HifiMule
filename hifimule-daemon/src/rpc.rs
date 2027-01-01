@@ -9486,7 +9486,7 @@ async fn handle_device_update_manifest(
                 manifest.folder_artwork = settings;
                 manifest.folder_artwork_max_size = max_size.or(manifest.folder_artwork_max_size);
             }
-            if let Some(settings) = rockbox { manifest.rockbox = settings; }
+            if let Some(settings) = rockbox { manifest.set_rockbox(settings); }
             if let Some(enabled) = reconcile_before_sync {
                 manifest.reconcile_before_sync = enabled;
             }
@@ -9794,7 +9794,7 @@ async fn handle_device_initialize(
         state
             .device_manager
             .update_manifest(|current| {
-                current.rockbox = rockbox.clone();
+                current.set_rockbox(rockbox.clone());
                 current.folder_artwork_max_size = folder_artwork_max_size;
                 current.audiobook_path = book_path;
                 current.podcast_path = podcast_path;
@@ -9805,7 +9805,7 @@ async fn handle_device_initialize(
                 message: e.to_string(),
                 data: None,
             })?;
-        manifest.rockbox = rockbox;
+        manifest.set_rockbox(rockbox);
         manifest.folder_artwork_max_size = folder_artwork_max_size;
         manifest.audiobook_path = audiobook_folder_path;
         manifest.podcast_path = podcast_folder_path;
@@ -12260,6 +12260,18 @@ mod tests {
             assert_eq!((saved.folder_artwork.enabled, saved.thumbnail_size()), (enabled, size));
             let shown = handle_get_daemon_state(&state).await.unwrap();
             assert_eq!(shown["connectedDevices"][0]["folderArtwork"], json!({"enabled": enabled, "maxSize": size}));
+        }
+        for (sent, mode) in [
+            (json!({"enabled": true}), "rockbox"),
+            (json!({"format": "3.15"}), "rockbox"),
+            (json!({"enabled": false, "importRatings": true}), "default"),
+            (json!({"importRatings": false}), "default"),
+        ] {
+            handle_device_update_manifest(&state, Some(json!({"deviceId": "dev-1", "rockbox": sent}))).await.unwrap();
+            let persisted: Value = crate::device::manifest_codec::decode_test_manifest(&std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap()).unwrap();
+            assert_eq!(persisted["mode"], mode, "stored after {sent}");
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            assert_eq!(shown["currentDevice"]["mode"], mode, "shown after {sent}");
         }
         let dirty = updated.transcoding_profile_dirty;
         for value in [true, false] {
@@ -15781,6 +15793,33 @@ mod tests {
                 assert!(manifest.folder_artwork_records.is_empty());
                 assert!(manifest.synced_items.is_empty());
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn device_initialize_stores_the_mode_of_the_rockbox_switch() {
+        for (rockbox, mode) in [
+            (json!({"enabled": true, "format": "3.15"}), crate::device::DeviceMode::Rockbox),
+            (json!({"importRatings": true}), crate::device::DeviceMode::Default),
+            (json!({}), crate::device::DeviceMode::Default),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let pending_id = manager.get_pending_devices_snapshot().await[0].pending_id.clone();
+            let revision = manager.get_destination_snapshot().await.revision;
+            handle_device_initialize(&state, Some(json!({
+                "pendingId": pending_id, "observedDestinationRevision": revision.to_string(),
+                "folderPath": "Music", "profileId": "listener", "name": "Player", "rockbox": rockbox,
+            }))).await.unwrap();
+            let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(persisted.mode, mode, "{rockbox}");
+            assert_eq!(manager.get_current_device().await.unwrap().mode, mode, "{rockbox}");
         }
     }
 

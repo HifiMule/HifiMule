@@ -236,7 +236,7 @@ development_status:
 
   # Epic 18 — iPod Support / Apple device mode (sprint-change-proposal-2026-12-25-ipod-support)
   epic-18: in-progress
-  18-1-persist-device-mode-in-the-manifest: ready-for-dev
+  18-1-persist-device-mode-in-the-manifest: review
   18-2-mode-picker-in-device-setup: ready-for-dev
   18-3-detect-apple-devices-and-gate-apple-mode: ready-for-dev
   18-4-read-the-ipod-itunesdb-in-apple-mode: ready-for-dev

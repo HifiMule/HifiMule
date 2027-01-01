@@ -1,38 +1,49 @@
 ---
-title: "Story 18.1: Persist device mode in the manifest — Result"
+title: "Story 18.1: Persist device mode in the manifest"
 ticket: "18.1"
 status: built
-interactive: false
+interactive: true
 review: medium
-baseline_revision: a13ac255276012cf4cbc53d5d6e6f910cb87bd8e
+baseline_revision: 562ea9b6fc2f39f623da2c3629f74b033e538632
 ---
 
 # Result: Story 18.1 — Persist device mode in the manifest
 
-## Summary
+`DeviceManifest` carries `mode` (`default`, `rockbox`, `apple`). A stored manifest without `mode` takes it from
+`rockbox.enabled`. This replaces the version of 2026-12-25 (562ea9b6), after a merge of `main` (be11b144).
 
-Added `DeviceMode` enum (`default` | `rockbox` | `apple`) and a `mode` field on `DeviceManifest` with serde default of `default`. Extended both compressed and legacy manifest codec decode paths to migrate `rockbox.enabled == true` (without an explicit `mode`) to `mode: "rockbox"`. All 168 device tests pass, including 6 new tests covering default, legacy migration (compressed + uncompressed), explicit-mode precedence, full round-trip of all variants, and the apple stub.
+Changed since that version:
 
-## Changed Files
+- The codec reads the typed manifest and a one-field probe, instead of editing a generic JSON value. The migration of
+  uncompressed manifests is gone, because `main` no longer reads them.
+- `polling_metadata()` includes `mode`. Before, the compact `get_daemon_state` always reported `default`.
+- `device_initialize` and `device.update_manifest` store `mode` together with the Rockbox switch. Before, they stored
+  `default` for a device with Rockbox on, and the migration could not correct it.
 
-- `hifimule-daemon/src/device/mod.rs` — `DeviceMode` enum + `mode` field on `DeviceManifest`; added `mode: Default::default()` to the explicit initializer at line ~2613.
-- `hifimule-daemon/src/device/manifest_codec.rs` — added `mode` to encode destructuring and metadata reconstruction; changed `Stored.manifest` to `serde_json::Value` with legacy migration injected before deserialization; same migration on the uncompressed legacy path.
-- `hifimule-daemon/src/device/tests.rs` — 6 new tests.
-- `hifimule-daemon/src/rpc.rs` — added `mode: Default::default()` to test fixture initializer.
+## Verification & AC Proof
 
-## Verification
+| ID | Implementation | Executed test | Observed result |
+| --- | --- | --- | --- |
+| AC1 | `DeviceMode`, `DeviceManifest.mode` in `hifimule-daemon/src/device/mod.rs` | `a_stored_mode_round_trips_and_wins_over_the_rockbox_switch`, `manifests_without_a_mode_take_it_from_the_rockbox_switch` | pass |
+| AC2 | `decode_with_limit` in `hifimule-daemon/src/device/manifest_codec.rs` | `manifests_without_a_mode_take_it_from_the_rockbox_switch` | pass; format and prefix kept |
+| AC3 | `encode_with_compressed_limit`, `decode_with_limit` | `a_stored_mode_round_trips_and_wins_over_the_rockbox_switch` | pass |
+| AC4 | no refusal of `apple` yet; unknown modes are refused | `unknown_modes_are_refused`, all daemon tests | pass |
+| Mode follows the switch | `DeviceManifest::set_rockbox` | `device_initialize_stores_the_mode_of_the_rockbox_switch`, `device_update_manifest_rpc_persists_metadata_and_folder_changes` | failed before the fix, pass after |
+| Mode in compact state | `polling_metadata` | `compact_daemon_state_preserves_metadata_and_capacity_without_track_records` | failed before the fix, pass after |
 
-- `cargo test -p hifimule-daemon --bin hifimule-daemon device::` → 168 passed, 1 ignored.
-- 13 unrelated failures in `playback::decoder::continuity_tests`, `rpc::tests` (mp3/m4b), and `sync::tests` — confirmed pre-existing on baseline (`git stash` + rerun).
+- Daemon: 1845 tests passed in the main binary and 29 in the other targets, 0 failed, 19 ignored.
+- `node --test scripts/tests/*.test.mjs`: 175 passed, 1 skipped, 0 failed.
+- Clippy on the daemon fails on two errors in files equal to `main`: `src/device_io.rs:1104` and
+  `tests/mediacheck_cli.rs:410`. It reports nothing on the changed lines.
+- NOT VERIFIED: a running daemon with a real device. `hifimule-cpui` tests were not run; its code equals `main`.
 
-## Acceptance Criteria
+## Rulings
 
-1. `DeviceManifest` gains `mode: DeviceMode` serialized as `"default"`, `"rockbox"`, or `"apple"`, defaulting to `default` when absent. — Done.
-2. Legacy manifests with `rockbox.enabled == true` and no `mode` decode as `mode: "rockbox"`, with `rockbox.format` and `rockbox.path_prefix` preserved. — Done (both compressed and uncompressed paths).
-3. New manifests round-trip the mode through the existing atomic manifest codec, including the compressed path. — Done.
-4. Existing manifest tests keep passing unchanged; new tests cover the default, the legacy migration, and the apple rejection path stub. — Done.
+- `mode` follows the Rockbox switch until Story 18.2 - otherwise the two disagree for good once a mode is stored - if
+  wrong, remove `set_rockbox`.
+- Only `rockbox.enabled` selects `rockbox`, not `importRatings` alone - the story names only `enabled` - if wrong,
+  ratings-only devices need a migration in Story 18.2.
 
-## Notes
+## Review
 
-- Scope: manifest schema only. No sync-engine routing (Stories 18.2–18.3).
-- The apple rejection path is a stub — full gating lands in Story 18.3.
+Medium, one independent reviewer, no findings. No findings were rejected.

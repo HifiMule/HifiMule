@@ -51,8 +51,8 @@ pub enum MediaRole {
     Podcast,
 }
 
-/// Device operating mode recorded in the manifest (Story 18.1). Legacy manifests
-/// with `rockbox.enabled == true` migrate to `Rockbox` at decode time.
+/// What the player's firmware expects on the device. A stored manifest without a mode
+/// takes it from `rockbox.enabled` when decoded.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceMode {
@@ -343,6 +343,17 @@ impl DeviceManifest {
         self.dirty || !self.pending_item_ids.is_empty()
     }
 
+    /// The Rockbox switch is still how a mode is chosen, so the two must be stored together:
+    /// once a mode is written, decoding no longer looks at the switch.
+    pub fn set_rockbox(&mut self, settings: crate::rockbox::Settings) {
+        if settings.enabled {
+            self.mode = DeviceMode::Rockbox;
+        } else if self.mode == DeviceMode::Rockbox {
+            self.mode = DeviceMode::Default;
+        }
+        self.rockbox = settings;
+    }
+
     /// The largest side of `folder.jpg`.
     pub fn thumbnail_size(&self) -> u32 {
         self.folder_artwork_max_size
@@ -486,6 +497,7 @@ impl DeviceManifest {
             reconcile_before_sync: self.reconcile_before_sync,
             folder_artwork: self.folder_artwork.clone(),
             folder_artwork_max_size: self.folder_artwork_max_size,
+            mode: self.mode,
             rockbox: self.rockbox.clone(),
             last_sync_at: self.last_sync_at,
             auto_fill: self.auto_fill.clone(),

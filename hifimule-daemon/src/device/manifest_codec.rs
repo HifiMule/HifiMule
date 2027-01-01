@@ -1,6 +1,6 @@
 //! Storage is independent of the RPC/manifest schema: one checksummed Zstd-9
 //! frame containing versioned JSON with named, typed track columns.
-use super::{DeviceManifest, MediaRole, SyncedItem};
+use super::{DeviceManifest, DeviceMode, MediaRole, SyncedItem};
 use anyhow::{Context, Result, bail, ensure};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Serialize};
@@ -89,8 +89,13 @@ struct RowsView<'a> {
 struct Stored {
     format: String,
     storage_version: u32,
-    manifest: serde_json::Value,
+    manifest: Box<serde_json::value::RawValue>,
     synced_items: Rows,
+}
+/// Tells a manifest written before modes existed from one that says `default`.
+#[derive(Deserialize)]
+struct StoredMode {
+    mode: Option<serde::de::IgnoredAny>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -266,29 +271,17 @@ fn decode_with_limit(bytes: &[u8], limit: usize) -> Result<DeviceManifest> {
         "Decoded manifest exceeds {} byte limit",
         limit
     );
-    let mut stored: Stored =
+    let stored: Stored =
         serde_json::from_slice(&json).context("Invalid manifest storage JSON")?;
     if stored.format != FORMAT || stored.storage_version != STORAGE_VERSION {
         bail!("Unsupported manifest storage format/version");
     }
-    // Story 18.1: legacy manifests with rockbox.enabled == true and no explicit
-    // mode field decode as mode: "rockbox".
-    if stored.manifest.get("mode").is_none()
-        && stored
-            .manifest
-            .get("rockbox")
-            .and_then(|r| r.get("enabled"))
-            .and_then(|e| e.as_bool())
-            == Some(true)
-    {
-        stored
-            .manifest
-            .as_object_mut()
-            .expect("manifest is a JSON object")
-            .insert("mode".to_string(), serde_json::json!("rockbox"));
+    let mut manifest: DeviceManifest =
+        serde_json::from_str(stored.manifest.get()).context("Invalid manifest metadata")?;
+    let StoredMode { mode } = serde_json::from_str(stored.manifest.get())?;
+    if mode.is_none() && manifest.rockbox.enabled {
+        manifest.mode = DeviceMode::Rockbox;
     }
-    let mut manifest: DeviceManifest = serde_json::from_value(stored.manifest)
-        .context("Invalid manifest metadata")?;
     ensure!(
         manifest.synced_items.is_empty(),
         "Manifest metadata cannot contain track records"

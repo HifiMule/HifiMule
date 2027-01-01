@@ -521,78 +521,86 @@ fn compressed_codec_rejects_bad_version_count_types_checksum_truncation_and_extr
     assert!(manifest_codec::decode(&unchecked).is_err());
 }
 
-#[test]
-fn device_mode_defaults_when_absent_in_codec_roundtrip() {
-    let mut manifest = make_manifest("mode-default", "Default Mode");
-    manifest.mode = DeviceMode::Default;
-    let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes).unwrap();
-    assert_eq!(decoded.mode, DeviceMode::Default);
+/// Re-encodes `manifest` after editing its stored metadata, as another version would have written it.
+fn stored_frame(
+    manifest: &DeviceManifest,
+    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+) -> Vec<u8> {
+    let raw = zstd::stream::decode_all(manifest_codec::encode(manifest).unwrap().as_slice()).unwrap();
+    let mut wrapper: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    edit(wrapper["manifest"].as_object_mut().unwrap());
+    let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 9).unwrap();
+    encoder.include_checksum(true).unwrap();
+    serde_json::to_writer(&mut encoder, &wrapper).unwrap();
+    encoder.finish().unwrap()
 }
 
 #[test]
-fn device_mode_legacy_rockbox_migration_in_compressed_codec() {
-    // Legacy manifest: rockbox.enabled == true, no mode field.
-    let legacy_json = serde_json::json!({
-        "device_id": "legacy-rb",
-        "version": "1.0",
-        "rockbox": { "enabled": true, "importRatings": false, "format": "4.0", "pathPrefix": "/Music" }
+fn manifests_without_a_mode_take_it_from_the_rockbox_switch() {
+    for (enabled, import_ratings, expected) in [
+        (false, false, DeviceMode::Default),
+        (false, true, DeviceMode::Default),
+        (true, false, DeviceMode::Rockbox),
+        (true, true, DeviceMode::Rockbox),
+    ] {
+        let mut manifest = full_field_codec_manifest();
+        manifest.rockbox = crate::rockbox::Settings {
+            enabled,
+            import_ratings,
+            format: "3.15".into(),
+            path_prefix: "/<HDD0>".into(),
+        };
+        let legacy = stored_frame(&manifest, |metadata| {
+            assert!(metadata.remove("mode").is_some());
+        });
+        let decoded = manifest_codec::decode(&legacy).unwrap();
+        assert_eq!(decoded.mode, expected, "enabled={enabled}");
+        assert_eq!(decoded.rockbox, manifest.rockbox);
+        assert_eq!(decoded.synced_items, manifest.synced_items);
+    }
+    let without_rockbox = stored_frame(&make_manifest("older", "Older"), |metadata| {
+        metadata.remove("mode");
+        metadata.remove("rockbox");
     });
-    let bytes = {
-        let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 9).unwrap();
-        encoder.include_checksum(true).unwrap();
-        serde_json::to_writer(&mut encoder, &serde_json::json!({
-            "format": "hifimule-column-json",
-            "storageVersion": 1,
-            "manifest": legacy_json,
-            "syncedItems": { "count": 0, "columns": {
-                "isAutoFill": [], "mediaRole": [], "providerItemId": [], "name": [],
-                "album": [], "artist": [], "localPath": [], "sizeBytes": [], "syncedAt": [],
-                "originalName": [], "etag": [], "providerAlbumId": [], "providerContentType": [],
-                "providerSuffix": [], "originalBitrate": [], "originalContainer": [],
-                "trackNumber": [], "serverId": []
-            } }
-        })).unwrap();
-        encoder.finish().unwrap()
-    };
-    let decoded = manifest_codec::decode(&bytes).unwrap();
-    assert_eq!(decoded.mode, DeviceMode::Rockbox);
-    assert!(decoded.rockbox.enabled);
-    assert_eq!(decoded.rockbox.format, "4.0");
-    assert_eq!(decoded.rockbox.path_prefix, "/Music");
+    assert_eq!(
+        manifest_codec::decode(&without_rockbox).unwrap().mode,
+        DeviceMode::Default
+    );
 }
 
 #[test]
-fn device_mode_explicit_mode_not_overridden_by_legacy_rockbox() {
-    // When mode is explicitly set, the legacy rockbox.enabled must not override it.
-    let mut manifest = make_manifest("explicit-mode", "Explicit");
-    manifest.mode = DeviceMode::Apple;
-    manifest.rockbox.enabled = true;
-    let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes).unwrap();
-    assert_eq!(decoded.mode, DeviceMode::Apple);
-}
-
-#[test]
-fn device_mode_roundtrips_all_variants_through_compressed_codec() {
-    for mode in [DeviceMode::Default, DeviceMode::Rockbox, DeviceMode::Apple] {
-        let mut manifest = make_manifest("mode-rt", "Roundtrip");
-        manifest.mode = mode;
-        let bytes = manifest_codec::encode(&manifest).unwrap();
-        let decoded = manifest_codec::decode(&bytes).unwrap();
-        assert_eq!(decoded.mode, mode, "mode {mode:?} must round-trip");
+fn a_stored_mode_round_trips_and_wins_over_the_rockbox_switch() {
+    for (mode, name) in [
+        (DeviceMode::Default, "default"),
+        (DeviceMode::Rockbox, "rockbox"),
+        (DeviceMode::Apple, "apple"),
+    ] {
+        for enabled in [false, true] {
+            let mut manifest = make_manifest("mode", "Mode");
+            manifest.mode = mode;
+            manifest.rockbox.enabled = enabled;
+            let bytes = stored_frame(&manifest, |metadata| assert_eq!(metadata["mode"], name));
+            assert_eq!(manifest_codec::decode(&bytes).unwrap().mode, mode);
+        }
     }
 }
 
+/// Story 18.3 adds the refusal of `apple` on other devices; until then only unknown modes are refused.
 #[test]
-fn device_mode_apple_rejection_path_stub() {
-    // Story 18.1 AC4: stub only — full gating lands in Story 18.3.
-    // For now, apple mode is accepted at the schema level (no rejection yet).
-    let mut manifest = make_manifest("apple-stub", "Apple Stub");
-    manifest.mode = DeviceMode::Apple;
-    let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes).unwrap();
-    assert_eq!(decoded.mode, DeviceMode::Apple);
+fn unknown_modes_are_refused() {
+    for mode in [
+        serde_json::json!("ipod"),
+        serde_json::json!("Apple"),
+        serde_json::json!(""),
+        serde_json::json!(1),
+        serde_json::Value::Null,
+    ] {
+        let bytes = stored_frame(&make_manifest("mode", "Mode"), |metadata| {
+            metadata.insert("mode".into(), mode.clone());
+            metadata["rockbox"]["enabled"] = true.into();
+        });
+        assert!(manifest_codec::decode(&bytes).is_err(), "{mode}");
+    }
 }
 
 #[test]
