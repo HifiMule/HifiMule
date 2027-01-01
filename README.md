@@ -40,6 +40,8 @@ HifiMule is a desktop application that bridges self-hosted media servers and por
 
 ## Screenshots
 
+The library, artists and covers shown here are invented.
+
 ### Connect to your media server
 
 ![Jellyfin server detected on the login screen](docs/images/login-jellyfin-detected.png)
@@ -50,18 +52,18 @@ HifiMule is a desktop application that bridges self-hosted media servers and por
 
 ![Artist library with an empty sync basket](docs/images/library-artists-and-basket.png)
 
-![Genre library view with device controls](docs/images/library-genres-view.png)
+![Genre list with a filled basket and device controls](docs/images/library-genres-view.png)
 
 ![Device settings modal](docs/images/device-settings-modal.png)
 
 
-![Sync starting state](docs/images/sync-running-state.png)
+![Sync under way](docs/images/sync-running-state.png)
 
 ### Play albums, preview tracks, and manage upcoming tracks
 
-![Play albums](docs/images/start-playing-album.png)
+![Albums, with a track playing](docs/images/start-playing-album.png)
 
-![Preview track](docs/images/preview-while-playing.png)
+![Track preview](docs/images/preview-while-playing.png)
 
 ![Upcoming tracks](docs/images/upcoming-plays.png)
 

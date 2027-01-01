@@ -226,6 +226,15 @@ CPUI_UPDATE_SNAPSHOTS=1 cargo test -p hifimule-cpui --test looks
 
 Add the name of a test after `-- ` to record only that one. An image that changes without a reason is a bug.
 
+### Images of the README
+
+`hifimule-cpui/tests/readme.rs` draws them from the real screens, with an invented library. Run it on macOS
+after a visible change, look at each image in `docs/images`, and commit them:
+
+```bash
+cargo test -p hifimule-cpui --test readme -- --ignored
+```
+
 ### Test the scripts and the packages
 
 ```bash

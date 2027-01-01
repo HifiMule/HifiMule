@@ -34,6 +34,8 @@ pub struct Fake {
     pub held: Mutex<HashSet<&'static str>>,
     pub calls: Mutex<Vec<(String, Value)>>,
     pub images: Mutex<Vec<String>>,
+    /// Covers in place of the usual ones.
+    pub pictures: Option<fn(&str) -> Vec<u8>>,
     pub links: Mutex<Vec<String>>,
     pub shutdowns: Mutex<Vec<String>>,
     pub tray: Mutex<TraySupport>,
@@ -58,6 +60,7 @@ impl Default for Fake {
             held: Mutex::default(),
             calls: Mutex::default(),
             images: Mutex::default(),
+            pictures: None,
             links: Mutex::default(),
             shutdowns: Mutex::default(),
             tray: Mutex::new(TraySupport::NotApplicable),
@@ -182,6 +185,9 @@ impl Daemon for Fake {
 
     fn image(&self, id: &str) -> Result<Vec<u8>, String> {
         self.images.lock().unwrap().push(id.to_owned());
+        if let Some(pictures) = self.pictures {
+            return Ok(pictures(id));
+        }
         if id.starts_with("artist") {
             return Err("this library has no pictures of artists".into());
         }

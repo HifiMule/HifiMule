@@ -134,6 +134,7 @@ Joins the two: `receive.rs` applies what the workers bring, `act.rs` what the us
 | `podcasts_view.rs` | Podcast shows, their episodes, and what their descriptions may hold. |
 | `queue_page.rs` | What is shown in place of the library: the queue, what was heard, and the state of a radio. |
 | `radio_settings.rs` | What a radio picks its music from. |
+| `readme.rs` | Draws the images of the README. Ignored by default. |
 | `repair.rs` | Repairing a device after a sync that was interrupted. |
 | `screens.rs` | Starting, retrying and the library through the whole window. |
 | `small_windows.rs` | The smallest window there is, in the languages with the longest words. |
