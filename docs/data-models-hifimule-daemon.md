@@ -75,6 +75,9 @@ A device is recognized when it is mounted, not MTP, has an `iPod_Control` folder
 - `iPod_Control/Device/SysInfoExtended` is readable and holds a serial number or FireWire identifier. The model is
   looked up from the serial number, then from `SysInfo`, and may stay unknown.
 - There is no `SysInfoExtended`, and `ModelNumStr` in `iPod_Control/Device/SysInfo` is a model that `rpodlib` knows.
+- There is no `SysInfoExtended`, `SysInfo` names no known model, and `iPod_Control/iTunes/iTunesDB` starts with the
+  header of a music database whose stated length is that of the file. The model stays unknown. A restored iPod has an
+  empty `SysInfo`, so this is how it is recognized.
 
 A damaged `SysInfoExtended` is refused even beside a good `SysInfo`. Files over 1 MiB, or with more than 512 lists, are refused. Recognition only reads,
 once per connection; its result is not stored.

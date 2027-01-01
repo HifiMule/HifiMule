@@ -176,6 +176,8 @@ runs it.
 
 ## Run Tests
 
+Daemon tests write to the log in the data folder. To leave your own alone, set `HIFIMULE_APP_DATA_DIR` to an absolute temporary folder.
+
 ```bash
 # All daemon tests (unit + integration)
 npm run build:daemon -- test -p hifimule-daemon
@@ -544,6 +546,14 @@ The current daemon selects an available loopback port. It checks `127.0.0.1:1914
 - **MTP**: on Linux, ensure `libmtp` is installed and the device is recognized (`mtp-detect`)
 - **Windows MTP**: ensure WPD driver is installed (Device Manager)
 
+**iPod with a large card on macOS.** macOS gives up mounting a FAT32 disk after 20 seconds. Seen on macOS 27.2.1 with a
+1 TB card: its allocation table, about 250 MB, is read at 7 MB/s. `diskutil mount` then fails although
+`diskutil verifyVolume` finds no fault, and the daemon sees nothing in `/Volumes`. This way is not cut short:
+
+```bash
+sudo mkdir -p /Volumes/IPOD && sudo mount -F -t msdos /dev/diskNs2 /Volumes/IPOD
+```
+
 ### Manifest Dirty Flag
 
 If the daemon crashed during sync, the manifest (`.hifimule.json.zst`) can have `"dirty": true`. Use the UI's Repair Modal, shown
@@ -554,7 +564,7 @@ recovery evidence in a JSON export.
 
 ### Building local sync encoders
 
-Initialize the recipe submodule after cloning/updating HifiMule:
+Initialize the submodules after cloning/updating HifiMule:
 
 ```bash
 git submodule update --init --recursive

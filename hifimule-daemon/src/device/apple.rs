@@ -80,11 +80,17 @@ fn detect_apple_device(root: &Path) -> Result<Option<AppleDeviceInfo>> {
     let info = resolve_ipod_info(serial, model_number.as_deref());
     let model = (!matches!(info.model, IpodModel::Invalid | IpodModel::Unknown)).then_some(info);
     if extended.is_none() && model.is_none() {
-        flat?;
-        anyhow::bail!(
-            "there is no SysInfoExtended, and SysInfo names no known model ({})",
-            model_number.as_deref().unwrap_or("none")
-        );
+        // A restored iPod has an empty SysInfo until something fills it.
+        let database = resolve_path(&control, ["iTunes", "iTunesDB"])
+            .context("there is no iTunesDB")
+            .and_then(|path| check_database(&path).context("iTunesDB cannot be used"));
+        if let Err(error) = database {
+            flat?;
+            return Err(error.context(format!(
+                "there is no SysInfoExtended, and SysInfo names no known model ({})",
+                model_number.as_deref().unwrap_or("none")
+            )));
+        }
     }
     Ok(Some(AppleDeviceInfo { model }))
 }
@@ -109,6 +115,23 @@ fn read_extended(path: &Path) -> Result<SysInfoProperties> {
         "it has neither a serial number nor a FireWire identifier"
     );
     Ok(properties)
+}
+
+/// Whether the file is a music database that is all there. Its content is not read.
+fn check_database(path: &Path) -> Result<()> {
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut start = [0; 12];
+    file.read_exact(&mut start)?;
+    let number =
+        |at: usize| u32::from_le_bytes([start[at], start[at + 1], start[at + 2], start[at + 3]]);
+    let (header, total) = (number(4), number(8));
+    ensure!(start.starts_with(b"mhbd"), "it is not a music database");
+    ensure!(
+        header as usize >= start.len() && header <= total && u64::from(total) == size,
+        "it is incomplete"
+    );
+    Ok(())
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>> {
@@ -242,6 +265,43 @@ mod tests {
             );
             assert_eq!(model(&device(&[(EXTENDED, xml.as_bytes())])), Some("A978"));
         }
+    }
+
+    #[test]
+    fn a_whole_itunesdb_identifies_an_ipod_whose_sysinfo_says_nothing() {
+        const DATABASE: &str = "iPod_Control/iTunes/iTunesDB";
+        let database = |magic: &[u8], header: u32, total: u32| {
+            let mut bytes = [magic, &header.to_le_bytes(), &total.to_le_bytes()].concat();
+            bytes.resize(300, 0);
+            bytes
+        };
+        let good = database(b"mhbd", 244, 300);
+        // As on an iPod that was just restored.
+        assert_eq!(model(&device(&[(FLAT, b""), (DATABASE, &good)])), None);
+        assert_eq!(model(&device(&[(DATABASE, &good)])), None);
+        assert_eq!(
+            model(&device(&[(FLAT, b"ModelNumStr: ZZ999"), (DATABASE, &good)])),
+            None
+        );
+        assert_eq!(
+            model(&device(&[(FLAT, b"ModelNumStr: xA146"), (DATABASE, &good)])),
+            Some("A146")
+        );
+        for bad in [
+            vec![],
+            b"mhbd".to_vec(),
+            database(b"xxxx", 244, 300),
+            database(b"mhbd", 244, 301),
+            database(b"mhbd", 244, 299),
+            database(b"mhbd", 301, 300),
+            database(b"mhbd", 0, 300),
+        ] {
+            let root = device(&[(FLAT, b""), (DATABASE, &bad)]);
+            let error = detect_apple_device(root.path()).unwrap_err();
+            assert!(format!("{error:#}").contains("iTunesDB"), "{error:#}");
+        }
+        let root = device(&[(EXTENDED, b"damaged"), (DATABASE, &good)]);
+        assert!(detect_apple_device(root.path()).is_err());
     }
 
     #[test]

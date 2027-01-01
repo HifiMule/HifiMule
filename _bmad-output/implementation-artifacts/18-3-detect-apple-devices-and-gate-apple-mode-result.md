@@ -46,3 +46,14 @@ setup. `get_daemon_state` gives `isAppleDevice` and `appleModel` for each entry 
 Medium, one independent reviewer, one finding, fixed: the nesting check before the plist reader could be passed with
 comments or spaces in tags, and aborted the daemon; it also refused valid files with many empty lists. No findings were
 rejected.
+
+## Correction after a real iPod was connected
+
+A restored iPod (USB product 0x1209) was refused: its `SysInfo` is empty and it has no `SysInfoExtended`. Approved by the
+user: an `iTunesDB` with the header of a music database and the length it states now identifies an iPod, when `SysInfo`
+does not help. The model stays unknown. A damaged `SysInfoExtended` is still refused.
+
+- `a_whole_itunesdb_identifies_an_ipod_whose_sysinfo_says_nothing`: failed before the change, passes after.
+- Daemon: 1857 tests passed in the main binary and 29 in the other targets, 0 failed.
+- The header of the real `iTunesDB` meets the conditions (244 bytes of header, 12,734 in all, as the file).
+- With the iPod connected, the user saw Apple offered in device setup on macOS.
