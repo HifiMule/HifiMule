@@ -266,7 +266,7 @@ fn hub_window() -> Window {
     Window::named("hub")
 }
 
-/// 1280 × 860 where it fits, less on a small screen, as the current UI does.
+/// 1280 × 860 where it fits, less on a small screen.
 fn hub_size(work: (f32, f32)) -> (f32, f32) {
     let fit = |ideal: f32, min: f32, room: f32| ideal.min(room).max(min);
     (

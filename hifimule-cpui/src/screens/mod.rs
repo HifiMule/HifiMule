@@ -213,7 +213,7 @@ fn dialog(
     dismissed && !busy
 }
 
-/// The icon of a server, by the name the current UI saves.
+/// The icon of a server, by the name it is saved under.
 pub fn server_icon(name: &str) -> IconName {
     match name {
         "server" => IconName::Server,

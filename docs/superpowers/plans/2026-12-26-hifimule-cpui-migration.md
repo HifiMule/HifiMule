@@ -2,8 +2,9 @@
 
 Status: **validated on 2026-12-26**, with D1 answered: **GPL-3.0-or-later**. The other
 recommendations in section 2 stand. All seven phases are
-implemented. The candidate installers still have to be built and tried by CI and on real machines, and
-`hifimule-ui` stays until its removal is approved.
+implemented, and `hifimule-ui` was removed on 2027-01-01. This page is kept as the record of the migration;
+where it says what `hifimule-ui` holds or what is left to do, it speaks of the time it was written. Current
+facts are in the [architecture page](../../architecture-hifimule-cpui.md).
 
 ### Phase 1 results
 
@@ -17,6 +18,9 @@ Measured on an Apple M5 Pro, macOS 27.2, release build, window 1280 × 809 at sc
 | Memory, 5,000 albums loaded | 62 MB, against 685 MB |
 | Text and artwork look right | your call: `hifimule-cpui/tests/snapshots/macos` |
 | CI on Windows and Linux | job added, not run yet. Windows compiles and lints cleanly from the Mac, without linking or running; Linux is unverified |
+
+The finished interface was measured again on 2027-01-01, with every WebKit process counted: see the
+architecture page. Use those figures.
 
 Memory is the footprint with the list at the top. The CPUI slice has only the library and the basket, so
 its figure will grow; the artwork cache alone may add up to 64 MB after scrolling. A 120 Hz display

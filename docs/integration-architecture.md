@@ -1,6 +1,6 @@
 # HifiMule — Integration Architecture
 
-**Last Updated:** 2026-12-27 | **Scan depth:** Deep | **Workspace version:** 0.23.0
+**Last Updated:** 2027-01-01 | **Scan depth:** Deep | **Workspace version:** 0.23.0
 
 ## Runtime map
 
@@ -15,7 +15,7 @@ hifimule-cpui: window ← mailbox ← worker threads
                          └─ DeviceIO → MSC filesystem / WPD or libmtp MTP
 ```
 
-The two processes share `hifimule-lifecycle` as a Rust dependency, and `hifimule-i18n` for their words. The interface sends its requests from worker threads and receives the answers through a mailbox that wakes the window. The former Tauri interface, `hifimule-ui`, follows the same contract through native proxy commands.
+The two processes share `hifimule-lifecycle` as a Rust dependency, and `hifimule-i18n` for their words. The interface sends its requests from worker threads and receives the answers through a mailbox that wakes the window.
 
 ## Ownership before requests
 

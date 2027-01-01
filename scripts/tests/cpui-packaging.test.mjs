@@ -11,7 +11,6 @@ import { extractRpm, findInstallers, requirePrograms, sharesFolder } from "../ve
 const root = resolve(import.meta.dirname, "../..");
 // Windows checks text files out with CRLF.
 const read = (path) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
-const tauri = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
 const linux = "x86_64-unknown-linux-gnu";
 const windows = "x86_64-pc-windows-msvc";
 const mac = "aarch64-apple-darwin";
@@ -28,12 +27,12 @@ function stageFor(t, target, libraries) {
   return { target, version: "1.2.3", stage, out: join(stage, "out") };
 }
 
-test("every platform keeps the installed identity of the Tauri application", (t) => {
+test("every platform keeps the installed identity of version 0.23.0", (t) => {
   for (const target of [linux, windows, mac]) {
     const config = packagerConfig(stageFor(t, target, []));
-    assert.equal(config.productName, tauri.productName);
-    assert.equal(config.identifier, tauri.identifier);
-    assert.equal(config.publisher, tauri.bundle.publisher);
+    assert.equal(config.productName, "HifiMule");
+    assert.equal(config.identifier, "hifimule.github.io");
+    assert.equal(config.publisher, "HifiMule Team");
     assert.equal(config.version, "1.2.3");
     assert.deepEqual(config.binaries.map(({ path, main }) => [basename(path), main]), [["hifimule-ui", true]]);
     assert.deepEqual(config.externalBinaries.map((path) => basename(path)), ["hifimule-daemon", "mediacheck"]);
@@ -81,7 +80,7 @@ test("Windows installs the private DLLs beside the programs", (t) => {
   assert.deepEqual(config.formats, ["wix", "nsis"]);
   assert.equal(config.nsis.installMode, "currentUser");
   assert.equal(config.windows.allowDowngrades, true);
-  assert.deepEqual(config.wix.componentGroupRefs, tauri.bundle.windows?.wix?.componentGroupRefs ?? ["StartupRegistryGroup"]);
+  assert.deepEqual(config.wix.componentGroupRefs, ["StartupRegistryGroup"]);
 });
 
 test("Linux packages keep the daemon's private folder, login entry and launcher", (t) => {
@@ -163,7 +162,7 @@ test("the Windows interface does not need the Visual C++ runtime installed", () 
   assert.equal(uiBuildEnv(linux, {}).CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS, undefined);
 });
 
-test("the MSI upgrades the published Tauri MSI", () => {
+test("the MSI upgrades the published 0.23.0 MSI", () => {
   const template = read("hifimule-cpui/packaging/windows/main.wxs");
   // UpgradeCode read from the published HifiMule_0.23.0_x64_en-US.msi.
   assert.match(template, /UpgradeCode="43045E78-2850-5CF5-80B2-554E4CB0AB78"/);
@@ -171,7 +170,7 @@ test("the MSI upgrades the published Tauri MSI", () => {
   assert.doesNotMatch(template, /<ShortcutProperty/, "Warning 1946: the daemon sets the shortcut identity");
 });
 
-test("the setup program stops, registers and removes the daemon like the Tauri one", () => {
+test("the setup program stops, registers and removes the daemon", () => {
   const script = read("hifimule-cpui/packaging/windows/installer.nsi");
   const section = (name) => script.slice(script.indexOf(`Section ${name}`), script.indexOf("SectionEnd", script.indexOf(`Section ${name}`)));
   const install = section("Install"), uninstall = section("Uninstall");
@@ -183,10 +182,31 @@ test("the setup program stops, registers and removes the daemon like the Tauri o
   assert.ok(uninstall.indexOf('hifimule-daemon.exe" --quit') < uninstall.indexOf("Delete "));
   assert.match(uninstall, /DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{PRODUCTNAME\}"/);
   assert.match(uninstall, /DeleteRegValue HKCU "Software\\HifiMule" "InstallDir"/);
-  // The Tauri shortcut sits directly in the Start menu; a second one must not appear beside it.
+  // The shortcut of 0.23.0 sits directly in the Start menu; a second one must not appear beside it.
   assert.doesNotMatch(script, /AppStartMenuFolder/);
   assert.match(script, /CreateShortcut "\$SMPROGRAMS\\\$\{PRODUCTNAME\}\.lnk"/);
   assert.match(script, /ApplicationID::Set "\$SMPROGRAMS\\\$\{PRODUCTNAME\}\.lnk" "\$\{IDENTIFIER\}"/);
+});
+
+test("the MSI starts the daemon at login and waits for it to stop before removing it", () => {
+  const fragment = read("hifimule-cpui/packaging/windows/startup-fragment.wxs");
+  assert.match(fragment, /<RegistryValue[\s\S]*?Name="HifiMule"[\s\S]*?Value="\[INSTALLDIR\]hifimule-daemon\.exe"/);
+  assert.match(fragment, /Id="StopHifiMuleDaemon"[\s\S]*?--quit[\s\S]*?Return="check"/);
+  assert.match(fragment, /Action="StopHifiMuleDaemon" Before="InstallValidate">Installed</);
+  assert.match(fragment, /Id="RegisterHifiMuleShortcutIdentity"[\s\S]*?--set-shortcut-appid[\s\S]*?Return="check"/);
+  assert.match(fragment, /Action="RegisterHifiMuleShortcutIdentity" After="CreateShortcuts">NOT REMOVE</);
+});
+
+test("installed Linux packages start only the daemon at desktop login", () => {
+  const [header, ...lines] = read("hifimule-cpui/packaging/linux/hifimule-daemon.desktop").trim().split("\n");
+  const fields = Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+  assert.equal(header, "[Desktop Entry]");
+  assert.equal(fields.Type, "Application");
+  assert.equal(fields.Exec, "/usr/bin/hifimule-daemon");
+  assert.equal(fields.TryExec, fields.Exec);
+  assert.equal(fields.Terminal, "false");
+  assert.notEqual(fields.Hidden, "true");
+  for (const name of ["OnlyShowIn", "NotShowIn", "DBusActivatable"]) assert.equal(fields[name], undefined, name);
 });
 
 const appleCredentials = { APPLE_SIGNING_IDENTITY: "Developer ID Application: Example (TEAM)", APPLE_ID: "id@example.test", APPLE_PASSWORD: "app-password", APPLE_TEAM_ID: "TEAM" };

@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import test from "node:test";
+import { packagerConfig } from "../package-cpui.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const read = (path) => readFileSync(resolve(root, path), "utf8");
 
-test("all installer configurations include mediacheck as an external console binary", () => {
-  const config = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
-  assert.deepEqual(config.bundle.externalBin, ["sidecars/hifimule-daemon", "sidecars/mediacheck"]);
-  assert.match(read("hifimule-ui/src-tauri/nsis/installer.nsi"), /Copy external binaries\s+\{\{#each binaries\}\}/);
-  assert.match(read("hifimule-ui/src-tauri/wix/main.wxs"), /\{\{#each binaries as \|bin\|/);
+test("all installer configurations include mediacheck as an external console binary", (t) => {
+  const stage = mkdtempSync(join(tmpdir(), "hifimule-mediacheck-"));
+  t.after(() => rmSync(stage, { recursive: true, force: true }));
+  mkdirSync(join(stage, "bundled-libs"));
+  for (const target of ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]) {
+    const config = packagerConfig({ target, version: "1.2.3", stage, out: join(stage, "out") });
+    assert.deepEqual(config.externalBinaries.map((path) => basename(path)), ["hifimule-daemon", "mediacheck"]);
+  }
+  assert.match(read("hifimule-cpui/packaging/windows/installer.nsi"), /\{\{#each binaries\}\}/);
+  assert.match(read("hifimule-cpui/packaging/windows/main.wxs"), /\{\{#each binaries as \|bin\|/);
 });
 
 test("installed runtime command-line verifiers execute mediacheck help with packaged libraries", () => {

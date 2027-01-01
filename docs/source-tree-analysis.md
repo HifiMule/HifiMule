@@ -1,6 +1,6 @@
 # HifiMule — Source Tree Analysis
 
-**Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep | **Version:** 0.23.0
+**Generated:** 2026-05-23 | **Last Updated:** 2027-01-01 | **Scan depth:** Deep | **Version:** 0.23.0
 
 ---
 
@@ -8,20 +8,21 @@
 
 ```
 hifimule/
-├── Cargo.toml                        Workspace root (members: i18n, lifecycle, daemon, CPUI interface, Tauri crate)
+├── Cargo.toml                        Workspace root (members: i18n, lifecycle, daemon, interface)
 ├── Cargo.lock
 ├── .nvmrc                            Node 26.12.1
 ├── scripts/
 │   ├── build-daemon.mjs              Cargo wrapper with per-platform FFmpeg/audio runtime provisioning
 │   ├── package-cpui.mjs              Builds, stages, signs and packages the application
 │   ├── verify-cpui-packages.mjs      Opens the packages and checks their content
-│   ├── run-tauri.mjs                 Wrapper of the former Tauri interface; AppImage runtime
+│   ├── appimage-runtime.mjs          Pinned runtime of the AppImage
+│   ├── staging.mjs                   Folder where programs and private libraries are prepared
 │   ├── prebuilt-audio-runtime.mjs    Pinned prebuilt FFmpeg runtime consumption
 │   ├── windows-audio-runtime.mjs     Windows UCRT64 audio runtime staging
 │   ├── linux-audio-runtime.mjs       Linux audio runtime provisioning
 │   ├── macos-audio-runtime.mjs       macOS audio runtime provisioning
 │   ├── verify-audio-runtime.mjs      Runtime verification
-│   ├── prepare-sidecar.mjs           Copies compiled daemon → ui/src-tauri/sidecars/
+│   ├── prepare-sidecar.mjs           Builds the daemon and MediaCheck, copies them to staging
 │   ├── prepare-draft-release.cjs     Release draft preparation
 │   ├── upload-release-assets.cjs     Uploads verified packages to the draft
 │   └── smoke-tests/                  Smoke test scripts
@@ -66,27 +67,16 @@ hifimule/
 ├── hifimule-lifecycle/           Shared process contract
 │   ├── src/lib.rs (~1,600 lines)    Owner/UI locks, descriptor, health, launch tickets, activation
 │   └── src/bin/lifecycle-owner-probe.rs
-├── hifimule-cpui/                The packaged interface
-│   ├── src/shell/                    Daemon start and discovery, single window, system settings
-│   ├── src/client/                   JSON-RPC and artwork requests on worker threads
-│   ├── src/state/                    Logic without a window, with most of the tests
-│   ├── src/app/                      User actions and daemon answers
-│   ├── src/screens/                  One file per screen or dialog
-│   ├── src/widgets/                  Wrappers over CPUI
-│   ├── packaging/                    Windows and Linux package files
-│   └── tests/                        Screens driven without a display, reference images
-└── hifimule-ui/                  Former Tauri interface, last shipped in 0.23.0
-    ├── package.json                  Shoelace ^2.20, Tauri ~2.12, Vite ^8, TS 6/7 dual
-    ├── src/
-    │   ├── main.ts                   App bootstrap, window/lifecycle orchestration
-    │   ├── rpc.ts (~889 lines)       RPC client via Tauri rpc_proxy
-    │   ├── library.ts (~3,250 lines) Virtualized browse grid
-    │   ├── login.ts                  Server probe/connect, ABS setup
-    │   ├── state/                    basket, playback, autoFill, mediaSyncSelection, syncCapacity, etc.
-    │   └── components/ (26 files)    ServerHub, BasketSidebar, DeviceProfileManager, PlaybackControls, etc.
-    └── src-tauri/
-        ├── Cargo.toml                tauri 2.12, hifimule-lifecycle path dep
-        └── src/lib.rs (~1,460 lines) StartupCoordinator, daemon spawn, rpc_proxy
+├── assets/                       Logo and icon artwork; icons/ holds the program icons of every platform
+└── hifimule-cpui/                The interface
+    ├── src/shell/                    Daemon start and discovery, single window, system settings
+    ├── src/client/                   JSON-RPC and artwork requests on worker threads
+    ├── src/state/                    Logic without a window, with most of the tests
+    ├── src/app/                      User actions and daemon answers
+    ├── src/screens/                  One file per screen or dialog
+    ├── src/widgets/                  Wrappers over CPUI
+    ├── packaging/                    Windows, Linux and macOS package files, login entries
+    └── tests/                        Screens driven without a display, reference images
 ```
 
 ---
@@ -102,7 +92,7 @@ hifimule/
 | `hifimule-daemon/src/playback/` | Daemon-owned playback session, decoder, outputs |
 | `hifimule-cpui/src/state/` | Interface logic: basket, playback, auto-fill, sync |
 | `hifimule-cpui/src/screens/` | Screens and dialogs |
-| `hifimule-ui/` | Former interface; packaging still reads its icons, `Info.plist` and login entries |
+| `hifimule-cpui/packaging/`, `assets/icons/` | Installer templates, login entries, program icons |
 | `hifimule-lifecycle/src/lib.rs` | Cross-process ownership contract |
 | `scripts/` | Build, runtime provisioning, release automation |
 | `.github/workflows/` | CI build matrix, release pipeline, smoke tests |

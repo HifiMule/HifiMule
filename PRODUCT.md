@@ -43,8 +43,8 @@ A desktop bridge between self-hosted media servers and portable hardware, combin
 - `docs/index.md`: project documentation map; `docs/audiobookshelf-implementation.md`: Books and Podcasts behavior and boundaries.
 - `docs/sync-performance.md`: synchronization controls and constraints.
 - `docs/images/`: screenshots of connection, library, device settings, sync, and playback workflows; these illustrate captured states and are not proof that every current screen is unchanged.
-- `hifimule-ui/src/assets/logo.png`: existing product logo.
-- `hifimule-cpui/` and `hifimule-daemon/`: implementation evidence. `hifimule-ui/` is the former interface, last shipped in 0.23.0. Do not invent customer endorsements, adoption figures, or performance benchmarks.
+- `assets/hifimule-logo.svg`, `assets/hifimule-logo.png`: existing product logo.
+- `hifimule-cpui/` and `hifimule-daemon/`: implementation evidence. Do not invent customer endorsements, adoption figures, or performance benchmarks; the measured memory figures and their conditions are in `docs/architecture-hifimule-cpui.md`.
 
 ## Brand Personality
 

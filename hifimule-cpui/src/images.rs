@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use cpui::Bitmap;
 use image::{ImageFormat, ImageReader, Limits};
 
-/// Artwork is asked for at this height, as in the current UI.
+/// Artwork is asked for at this height.
 pub const REQUEST_HEIGHT: u32 = 300;
 pub const REQUEST_QUALITY: u32 = 90;
 /// A server may ignore the height asked for; anything larger is reduced to at most this.

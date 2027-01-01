@@ -9,7 +9,7 @@ use super::estimate::ItemEstimate;
 use super::library::Item;
 use super::servers::Server;
 
-/// The current UI puts auto-fill among the items; these ids are never saved.
+/// Versions up to 0.23 put auto-fill among the items; these ids are never saved.
 const FILL_SLOT: &str = "__auto_fill_slot__";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

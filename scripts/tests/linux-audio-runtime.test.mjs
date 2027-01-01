@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { stageLinuxDependencyClosure, verifyInstalledLinuxBundle, verifyLinuxAudioLinkage, acquireLinuxAudioRuntimeLock, linuxBuildEnvironment, linuxBuildPackages, preflightLinuxBuild, requiresHostAudioVerification, validateInstalledSidecarRunpath, validateLinuxRuntimeReceipt, writeLinuxBuildEnvironment } from "../linux-audio-runtime.mjs";
 import { audioRuntimeVerification } from "../verify-audio-runtime.mjs";
+import { packagerConfig } from "../package-cpui.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const manifest = JSON.parse(readFileSync(join(root, "hifimule-daemon/audio-runtime.json"), "utf8"));
@@ -499,10 +500,9 @@ test("AppImage custom files preserve libmtp's excluded libusb dependency in the 
   t.after(() => rmSync(staging, { recursive: true, force: true }));
   mkdirSync(join(staging, "bundled-libs"));
   for (const name of [...controlledNames, usb]) writeFileSync(join(staging, "bundled-libs", name), "ELF fixture");
-  const config = JSON.parse(readFileSync(join(root, "hifimule-ui/src-tauri/tauri.linux.conf.json"), "utf8"));
-  // Match Tauri copy_custom_files: package destination -> source relative to src-tauri.
-  for (const [destination, source] of Object.entries(config.bundle.linux.appimage.files)) {
-    cpSync(join(staging, source), join(fixture.bundleRoot, destination), { recursive: true });
+  const { appimage } = packagerConfig({ target, version: "1.2.3", stage: staging, out: join(staging, "out") });
+  for (const [source, destination] of Object.entries(appimage.files)) {
+    if (destination.startsWith("/usr/lib/lib")) cpSync(source, join(fixture.bundleRoot, destination));
   }
   const result = verifyInstalledLinuxBundle(fixture.bundleRoot, target, options);
   assert.equal(result.libraryCount, controlledNames.length + 1);

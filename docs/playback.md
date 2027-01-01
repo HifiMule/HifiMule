@@ -50,7 +50,7 @@ The UI refreshes the daemon snapshot after each change. This prevents a delayed 
 | Souvlaki | Connects native media controls to the same daemon-owned session. |
 | Media provider | Supplies authenticated stream access and metadata; credentials stay inside the daemon. |
 
-For exact RPC schemas and recovery guarantees, see [API Contracts — Daemon](./api-contracts-hifimule-daemon.md). For the broader process design, see [Daemon Architecture](./architecture-hifimule-daemon.md), [UI Architecture](./architecture-hifimule-ui.md), and [Integration Architecture](./integration-architecture.md).
+For exact RPC schemas and recovery guarantees, see [API Contracts — Daemon](./api-contracts-hifimule-daemon.md). For the broader process design, see [Daemon Architecture](./architecture-hifimule-daemon.md), [Interface Architecture](./architecture-hifimule-cpui.md), and [Integration Architecture](./integration-architecture.md).
 # Track-boundary quality adaptation (policy v1)
 
 Playback alternatives are daemon-private, provider-verified representations. Navidrome is the

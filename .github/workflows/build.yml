@@ -79,9 +79,6 @@ jobs:
       - name: Install npm 12.2.1
         run: npm install --global npm@12.2.1
 
-      - name: Install UI test compiler
-        run: npm ci --prefix hifimule-ui --ignore-scripts
-
       - name: Install Linux RPM regression extractor
         if: runner.os == 'Linux'
         run: |
@@ -91,7 +88,7 @@ jobs:
       - name: Run packaging and runtime script regressions
         shell: bash
         run: |
-          node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs
+          node --test scripts/tests/*.test.mjs
           python -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'
 
       # They replace the system commands: nothing is installed or started.
@@ -231,9 +228,6 @@ jobs:
 
       - name: Verify localization
         run: cargo test -p hifimule-i18n
-
-      - name: Verify Playback settings UI
-        run: npm run build --prefix hifimule-ui
 
       - name: Run isolated playback restoration evidence
         env:

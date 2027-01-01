@@ -7,7 +7,6 @@ HifiMule uses a shared translation catalog for both the daemon and the interface
 - `hifimule-i18n/catalog.json` is the single source of truth for user-facing translations.
 - `hifimule-i18n/src/lib.rs` loads the catalog for the daemon and for `hifimule-cpui`.
 - `hifimule-cpui/src/text.rs` chooses the language of the interface and writes dates and plurals.
-- `hifimule-ui/src/i18n.ts` and `hifimule-ui/src/i18n-catalog.d.ts` do the same for the former interface.
 
 ## Language Selection
 
@@ -83,15 +82,6 @@ Currently supported languages:
 
    In `hifimule-cpui/src/text.rs`, add the names of months and days and the words of the toolkit; its tests
    compare every language with English.
-
-   For as long as `hifimule-ui` exists, in `hifimule-ui/src/i18n.ts` add the language to the `Language` type and `SUPPORTED_LANGUAGES`:
-
-   ```ts
-   type Language = 'en' | 'fr' | 'es' | 'de' | 'xx';
-   const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'fr', 'es', 'de', 'xx'];
-   ```
-
-   Also update `hifimule-ui/src/i18n-catalog.d.ts` to include the new code.
 
 5. Test language selection.
 

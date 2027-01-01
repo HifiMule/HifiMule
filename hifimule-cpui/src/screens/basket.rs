@@ -425,7 +425,7 @@ fn meta(item: &BasketItem, size: Size, text: &Strings) -> String {
     text.with("basket.item.meta", &values)
 }
 
-/// The icon of a device, by the name the current UI saves.
+/// The icon of a device, by the name it is saved under.
 pub fn device_icon(name: Option<&str>) -> IconName {
     match name {
         Some("phone-fill") => IconName::Smartphone,

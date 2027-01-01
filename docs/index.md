@@ -1,6 +1,6 @@
 # HifiMule — Project Documentation Index
 
-**Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep | **Version:** 0.23.0 | **Deep-Dives:** 1
+**Generated:** 2026-05-23 | **Last Updated:** 2027-01-01 | **Scan depth:** Deep | **Version:** 0.23.0 | **Deep-Dives:** 1
 
 ---
 
@@ -39,17 +39,10 @@
 
 ### `hifimule-cpui`
 
-- **Type:** Desktop app, the packaged interface
+- **Type:** Desktop app, the interface
 - **Tech Stack:** Rust 2024, CPUI 0.4
 - **Root:** [hifimule-cpui/](../hifimule-cpui/)
 - **Entry Point:** [src/main.rs](../hifimule-cpui/src/main.rs)
-
-### `hifimule-ui` (former interface)
-
-- **Type:** Desktop app (Tauri 2.12), last shipped in 0.23.0, kept until its removal is decided
-- **Tech Stack:** TypeScript 6/7, Vite 8, Shoelace 2.20 web components, 26 components, 9 state stores
-- **Root:** [hifimule-ui/](../hifimule-ui/)
-- **Entry Points:** [src/main.ts](../hifimule-ui/src/main.ts), [src-tauri/src/lib.rs](../hifimule-ui/src-tauri/src/lib.rs)
 
 ---
 
@@ -64,8 +57,7 @@
 ### Architecture (per part)
 
 - [Architecture — Daemon](./architecture-hifimule-daemon.md) — Process model, AppState, ~130 RPC methods, MediaProvider layer, DeviceManager, sync engine, Rockbox tagcache, MTP backends
-- [Architecture — CPUI interface](./architecture-hifimule-cpui.md) — Structure, threads, local state, tests
-- [Architecture — former UI](./architecture-hifimule-ui.md) — Tauri shell, StartupCoordinator, RPC layer, 26 components, 9 state stores
+- [Architecture — interface](./architecture-hifimule-cpui.md) — Structure, one frame, threads, CPUI specifics, memory compared with the former interface, tests
 - [Architecture — i18n](./architecture-hifimule-i18n.md) — Shared translation catalog (4 languages, 1,061 keys) and language fallback
 - [Architecture — lifecycle](./architecture-hifimule-lifecycle.md) — Ownership locks, launch tickets, authenticated health, UI activation
 
@@ -81,7 +73,7 @@
 
 ### UI
 
-- [Component Inventory — former UI](./component-inventory-hifimule-ui.md) — 26 components: ServerHub, BasketSidebar, DeviceProfileManager, PlaybackControls, DestinationHub, AutoFillPanel, etc.
+- [Component Inventory — interface](./component-inventory-hifimule-cpui.md) — What each screen, widget, state module and test file is for
 
 ### Development
 
@@ -150,7 +142,7 @@ For full details see [Development Guide](./development-guide.md).
 | Daemon as separate process | Auto-sync without UI open; survives UI crashes; Windows Service mode |
 | Shared lifecycle ownership | OS locks establish one daemon + one UI per profile; private descriptor + bearer-authenticated health |
 | JSON-RPC 2.0 over HTTP | Debuggable with curl; same protocol in development and production |
-| Native CPUI interface instead of a web view | No WebView2 or WebKitGTK to install, far less memory on large libraries, one language |
+| Native CPUI interface instead of a web view | No WebView2 or WebKitGTK to install, 5 to 22 times less memory ([measured](./architecture-hifimule-cpui.md#memory-compared-with-the-tauri-interface)), one language |
 | DeviceManifest on device | Manifest travels with device; no cloud dependency |
 | SQLite for local state | Machine-local state that shouldn't live on the device |
 | Multi-device via HashMap | Simultaneous connections; user selects focus device |

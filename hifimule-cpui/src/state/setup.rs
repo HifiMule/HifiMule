@@ -6,7 +6,7 @@ use super::devices::{Current, Device, Rockbox};
 use super::profiles::{self, PASSTHROUGH, Profile};
 use crate::text::Strings;
 
-/// The icons a device can have, by the name the current UI saves, and what each is called.
+/// The icons a device can have, by the name it is saved under, and what each is called.
 pub const ICONS: [(&str, &str); 6] = [
     ("usb-drive", "basket.icon.usb_drive"),
     ("phone-fill", "basket.icon.phone"),

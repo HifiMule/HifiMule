@@ -35,8 +35,7 @@ Run these in order. If a step fails, stop and report — do not continue to late
 ### 3. Bump the version
 
 - Run `node scripts/bump-version.mjs <version>`.
-- This edits `Cargo.toml`, `hifimule-ui/src-tauri/tauri.conf.json`, and the `hifimule-*` entries in
-  `Cargo.lock`. It validates semver and refuses to go backwards, and it performs no git operations.
+- This edits `Cargo.toml` and the `hifimule-*` entries in `Cargo.lock`. It validates semver and refuses to go backwards, and it performs no git operations.
 - If it exits non-zero, surface its message and stop.
 
 ### 4. Gather source material for the changelog
@@ -135,7 +134,6 @@ Do **not** run `git add`, `git commit`, `git tag`, or `git push`. Print a summar
 ## Constraints
 
 - Never perform git write operations (commit/tag/push) — the user does those after review.
-- Never touch `hifimule-ui/package.json` (its version is intentionally decoupled at `0.1.0`).
 - Do not invent changelog content; every entry must trace to a commit or a diff since `<prev-tag>`.
 - If the target version already has a `changelogs/CHANGELOG-<version>.md` or a matching `## v` block,
   stop and ask — do not silently overwrite.

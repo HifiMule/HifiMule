@@ -4,7 +4,7 @@
 
 ## Overview
 
-`hifimule-i18n` is a shared Rust crate that embeds a JSON translation catalog at compile time and provides lookup functions. Both the daemon (Rust) and the UI (TypeScript via Vite alias) consume the same `catalog.json`.
+`hifimule-i18n` is a shared Rust crate that embeds a JSON translation catalog at compile time and provides lookup functions. The daemon and the interface both use it.
 
 ## Catalog
 
@@ -24,6 +24,6 @@
 | `translate(language, key)` | Translate in specific language with English fallback |
 | `translate_with(language, key, replacements)` | Translate with interpolation and fallback |
 
-## UI consumption
+## In the interface
 
-TypeScript imports `catalog.json` through a Vite alias (`src/i18n.ts`), using the same lookup and fallback logic.
+`hifimule-cpui/src/text.rs` chooses the language from `HIFIMULE_LANG` or the languages preferred in the system, then looks words up with `translate` and `translate_with`. It adds plurals, dates and the few words CPUI itself shows.

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::library::Content;
 use crate::text::Strings;
 
-/// The icons a server can have, by the names the current UI saves.
+/// The icons a server can have, by the names they are saved under.
 pub const ICONS: [&str; 9] = [
     "hdd-network",
     "server",

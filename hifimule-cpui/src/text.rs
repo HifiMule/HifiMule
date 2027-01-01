@@ -1,4 +1,4 @@
-//! The interface's words, from the catalogue shared with the daemon and the current UI.
+//! The interface's words, from the catalogue shared with the daemon.
 
 use std::borrow::Cow;
 
@@ -264,7 +264,7 @@ mod tests {
             .into_owned()
         };
         assert_eq!(choose(None, &["fr-FR", "en-US"]), "fr");
-        // As in the current interface, the next ones do not count.
+        // The next ones do not count.
         assert_eq!(choose(None, &["ja-JP", "fr-FR"]), "en");
         assert_eq!(choose(Some("es"), &["fr-FR"]), "es");
         assert_eq!(choose(None, &[]), "de");

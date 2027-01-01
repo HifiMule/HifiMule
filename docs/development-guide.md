@@ -1,6 +1,23 @@
 # HifiMule — Development Guide
 
-**Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep
+**Generated:** 2026-05-23 | **Last Updated:** 2027-01-01 | **Scan depth:** Deep
+
+---
+
+## Commands at a glance
+
+| To | Run |
+| --- | --- |
+| Build the daemon | `npm run build:daemon -- build -p hifimule-daemon` |
+| Build the interface | `cargo build -p hifimule-cpui` |
+| Start both | `npm run build:daemon -- run -p hifimule-daemon`, then `cargo run -p hifimule-cpui` |
+| Start the interface without any server | [with the made-up daemon](#with-a-made-up-library) |
+| Test the interface | `cargo test -p hifimule-cpui` |
+| Test the daemon | `npm run build:daemon -- test -p hifimule-daemon` |
+| Test the scripts | `node --test scripts/tests/*.test.mjs` |
+| Check style | `cargo fmt -p hifimule-cpui --check` and `cargo clippy -p hifimule-cpui --all-targets -- -D warnings` |
+| Make installers | `node scripts/package-cpui.mjs` |
+| Check installers | `node scripts/verify-cpui-packages.mjs` |
 
 ---
 
@@ -77,8 +94,10 @@ hifimule/
 ├── hifimule-daemon/       Rust backend
 ├── hifimule-i18n/         Shared localization crate
 ├── hifimule-lifecycle/    Shared daemon/UI ownership and launch contract
-├── hifimule-cpui/         The packaged interface: Rust, CPUI
-└── hifimule-ui/           Former interface: Tauri 2 + TypeScript, last shipped in 0.23.0
+├── hifimule-cpui/         Interface: Rust, CPUI; packaging/ holds the installer templates
+├── assets/                Logo and program icons
+├── scripts/               Build, packaging, release and smoke-test scripts, with their tests
+└── docs/
 ```
 
 Daemon-related Cargo commands should be run through the root audio-runtime
@@ -134,9 +153,16 @@ node scripts/package-cpui.mjs                # everything, as installers
 node scripts/verify-cpui-packages.mjs        # open and check the installers
 ```
 
-The installers are in `target/cpui-package/<target>/out`. For signed ones, see the
-[Release Guide](./release-guide.md#2-prepare-the-version). `package-cpui.mjs` still reads the icons,
-`Info.plist` and the Linux and Windows login entries from `hifimule-ui/src-tauri`.
+`node scripts/package-cpui.mjs` builds the daemon, `mediacheck` and the interface in release, collects them
+with the FFmpeg libraries and makes the installers of the system it runs on. They are in
+`target/cpui-package/<target>/out`. For signed ones, see the
+[Release Guide](./release-guide.md#2-prepare-the-version).
+
+The packaged program is called `hifimule-ui`, the one in `target/` `hifimule-cpui`.
+[Why](./architecture-hifimule-cpui.md#daemon).
+
+Program icons come from `assets/icons`. After changing them, build again: Windows takes the icon at build
+time. The icon shown by each window is a separate file, `hifimule-cpui/assets/icon.png`. Change both.
 
 On macOS, a checkout in a very deep folder fails while FFmpeg is installed ("larger updated load commands
 do not fit"). Use a shorter path, or set `HIFIMULE_FFMPEG_PREFIX` to a runtime installed by another checkout.
@@ -144,32 +170,6 @@ do not fit"). Use a shorter path, or set `HIFIMULE_FFMPEG_PREFIX` to a runtime i
 On Windows, one check of `verify-cpui-packages.mjs` reads music from a temporary network share, which only
 an administrator may create. In an ordinary terminal it is left out and reported as `NOT CHECKED`; CI always
 runs it.
-
-### The former Tauri interface
-
-`hifimule-ui` is no longer packaged by the release workflow. It still builds, for comparison:
-
-```bash
-cd hifimule-ui
-
-# Install dependencies
-npm ci
-
-# Development mode (Vite dev server + Tauri hot reload)
-npm run tauri dev
-
-# Production build
-npm run build                        # tsc + vite -> dist/
-node ../scripts/prepare-sidecar.mjs  # copies daemon binary to src-tauri/sidecars/
-npm run tauri build                  # bundles: .dmg / .deb / .exe
-```
-
-TypeScript 7.0.2 provides the `tsc` build command through the `@typescript/native`
-npm alias. The `typescript` alias points to Microsoft’s stable TypeScript 6
-compatibility package because the existing UI regression tests use its JavaScript
-compiler API, which TypeScript 7 does not yet expose. Both are development-only.
-
-Before running `npm run tauri -- build`, the daemon binary must exist in `src-tauri/sidecars/` with the correct Tauri triple name. `prepare-sidecar.mjs` handles this automatically. In CI, the daemon is built first, then `prepare-sidecar.mjs` is run.
 
 ---
 
@@ -185,9 +185,6 @@ npm run build:daemon -- test -p hifimule-daemon auto_fill
 npm run build:daemon -- test -p hifimule-daemon providers::subsonic
 npm run build:daemon -- test -p hifimule-daemon providers::audiobookshelf
 
-# Interface: no daemon and no display needed
-cargo test -p hifimule-cpui
-
 # Shared native lifecycle and localization contracts
 cargo test -p hifimule-lifecycle
 cargo test -p hifimule-i18n
@@ -197,7 +194,54 @@ npm run build:daemon -- test -p hifimule-daemon -- --nocapture
 ```
 
 Tests in `api.rs` and `providers/*` use `mockito` (HTTP mock server). Tests in `db.rs` use in-memory SQLite. No external services are required for automated tests.
+
+Six decoder tests read short audio files that are not in git. Without them they fail with "No such file or
+directory". Make them once per checkout, with `ffmpeg` on PATH:
+
+```bash
+python3 experiments/playback-probe/generate-fixtures.py
+```
+
 Audiobookshelf's offline contract fixture test is `hifimule-daemon/tests/audiobookshelf_contract.rs`; Book/Podcast browse and policy tests are in `hifimule-cpui/src/state` and `hifimule-cpui/tests/`. Controlled-server observations in `docs/audiobookshelf-integration-contract.md` are separate from automated offline tests.
+
+### Test the interface
+
+```bash
+cargo test -p hifimule-cpui                    # everything; no daemon and no display needed
+cargo test -p hifimule-cpui --lib state::      # the logic only
+cargo test -p hifimule-cpui --test basket      # one file of hifimule-cpui/tests
+```
+
+`cpui-test` runs the real screens without a window and presses what a name and a role describe. The answers
+come from a made-up daemon in `hifimule-cpui/tests/support`: `world.rs` for servers and music, `devices.rs`
+and `player.rs` for the rest. `Fake` can also hold an answer back or make a request fail.
+
+**Reference images** are in `hifimule-cpui/tests/snapshots/macos` and are compared on macOS only, since each
+system draws text differently. When a change of looks is intended, record the ones it touches, look at each,
+and commit them:
+
+```bash
+CPUI_UPDATE_SNAPSHOTS=1 cargo test -p hifimule-cpui --test looks
+```
+
+Add the name of a test after `-- ` to record only that one. An image that changes without a reason is a bug.
+
+### Test the scripts and the packages
+
+```bash
+node --test scripts/tests/*.test.mjs
+```
+
+```bash
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+```
+
+```bash
+node scripts/verify-cpui-packages.mjs
+```
+
+The smoke tests in `scripts/smoke-tests` install packages and start the programs. They are made for the
+throw-away machines of CI: do not run them on a computer with HifiMule in use.
 
 ---
 
@@ -228,7 +272,39 @@ cargo run -p hifimule-cpui
 
 The interface attaches to the running daemon. Without one it starts the `hifimule-daemon` that lies beside
 it in `target/debug`. To leave your own data alone, set `HIFIMULE_APP_DATA_DIR` to an absolute temporary
-folder in both terminals.
+folder in both terminals. Only one interface runs per profile: a second one brings the first forward and ends.
+
+"Open UI" in the tray menu starts the interface beside the daemon, so build `hifimule-cpui` first.
+
+`HIFIMULE_LANG=fr` (or `en`, `es`, `de`) chooses the language. On Windows and macOS the interface writes
+`ui.log` in the usual data folder, even with another `HIFIMULE_APP_DATA_DIR`; it also writes to the terminal.
+
+### With a made-up library
+
+`fake_daemon` answers as the daemon does, with a library that does not exist. It needs no server, no FFmpeg
+and no device, and reads nothing of yours. The number is of artists and of albums.
+
+```bash
+cargo run --release -p hifimule-cpui --example fake_daemon -- /absolute/empty/folder 5000
+```
+
+```bash
+HIFIMULE_APP_DATA_DIR=/absolute/empty/folder cargo run --release -p hifimule-cpui
+```
+
+Add `playing` for something playing, `empty` to begin without a server, `all` to load every album at once.
+
+### Measuring speed and memory
+
+Use a release build and the made-up library. The example `gate` scrolls the real window for ten seconds and
+prints what frames cost:
+
+```bash
+HIFIMULE_APP_DATA_DIR=/absolute/empty/folder cargo run --release -p hifimule-cpui --example gate
+```
+
+For memory, `footprint <pid>` on macOS is the figure to compare. The results so far and how they were taken
+are in the [architecture page](./architecture-hifimule-cpui.md#memory-compared-with-the-tauri-interface).
 
 ---
 
@@ -249,11 +325,7 @@ Contents:
 - `hifimule.db` — SQLite database
 - `device-profiles.json` — transcoding profiles (auto-created from embedded asset on first run)
 - `daemon.log` — daemon log (release builds only)
-- `ui.log` — UI log (release builds, Windows only)
-
-### UI Vite Config
-
-`hifimule-ui/vite.config.ts` — standard Vite config. RPC port can be overridden via `VITE_RPC_PORT` environment variable.
+- `ui.log` — interface log (Windows and macOS)
 
 ---
 
@@ -315,7 +387,7 @@ The daemon supports Jellyfin, Subsonic, Navidrome, and OpenSubsonic through `Med
 - Runtime state lives in SQLite tables, never in the manifest.
 - Keep `auto_fill/pipeline.rs` pure: no provider calls, no async, no clock/RNG reads.
 - Fetching/materialization belongs in `auto_fill/fetch.rs` and should route through `MediaProvider`.
-- UI preview uses `previewAutoFill()` and daemon `basket.autoFill` with explicit `serverId`.
+- The interface previews with the daemon's `basket.autoFill` and an explicit `serverId` (`hifimule-cpui/src/app/autofill.rs`).
 
 Useful targeted tests:
 
@@ -332,7 +404,20 @@ npm run build:daemon -- test -p hifimule-daemon rpc::tests::browse
 1. Add the method name to the dispatch `match` in `rpc.rs:handler()` 
 2. Write the async handler function `async fn handle_my_method(state: &AppState, params: Option<Value>) -> Result<Value, JsonRpcError>`
 3. Call the handler from the match arm: `"my_method" => handle_my_method(&state, params).await`
-4. Add TypeScript typings / calls in the UI as needed
+4. Describe it in [API Contracts](./api-contracts-hifimule-daemon.md)
+
+## Adding to the interface
+
+1. Put the rules in `hifimule-cpui/src/state`, with tests beside them. No drawing and no requests there.
+2. Draw it in `hifimule-cpui/src/screens`. A screen pushes an `Action`; it never calls the daemon.
+3. Handle the `Action` in `src/app/act.rs` or the file of that subject. Make requests on a worker thread and
+   bring the answer back as a `Message`, handled in `src/app/receive.rs`.
+4. Add the words to `hifimule-i18n/catalog.json` in the four languages. See [Localization](./localization.md).
+5. Teach the made-up daemon the new method, and test the screen in `hifimule-cpui/tests`, with the keyboard too.
+6. If it can be wide, try it in German at 900 × 640 (`tests/small_windows.rs`).
+
+Colours and sizes come from `src/theme.rs`. What CPUI does unexpectedly, and how we deal with it, is in
+[What to know about CPUI](./architecture-hifimule-cpui.md#what-to-know-about-cpui).
 
 For browse or media-server capabilities, prefer adding a `MediaProvider` method and a `browse.*` RPC rather than a server-specific UI branch.
 
@@ -398,7 +483,7 @@ SELECT COUNT(*) FROM scrobble_history;
 
 ### RPC Direct Calls
 
-Direct calls require the current private `owner.json` descriptor: POST JSON-RPC 2.0 to `http://127.0.0.1:<port>/` with `Authorization: Bearer <token>`. The descriptor is under the app-data `runtime/` folder returned by `hifimule_lifecycle::resolve_app_data_dir()`. Treat its token as a local secret; do not paste it into logs or issue reports. The Tauri `rpc_proxy` is the normal development path and verifies owner identity automatically. `daemon.health` also reports `protocolVersion` and `instanceId` for checking that a response came from the observed owner.
+Direct calls require the current private `owner.json` descriptor: POST JSON-RPC 2.0 to `http://127.0.0.1:<port>/` with `Authorization: Bearer <token>`. The descriptor is under the app-data `runtime/` folder returned by `hifimule_lifecycle::resolve_app_data_dir()`. Treat its token as a local secret; do not paste it into logs or issue reports. The interface's `src/client` does all this and verifies the owner's identity. `daemon.health` also reports `protocolVersion` and `instanceId` for checking that a response came from the observed owner.
 
 ---
 
@@ -416,6 +501,10 @@ CI workflows are present at `.github/workflows/build.yml`, `release.yml`, and `s
 ---
 
 ## Common Issues
+
+### "No interface beside the daemon"
+
+The tray menu found no program to open. Run `cargo build -p hifimule-cpui`.
 
 ### `libmtp not found` (build error on Unix)
 
@@ -498,7 +587,6 @@ Run native encoder tests through the controlled wrapper:
 npm run build:daemon -- test -p hifimule-daemon transcoding::local
 npm run build:daemon -- test -p hifimule-daemon local_encoding_pipeline
 node --test dependencies/ffmpeg-runtime/tests/encoding-audio-runtime.test.mjs
-node --test hifimule-ui/tests/serverTranscoding.test.mjs
 ```
 
 The build wrapper verifies required encoder/muxer capabilities as well as ABI

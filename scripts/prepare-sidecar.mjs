@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Builds the daemon and mediacheck and copies them to the sidecars directory of the
-// staging folder (see staging.mjs), named with the target triple that both the Tauri
-// bundler and cargo-packager require.
+// staging folder (see staging.mjs), named with the target triple that cargo-packager
+// requires.
 
 import { execSync } from "node:child_process";
 import {
   copyFileSync,
-  existsSync,
   mkdirSync,
   readdirSync,
   renameSync,
@@ -21,8 +20,7 @@ import { stagingDirectories } from "./staging.mjs";
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const projectRoot = resolve(__dirname, "..");
-const uiDir = join(projectRoot, "hifimule-ui");
-const { sidecars: sidecarsDir, forTauri } = stagingDirectories();
+const { sidecars: sidecarsDir } = stagingDirectories();
 
 if (process.env.HIFIMULE_SKIP_SIDECAR_PREP === "1") {
   console.log("Skipping sidecar preparation because HIFIMULE_SKIP_SIDECAR_PREP=1");
@@ -41,14 +39,6 @@ if (!targetTriple) {
 }
 
 console.log(`Target triple: ${targetTriple}`);
-
-if (forTauri && !existsSync(join(uiDir, "node_modules"))) {
-  console.log("hifimule-ui/node_modules is missing; running npm ci...");
-  execSync("npm ci", {
-    cwd: uiDir,
-    stdio: "inherit",
-  });
-}
 
 console.log("Building hifimule-daemon and mediacheck...");
 const { env: buildEnv } = runDaemonBuild();

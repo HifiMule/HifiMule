@@ -1,6 +1,6 @@
 # HifiMule — Project Overview
 
-**Version:** 0.23.0 | **Generated:** 2026-05-23 | **Last Updated:** 2026-12-27 | **Scan depth:** Deep
+**Version:** 0.23.0 | **Generated:** 2026-05-23 | **Last Updated:** 2027-01-01 | **Scan depth:** Deep
 
 ---
 
@@ -30,14 +30,13 @@ HifiMule is a **monorepo** containing two cooperating runtime processes and two 
 hifimule/
 ├── hifimule-daemon/     Rust backend — Axum JSON-RPC server, device I/O, sync engine, Rockbox tagcache
 ├── hifimule-cpui/       Desktop interface — Rust + CPUI
-├── hifimule-ui/         Former interface (Tauri 2, TypeScript), last shipped in 0.23.0
 ├── hifimule-i18n/       Shared translation catalog crate (en/fr/es/de, 1,061 keys)
 └── hifimule-lifecycle/  Shared process ownership and launch contract
 ```
 
 The interface is thin. All business logic lives in the daemon. The interface talks to a bearer-authenticated daemon on an available loopback port published in the private lifecycle owner descriptor.
 
-The daemon keeps legacy `jellyfin_*` RPC names for compatibility with existing UI code, but active non-Jellyfin connections are routed through the provider layer. New browse features use explicit provider-neutral `browse.*` RPCs and render only the modes advertised by the active provider's capabilities.
+The daemon keeps legacy `jellyfin_*` RPC names for compatibility, but active non-Jellyfin connections are routed through the provider layer. New browse features use explicit provider-neutral `browse.*` RPCs and render only the modes advertised by the active provider's capabilities.
 
 The interface is responsible for:
 - Coordinating daemon startup or attachment through the shared lifecycle contract
@@ -93,7 +92,7 @@ The interface is responsible for:
 - **Format support**: MP3, FLAC, AAC/ALAC (M4A/MP4), Opus, Vorbis, WAV, and AC3 (added in 0.20)
 
 ### Device profiles (NEW in 0.20+)
-- Custom device transcoding profiles managed via `DeviceProfileManager` UI component
+- Custom device transcoding profiles managed in the device profiles dialog
 - Built-in profiles for Rockbox players, Garmin smartwatches, Sony Walkman, generic MP3 players, car USB sticks, audiobook/podcast devices
 - Per-profile settings: music folder, playlist folder, audiobook/podcast paths, folder artwork defaults, transcoding format
 - Numeric constraint validation with inline feedback
@@ -158,7 +157,7 @@ The interface is responsible for:
 | `device-profiles.json` | Same app data dir | Available transcoding/device profiles (seeded from embedded asset) |
 | `playback.json` | Same app data dir | Selected audio-output preference and playback configuration |
 | `runtime/` | Same app data dir | Private lifecycle locks, owner descriptor, launch generation/tickets, UI activation mailbox |
-| Browser `localStorage` | Tauri WebView | Basket state (session persistence) |
+| Basket and snapshot saves not yet accepted | Same app data dir | Written by the interface until the device or the server has them |
 
 ---
 
@@ -166,7 +165,7 @@ The interface is responsible for:
 
 | Platform | Support |
 |----------|---------|
-| macOS (10.15+) | Full — universal binary (x86_64 + arm64) |
+| macOS 13+ | Full — separate packages for x86_64 and arm64 |
 | Windows 10/11 | Full — MSC + WPD MTP, Windows Service mode, UCRT64 build |
 | Linux (Ubuntu 22.04+) | Full — MSC + libmtp, DEB/AppImage/RPM packages |
 
@@ -174,4 +173,4 @@ The interface is responsible for:
 
 ## Project Status
 
-Active development (v0.21.0). Core sync, desktop playback, multi-device, multi-server routing, playlist editing, configurable auto-fill, scrobbling, manifest repair, MTP hardening, provider-neutral browse, shared localization and lifecycle, Rockbox tagcache sync with two-way rating sync, custom device profiles, folder artwork, AC3/AAC/ALAC playback, and Jellyfin/Subsonic/OpenSubsonic/Audiobookshelf support are implemented.
+Active development (v0.23.0). Core sync, desktop playback, multi-device, multi-server routing, playlist editing, configurable auto-fill, scrobbling, manifest repair, MTP hardening, provider-neutral browse, shared localization and lifecycle, Rockbox tagcache sync with two-way rating sync, custom device profiles, folder artwork, AC3/AAC/ALAC playback, and Jellyfin/Subsonic/OpenSubsonic/Audiobookshelf support are implemented.

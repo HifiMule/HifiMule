@@ -1,5 +1,9 @@
 # Installed playback checklist — Epic 15 manual release and Epic 16 extension
 
+> The dated results below were recorded with the former Tauri interface (`hifimule-ui`, removed on
+> 2027-01-01). They do not certify the current one; its commands are in the
+> [Development Guide](./development-guide.md#run-tests).
+
 ## Story 16.14 sustained-session contract
 
 Story 16.14 acceptance runs use the frozen version-1 contract in

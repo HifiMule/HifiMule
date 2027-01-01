@@ -47,7 +47,7 @@ The required same-host upgrade baseline is `0.23.0`, which the smoke tests downl
 ## 2. Prepare the version
 
 - [ ] All intended changes are merged and the source commit is recorded.
-- [ ] `Cargo.toml`, `Cargo.lock` and `hifimule-ui/src-tauri/tauri.conf.json` agree on `X.Y.Z` (`scripts/bump-version.mjs` changes all three for as long as `hifimule-ui` exists).
+- [ ] `Cargo.toml` and `Cargo.lock` agree on `X.Y.Z` (`node scripts/bump-version.mjs X.Y.Z` changes both).
 - [ ] The controlled audio-runtime manifest, source receipt and notices are present.
 - [ ] The complete automated suite and platform bundle verifiers pass.
 - [ ] If Windows signing is enabled, both Authenticode certificate secrets are available for MSI and NSIS.

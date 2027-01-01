@@ -3,7 +3,6 @@ members = [
     "hifimule-i18n",
     "hifimule-lifecycle",
     "hifimule-daemon",
-    "hifimule-ui/src-tauri",
     "hifimule-cpui",
 ]
 exclude = ["third_party/cpal", "third_party/souvlaki"]
@@ -28,7 +27,6 @@ reqwest = { version = "~0.13.5", default-features = false, features = ["native-t
 serde = { version = "~1.0.229", features = ["derive"] }
 serde_json = { version = "~1.0.154", features = ["raw_value"] }
 axum = "~0.8.9"
-tower-http = { version = "~0.7.1", features = ["cors"] }
 http = "~1.5.0"
 notify-rust = { version = "~4.18.2", default-features = false, features = ["z"] }
 mac-notification-sys = "0.6.15"
@@ -46,9 +44,7 @@ souvlaki = { path = "third_party/souvlaki" }
 lto = true
 codegen-units = 1
 panic = "abort"
-# Tauri patches __TAURI_BUNDLE_TYPE after linking, so release symbols must be
-# retained until the bundler has produced each package format.
-strip = false
+strip = true
 opt-level = "z"
 
 [profile.no-opt]

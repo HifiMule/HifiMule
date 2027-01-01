@@ -1,4 +1,4 @@
-//! The design tokens of the current UI (`styles.css`) as a CPUI theme.
+//! Colours, sizes and fonts of HifiMule, as a CPUI theme. `DESIGN.md` says what they are for.
 
 use cpui::{Color, FontSet, FontSpec, Theme};
 

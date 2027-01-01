@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="hifimule-ui/src/assets/logo.png" alt="HifiMule" width="128" />
+  <img src="assets/hifimule-logo.png" alt="HifiMule" width="128" />
 </p>
 
 <h1 align="center">HifiMule</h1>
@@ -34,6 +34,7 @@ HifiMule is a desktop application that bridges self-hosted media servers and por
 - **Scrobble bridge** — Reads Rockbox playback logs and reports listening history back to your media server.
 - **System tray daemon** — Runs in the background with status indicators (idle, scanning, syncing, error).
 - **Hardware-aware** — Validates path lengths and filename character sets for legacy devices.
+- **Light on memory** — The native interface takes about 54 MB with the first page of a large library open, against 265–273 MB for the former web-based one, and 47–58 MB against more than 1 GB with 5,000 albums loaded ([how it was measured](docs/architecture-hifimule-cpui.md#memory-compared-with-the-tauri-interface), on macOS, without the daemon).
 - **Multilanguage** — English, French, Spanish, and German.
 - **Secure credentials** — Stores server credentials in a local, machine-bound encrypted vault, never in plain text.
 
@@ -136,6 +137,8 @@ npm run build:daemon                    # Daemon only, with the controlled audio
 
 ```bash
 npm run build:daemon -- test --workspace   # All workspace tests
+cargo test -p hifimule-cpui                # Interface only, without the audio runtime
+node --test scripts/tests/*.test.mjs       # Build and packaging scripts
 ```
 
 Use `npm run build:daemon -- <cargo arguments>` for daemon-related Cargo
@@ -180,23 +183,13 @@ HifiMule/
 │   │   ├── state/             # Basket, playback, auto-fill, sync logic
 │   │   ├── screens/           # Library, basket, player, dialogs
 │   │   └── widgets/           # Wrappers over CPUI
-│   ├── packaging/             # Windows and Linux package files
+│   ├── packaging/             # Windows, macOS and Linux package files
 │   └── tests/                 # Screens driven without a display
 │
-├── hifimule-ui/           # Former Tauri interface, last shipped in 0.23.0
-│   ├── src/
-│   │   ├── main.ts            # App init, routing, toasts
-│   │   ├── login.ts           # Authentication page
-│   │   ├── library.ts         # Library browser
-│   │   ├── rpc.ts             # JSON-RPC client
-│   │   ├── components/        # ServerHub, BasketSidebar, AutoFillPanel,
-│   │   │                      #   PlaybackControls, PlaybackDestination,
-│   │   │                      #   PlaylistCurationView, TracksBrowseView,
-│   │   │                      #   MediaCard, InitDeviceModal, RepairModal, StatusBar
-│   │   └── state/             # State management
-│   └── src-tauri/             # Tauri config & Rust glue
-│
 ├── hifimule-i18n/         # Shared translation catalog (en, fr, es, de)
+├── hifimule-lifecycle/    # One daemon and one interface per profile
+├── assets/                # Logo and program icons
+├── scripts/               # Build, packaging and release
 │
 └── docs/                      # Generated documentation
 ```

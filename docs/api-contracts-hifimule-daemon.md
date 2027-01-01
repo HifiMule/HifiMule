@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-23 | **Last Updated:** 2026-11-05 | **Scan depth:** Deep | **RPC methods:** ~130 | **Protocol:** Bearer-authenticated JSON-RPC 2.0 over HTTP POST to the current lifecycle descriptor port
 
-All requests: `Content-Type: application/json` and `Authorization: Bearer <owner descriptor token>`. The daemon binds an available `127.0.0.1` port and publishes it in private `<app-data>/runtime/owner.json`; port `19140` is a legacy collision check only. The Tauri `rpc_proxy` supplies the token and verifies owner identity.
+All requests: `Content-Type: application/json` and `Authorization: Bearer <owner descriptor token>`. The daemon binds an available `127.0.0.1` port and publishes it in private `<app-data>/runtime/owner.json`; port `19140` is a legacy collision check only. `hifimule-cpui/src/client` supplies the token and verifies owner identity. Web pages get no access: the daemon sends no CORS headers.
 All successful responses: `{ "jsonrpc": "2.0", "result": <value>, "id": 1 }`  
 All error responses: `{ "jsonrpc": "2.0", "error": { "code": <N>, "message": "<text>" }, "id": 1 }`
 
@@ -778,7 +778,7 @@ Always includes at least the built-in `"passthrough"` profile (no transcoding).
 
 `GET /jellyfin/image/:id[?maxHeight=N&quality=N]`
 
-Proxies cover art for the active provider. Jellyfin uses `GET /Items/:id/Images/Primary`; Subsonic/OpenSubsonic uses provider `cover_art_url`. Returns the image with its original content-type header. Used by the Rust-side `image_proxy` Tauri command, not directly by the WebView.
+Proxies cover art for the active provider. Jellyfin uses `GET /Items/:id/Images/Primary`; Subsonic/OpenSubsonic uses provider `cover_art_url`. Returns the image with its original content-type header. The interface fetches and decodes it on worker threads.
 # Playback session reconnect contract
 
 Playback session state is owned by the daemon and exposed through authenticated JSON-RPC methods `playback.getSession`, `playback.listOccurrences`, `playback.applySession`, `playback.previewTrack`, and `playback.retryRestore`. Clients reconnect by calling `playback.getSession` with `schemaVersion: 1` and replacing their local presentation from the returned authoritative snapshot. They must not replay mutations after an instance change.
@@ -1335,7 +1335,7 @@ The full implementation path, including library-scoped IDs, progress ownership, 
 
 ## Play something start ordering (Story 16.6)
 
-`playback.startSelection({schemaVersion: 1})` and the daemon's Play something menu item call the same saved-config loader, bounded source selector, recording-aware copy preflight, and fenced `StartRadio` owner operation. Neither entry point needs the Tauri window or a sync device. Saving selection settings only changes the next explicit start; the active Radio owns its original settings snapshot.
+`playback.startSelection({schemaVersion: 1})` and the daemon's Play something menu item call the same saved-config loader, bounded source selector, recording-aware copy preflight, and fenced `StartRadio` owner operation. Neither entry point needs the window or a sync device. Saving selection settings only changes the next explicit start; the active Radio owns its original settings snapshot.
 
 Each accepted start gets a monotonically increasing selection ticket at its ingress, including a menu click before the menu request enters the RPC queue. Repeated accepted starts supersede earlier starts; the menu disables Play something while its request is pending, so repeated menu clicks coalesce. Explicit Cancel, native transport ingress, and Quit invalidate the ticket immediately. Other session, Preview, and RPC transport commands invalidate it only on successful playback-owner commit, under the same gate as `StartRadio`; malformed or rejected commands cannot cancel a pending start. A late selector cannot commit after a later ticket. Once the owner accepts `StartRadio`, audio uses the session generation and control epoch: a later start that fails preparation must leave the accepted Radio audible. Resume is a transport command against the current session and never invokes selection.
 
@@ -1343,7 +1343,7 @@ The source/preparation checks run before replacing the main session or audition.
 
 The daemon-owned `tray-icon` menu is the intended UI-closed menu surface: Windows notification-area tray, Linux indicator/tray in supported desktop sessions, and macOS menu-bar status item. The macOS Dock is a different surface and is not claimed here. Installed placement and lifecycle remain subject to the platform evidence checklist.
 
-The menu's separate Open Playback settings and Choose audio output items write targeted UI activation requests. A running Tauri UI receives a native event and focuses the corresponding settings section or output chooser; a cold-started UI consumes the target after its main route reports ready. The activation acknowledgment prevents the target from replaying on a later launch. Ordinary Play something and failure notifications never post an activation request.
+The menu's separate Open Playback settings and Choose audio output items write targeted UI activation requests. A running interface comes forward and shows the settings or the output chooser; one that is just started does so once its window is ready. The activation acknowledgment prevents the target from replaying on a later launch. Ordinary Play something and failure notifications never post an activation request.
 
 
 ## Playback source preferences (Story 16.8)

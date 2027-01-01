@@ -21,8 +21,6 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const packaging = join(root, "hifimule-cpui/packaging");
-// Shared with the Tauri application for as long as both interfaces ship.
-const shared = join(root, "hifimule-ui/src-tauri");
 const homepage = "https://github.com/HifiMule/HifiMule";
 const description = "HifiMule UI";
 const programs = ["hifimule-daemon", "mediacheck"];
@@ -68,7 +66,7 @@ const linuxDisplayLibraries = [
   { file: "libfontconfig.so.1", deb: "libfontconfig1", rpm: "fontconfig" },
 ];
 
-const icon = (name) => join(shared, "icons", name);
+const icon = (name) => join(root, "assets/icons", name);
 const notices = [
   [join(root, "hifimule-daemon/audio-runtime.json"), "audio-runtime.json"],
   [join(root, "hifimule-daemon/THIRD_PARTY_AUDIO_NOTICES.md"), "THIRD_PARTY_AUDIO_NOTICES.md"],
@@ -94,12 +92,12 @@ function linuxPrivateFiles(stage, folder = "/usr/lib/HifiMule/bundled-libs") {
 function linuxSystemFiles() {
   return [
     [join(packaging, "linux/HifiMule.desktop"), "/usr/share/applications/HifiMule.desktop"],
-    [join(shared, "linux/hifimule-daemon.desktop"), "/etc/xdg/autostart/hifimule-daemon.desktop"],
+    [join(packaging, "linux/hifimule-daemon.desktop"), "/etc/xdg/autostart/hifimule-daemon.desktop"],
   ];
 }
 
 function infoPlist(version, stage) {
-  const source = readFileSync(join(shared, "Info.plist"), "utf8");
+  const source = readFileSync(join(packaging, "macos/Info.plist"), "utf8");
   // cargo-packager would otherwise use the build time as the bundle version.
   const entry = `    <key>CFBundleVersion</key>\n    <string>${version}</string>\n</dict>`;
   const path = join(stage, "Info.plist");
@@ -158,7 +156,7 @@ export function packagerConfig({ target, version, stage, out, signing, appimageL
       },
       wix: {
         template: join(packaging, "windows/main.wxs"),
-        fragmentPaths: [join(shared, "wix/startup-fragment.wxs")],
+        fragmentPaths: [join(packaging, "windows/startup-fragment.wxs")],
         componentGroupRefs: ["StartupRegistryGroup"],
       },
       nsis: {
@@ -333,7 +331,7 @@ async function buildPackages() {
   writeFileSync(configPath, `${JSON.stringify(packagerConfig(input), null, 2)}\n`);
   const toolEnv = packagerEnv(target, stage, process.env, signing);
   if (target.includes("linux")) {
-    const { ensureAppImageRuntime } = await import("./run-tauri.mjs");
+    const { ensureAppImageRuntime } = await import("./appimage-runtime.mjs");
     toolEnv.LDAI_RUNTIME_FILE = ensureAppImageRuntime();
   }
   run(process.env.CARGO_PACKAGER ?? "cargo-packager", ["--config", configPath], { env: toolEnv });

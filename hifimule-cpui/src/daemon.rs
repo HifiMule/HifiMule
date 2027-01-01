@@ -13,7 +13,7 @@ use crate::shell::startup::StartupCoordinator;
 use crate::shell::tray_support::{TraySupport, probe};
 use crate::state::saves::KEPT;
 
-/// Every method but `status`, `retry` and `close` may block: call them from a worker thread.
+/// Every method but `status`, `retry_needs_restart` and `close` may block: call them from a worker thread.
 pub trait Daemon: Send + Sync + 'static {
     fn status(&self) -> LifecycleStatus;
     /// Finds or starts the daemon, then calls `changed`.

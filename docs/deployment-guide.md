@@ -1,6 +1,6 @@
 # HifiMule — Build and Deployment Guide
 
-**Last Updated:** 2026-12-27 | **Workspace version:** 0.23.0
+**Last Updated:** 2027-01-01 | **Workspace version:** 0.23.0
 
 HifiMule is installed as a desktop application with a bundled daemon. It does not deploy to a hosted server. The interface (`hifimule-cpui`) and the daemon use `hifimule-lifecycle` to locate the user's private app-data profile and coordinate ownership after installation.
 

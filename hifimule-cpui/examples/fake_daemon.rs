@@ -1,4 +1,4 @@
-//! Serves a made-up library to either desktop UI, from a profile folder of its own:
+//! Serves a made-up library to the interface, from a profile folder of its own:
 //!
 //! ```text
 //! cargo run --release -p hifimule-cpui --example fake_daemon -- /absolute/empty/folder 5000

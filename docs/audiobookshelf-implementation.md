@@ -14,8 +14,8 @@ This page describes the implementation in the current source tree. The [Audioboo
 | JSON-RPC setup, browse, playback, selection, sync | `hifimule-daemon/src/rpc.rs` |
 | Book continuity | `hifimule-daemon/src/playback/book_progress.rs` and `playback/` |
 | Manifest roles and device paths | `hifimule-daemon/src/device/mod.rs`, `hifimule-daemon/src/sync.rs` |
-| Login, library browser, typed RPC, basket selection | `hifimule-ui/src/login.ts`, `library.ts`, `rpc.ts`, `state/mediaSyncSelection.ts` |
-| Offline contract and UI tests | `hifimule-daemon/tests/audiobookshelf_contract.rs`, `hifimule-ui/tests/audiobookshelfBrowse.test.mjs`, `story17-8Policy.test.mjs`, `story17-8Selection.test.mjs` |
+| Login, library browser, typed RPC, basket selection | `hifimule-cpui/src/state/{login,library,podcasts,wire,basket}.rs` and the screens of the same names |
+| Offline contract and UI tests | `hifimule-daemon/tests/audiobookshelf_contract.rs`, `hifimule-cpui/tests/{browsing,connecting,podcasts_view,autofill}.rs` |
 
 ## Connection and identity
 
@@ -72,6 +72,6 @@ The provider has offline DTO, authentication, identity, catalog, search, playbac
 ## Useful starting points for changes
 
 - New server setup or credentials: inspect `handle_audiobookshelf_discover` and `handle_audiobookshelf_commit` in `rpc.rs`, then `AudiobookshelfProvider::discover` and `scope_to`.
-- Browse shape: change provider models and mapping first, then typed responses in `hifimule-ui/src/rpc.ts`, then `library.ts`.
+- Browse shape: change provider models and mapping first, then what is read of the answer in `hifimule-cpui/src/state/wire.rs`, then `screens/library.rs`.
 - Playback: preserve session and progress ownership; verify direct representation before altering decoder or seek capability.
 - Sync: preserve role, stable ID, managed folder, and manifest compatibility across `rpc.rs`, `sync.rs`, and `device/mod.rs`.
