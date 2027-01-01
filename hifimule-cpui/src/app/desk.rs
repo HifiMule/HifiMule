@@ -64,6 +64,10 @@ pub struct Desk {
     pub folders_open: bool,
     keeper: Keeper,
     estimates: Estimates,
+    /// The last estimate, and the terms it holds on: of use while the next one is awaited.
+    measured: Option<(String, Estimate)>,
+    /// The terms now.
+    terms: String,
     /// The size that preparing a sync found out, for one state of the selection.
     prepared: Option<(String, Size)>,
     /// Stands for all that the size depends on.
@@ -125,10 +129,15 @@ impl Desk {
     }
 
     pub fn item_size(&self, item: &BasketItem, server: Option<&str>) -> Size {
-        let measured = self.estimates.get(&self.key);
-        measured
+        self.last_estimate()
             .and_then(|estimate| estimate.of(item, server))
             .unwrap_or_else(|| Size::planned([item], self.kbps()))
+    }
+
+    /// What was measured last, if each item would still be measured the same.
+    fn last_estimate(&self) -> Option<&Estimate> {
+        let (terms, estimate) = self.measured.as_ref()?;
+        (*terms == self.terms).then_some(estimate)
     }
 
     pub fn kbps(&self) -> Option<u64> {
@@ -526,10 +535,17 @@ impl HifiMule {
         }
         let items = self.basket.items();
         desk.key = desk.devices.size_key(server, items, desk.force);
+        desk.terms = desk.devices.size_terms(desk.force);
+        if let Some(estimate) = desk.estimates.get(&desk.key) {
+            desk.measured = Some((desk.terms.clone(), estimate.clone()));
+        }
         let known = desk.estimates.get(&desk.key).map(Estimate::size);
         let prepared = desk.prepared.as_ref().filter(|(key, _)| *key == desk.key);
         let known = prepared.map(|(_, size)| *size).or(known);
-        desk.size = known.unwrap_or_else(|| Size::planned(items, desk.kbps()));
+        desk.size = known.unwrap_or_else(|| match desk.last_estimate() {
+            Some(last) => last.carried(items, server, desk.kbps()),
+            None => Size::planned(items, desk.kbps()),
+        });
         let storage = desk.storage.as_ref();
         desk.capacity = storage
             .and_then(|storage| Capacity::of(storage, desk.devices.synced(), desk.size.bytes));

@@ -64,6 +64,8 @@ pub struct Item {
     pub basket: Option<(String, &'static str)>,
     /// Zero while unknown.
     pub size: u64,
+    /// How long it plays, in ten millionths of a second. Zero while unknown.
+    pub ticks: i64,
 }
 
 /// What a list holds, together with its mode.

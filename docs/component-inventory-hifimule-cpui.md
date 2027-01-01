@@ -53,11 +53,11 @@ Plain data and rules, without drawing and without the network. Most unit tests a
 | --- | --- |
 | `autofill.rs` | Setting up how a server fills what is left of a device. |
 | `basket.rs` | What is chosen for syncing, in the order it was added. |
-| `capacity.rs` | Whether what is chosen fits on the device, and how much of it is a safety reserve. |
+| `capacity.rs` | Whether what is chosen fits on the device, and how much of it is a safety reserve. Until the daemon has measured a selection, files of unknown size count for nothing. |
 | `curation.rs` | A playlist being changed: what it holds, and what of it is shown. |
 | `description.rs` | The descriptions of podcasts, which come from anywhere as plain text or as HTML. Only words, simple emphasis, lists and web links are kept. |
 | `devices.rs` | The devices the daemon sees, and what it says of the one chosen. |
-| `estimate.rs` | The daemon's estimate of what a selection takes on the device, kept while it holds. |
+| `estimate.rs` | The daemon's estimate of what a selection takes on the device, kept while it holds. What was measured keeps its size when something is added. |
 | `feedback.rs` | What the user thinks of the track that plays, as its server keeps it. |
 | `keeper.rs` | Saves the basket to its device, a moment after the last change and one save at a time. |
 | `library.rs` | The browsed library: which list is shown, how it was reached, its pages, and what is loading. |
