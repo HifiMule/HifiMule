@@ -22,7 +22,7 @@ so that selection logic is testable without UI or network and is validated again
 4. **Four personas, one model.** Given the four brainstorm personas (Claire/Antoine/Léo/Nadia), when each persona's intent is expressed as an `AutoFillPipeline`, then every persona is representable with **no special-case code paths in the engine** — only by composing the stage algebra — and a unit test per persona proves the resulting selection matches the intent. [Source: brainstorming-session-2026-06-12-1.md#Action-Planning]
 5. **Budget & determinism guarantees.** Given a byte budget, when the engine selects, then the cumulative estimated size never exceeds the budget; tracks of unknown/zero/negative size are skipped (never counted as 0-byte fillers); manual-exclude ids and within-run duplicates are never emitted twice; and the terminal fallback chain is applied in order to reach the budget target when earlier sources are exhausted. [Source: hifimule-daemon/src/auto_fill.rs:212-336]
 6. **No wiring, no I/O, no new deps.** Given this is Story 12.1, when implementation is complete, then it adds **only** the model + engine + tests: it does NOT touch the manifest schema/serialization (Story 12.2), the DB `autofill_history` table (Story 12.2), `sync.start`/sync-time expansion (Story 12.3), async provider fetching or capability gating (Story 12.4), RPC contracts/`basket.autoFill`/`autoFill.setPipeline` (12.7), or any UI (12.6); and it introduces no new crate dependency.
-7. **Build & tests green.** Given the workspace builds, when `rtk cargo test -p hifimule-daemon` runs, then all new modules compile and all new unit tests (including the four persona tests and the legacy-equivalence test) pass with no regression to the existing `auto_fill` tests.
+7. **Build & tests green.** Given the workspace builds, when `cargo test -p hifimule-daemon` runs, then all new modules compile and all new unit tests (including the four persona tests and the legacy-equivalence test) pass with no regression to the existing `auto_fill` tests.
 
 ## Tasks / Subtasks
 
@@ -62,7 +62,7 @@ so that selection logic is testable without UI or network and is validated again
 - [x] Backward-compatibility & guarantee tests (AC: 3, 5, 7)
   - [x] Test that `default_legacy(Some(maxBytes))` over a fixture library yields the same favorites→playCount→dateCreated ordering and byte-truncation as today's `rank_and_truncate`/`run_auto_fill_provider` priority order.
   - [x] Test budget never exceeded; unknown/0/negative-size skipped; manual-exclude and within-run dedup honored; empty library → empty result; zero budget → empty result; fallback chain reached only after primary exhaustion.
-  - [x] Run `rtk cargo test -p hifimule-daemon`; confirm existing `auto_fill::tests` still pass unchanged.
+  - [x] Run `cargo test -p hifimule-daemon`; confirm existing `auto_fill::tests` still pass unchanged.
 
 ### Review Findings
 
@@ -115,7 +115,7 @@ The pure core must be deterministic for the same input. The `Random` ordering ke
 ### Project Structure Notes
 
 - Module: the existing top-level `auto_fill` module (declared `mod auto_fill;` at `hifimule-daemon/src/main.rs:59`) becomes a **directory module**. Required layout: `auto_fill/mod.rs` (the moved existing fns + `pub mod pipeline; pub use pipeline::*;`) and `auto_fill/pipeline.rs` (new model + engine). The `mod auto_fill;` declaration in `main.rs` is unchanged. Do **not** put selection config in `domain/models.rs` — that module is reserved for provider-neutral entities, not feature config.
-- This is a binary crate (`main.rs`, no `lib.rs`); tests are `#[cfg(test)] mod tests` inside the module and run via `rtk cargo test -p hifimule-daemon`.
+- This is a binary crate (`main.rs`, no `lib.rs`); tests are `#[cfg(test)] mod tests` inside the module and run via `cargo test -p hifimule-daemon`.
 
 ### Testing standards
 
@@ -140,9 +140,9 @@ claude-opus-4-8 (Claude Code dev-story workflow)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 469 passed (17 new `auto_fill::pipeline::tests`, no regressions to the 6 existing `auto_fill::tests`).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no warnings for `auto_fill` (pre-existing warnings in unrelated modules untouched).
-- Code review patch pass 2026-06-14: `rtk cargo test -p hifimule-daemon auto_fill::pipeline::tests` → 21 passed, 452 filtered out; `rtk cargo check -p hifimule-daemon` → 0 errors, 1 pre-existing warning outside `auto_fill`. Full `rtk cargo test -p hifimule-daemon` could not complete in the sandbox because mockito/local networking returned `Operation not permitted` and macOS system-configuration calls returned null.
+- `cargo test -p hifimule-daemon` → 469 passed (17 new `auto_fill::pipeline::tests`, no regressions to the 6 existing `auto_fill::tests`).
+- `cargo clippy -p hifimule-daemon --all-targets` → no warnings for `auto_fill` (pre-existing warnings in unrelated modules untouched).
+- Code review patch pass 2026-06-14: `cargo test -p hifimule-daemon auto_fill::pipeline::tests` → 21 passed, 452 filtered out; `cargo check -p hifimule-daemon` → 0 errors, 1 pre-existing warning outside `auto_fill`. Full `cargo test -p hifimule-daemon` could not complete in the sandbox because mockito/local networking returned `Operation not permitted` and macOS system-configuration calls returned null.
 
 ### Implementation Plan
 
@@ -172,5 +172,5 @@ The selection algebra is implemented as composable pure functions in `auto_fill/
 
 ## Change Log
 
-- 2026-06-14 — Story 12.1 implemented: auto-fill pipeline domain model + pure-function engine. Converted `auto_fill.rs` into a directory module and added `auto_fill/pipeline.rs` (model + `run_pipeline` engine + 17 unit tests, incl. the four persona tests and legacy-equivalence). No wiring/I/O/new deps. `rtk cargo test -p hifimule-daemon` → 469 passed; clippy clean for `auto_fill`. Status → review.
+- 2026-06-14 — Story 12.1 implemented: auto-fill pipeline domain model + pure-function engine. Converted `auto_fill.rs` into a directory module and added `auto_fill/pipeline.rs` (model + `run_pipeline` engine + 17 unit tests, incl. the four persona tests and legacy-equivalence). No wiring/I/O/new deps. `cargo test -p hifimule-daemon` → 469 passed; clippy clean for `auto_fill`. Status → review.
 - 2026-06-14 — Code review patches applied: fixed 6 findings, added 4 regression tests, targeted pipeline tests pass (21). Status → done.

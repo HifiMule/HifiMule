@@ -104,10 +104,10 @@ So that I can instantly recognize my devices in the hub without staring at raw I
   - [x] Update `handleConfirm()` signature and body to accept and use name/icon
 
 - [x] **Verify TypeScript compiles cleanly** (AC: all)
-  - [x] `rtk tsc` passes with 0 errors after all changes
+  - [x] `tsc` passes with 0 errors after all changes
 
 - [x] **Verify Rust compiles cleanly** (AC: all)
-  - [x] `rtk cargo build` passes with 0 errors after all changes
+  - [x] `cargo build` passes with 0 errors after all changes
 
 ## Dev Notes
 

@@ -94,7 +94,7 @@ This is the same discipline that made 13.1/13.2/13.3 land cleanly: **deliver the
 
 13. **Backward compatibility & scope boundary.** A pipeline that sets neither `rarity` nor `pity` and lists neither `Random` nor `Rarity` behaves **exactly** as today — zero migration, fast path intact. The legacy `run_auto_fill*` path is untouched (it knows only the legacy default). The `seed`/`pity_streak` fields default to `0`/`0` and have no effect when the features are off. **Do NOT** implement, in this story: play-feedback / behavioral ratio adjustment / skip demotion (deferred — see Scope decision), context/time-of-day/energy/seasonal (#3/#17/#32 → 13.5), encoding-from-goals (#20 → 13.5), Artist Spotlight / album-ratio / album promotion / coherence (#33/#8/#9/#27 → 13.6), and anything needing a rating field (#15/#16 — already deferred in 13.3). **Do NOT** add a play-history table; the only new DB object is `autofill_pity`. [Source: epics.md:3095-3105 Epic 13 story boundaries; sprint-change-proposal line 117 conscious cuts]
 
-14. **Build & tests green.** `rtk cargo test -p hifimule-daemon` passes (no regression; if the sandbox blocks mockito/networking run targeted `rtk cargo test -p hifimule-daemon auto_fill::` + `rtk cargo test -p hifimule-daemon db::`). New tests must cover:
+14. **Build & tests green.** `cargo test -p hifimule-daemon` passes (no regression; if the sandbox blocks mockito/networking run targeted `cargo test -p hifimule-daemon auto_fill::` + `cargo test -p hifimule-daemon db::`). New tests must cover:
     - **Determinism:** a fixed `seed` produces a stable, asserted order for `[Random]` and `[Rarity]`; two different seeds (likely) differ; re-running the same input twice is identical.
     - **Rarity weighting:** with `legendary_weight ≫ common_weight`, over a fixed seed a legendary (never-played) candidate is reliably drawn before a common (heavily-played) one; weight `0.0` for a class sinks it; `Rarity` with `rarity.enabled=false` degrades to a uniform shuffle (no panic).
     - **`Rarity` composes** as one key among others (`[Favorite, Rarity]` keeps favorites ahead of non-favorites; placement precedence preserved; a pipeline without it is unchanged).
@@ -103,7 +103,7 @@ This is the same discipline that made 13.1/13.2/13.3 land cleanly: **deliver the
     - **Routing:** `needs_configurable_expansion` returns `true` for a `rarity.enabled`-only, a `pity.enabled`-only, a `Random`-only-ordering, and a `Rarity`-only-ordering pipeline; `false` for legacy default.
     - **Serde:** round-trip a pipeline carrying `rarity`/`pity` and `Random`/`Rarity` ordering keys.
     - **Persona:** strengthen the **Léo** explorer/discovery persona ([pipeline.rs:1321 `persona_leo_gym_energy_playlist_tiny_device`](../../hifimule-daemon/src/auto_fill/pipeline.rs#L1321)) to assert a pity-reserve or rarity draw surfaces a discovery — behavior must emerge from config, **no `if persona ==` branch**.
-    `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `rtk npx tsc --noEmit` + `rtk npm run build` stay green; `rtk cargo test -p hifimule-i18n` green.
+    `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `npx tsc --noEmit` + `npm run build` stay green; `cargo test -p hifimule-i18n` green.
 
 ## Tasks / Subtasks
 
@@ -147,7 +147,7 @@ This is the same discipline that made 13.1/13.2/13.3 land cleanly: **deliver the
   - [x] Added all 15 new `basket.autofill.*` keys (ordering_random, ordering_rarity, rarity + rarity_enable/hint/3 weights/rare_max_plays, pity + pity_enable/hint/threshold/ratio/discovery_max_plays) to en/fr/es/de. New parity **96×4** (was 81×4). Catalog tests green.
 
 - [x] **Full verification** (AC: 13, 14)
-  - [x] `rtk cargo test -p hifimule-daemon` → 585 passed (no sandbox block this run). `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules. `rtk cargo test -p hifimule-i18n` → 6 passed. Frontend `rtk npx tsc --noEmit` → no errors; `rtk npm run build` → built OK. Léo persona strengthened with a config-driven pity-reserve discovery (no `if persona` branch).
+  - [x] `cargo test -p hifimule-daemon` → 585 passed (no sandbox block this run). `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules. `cargo test -p hifimule-i18n` → 6 passed. Frontend `npx tsc --noEmit` → no errors; `npm run build` → built OK. Léo persona strengthened with a config-driven pity-reserve discovery (no `if persona` branch).
 
 ## Dev Notes
 
@@ -218,7 +218,7 @@ Léo ([pipeline.rs:1321](../../hifimule-daemon/src/auto_fill/pipeline.rs#L1321))
 
 - **13.1** established the DB-history + rotation-cursor pattern this story extends: `build_autofill_history` reads DB → `AutoFillParams` → `PipelineInput`; `record_autofill_history_after_sync` writes/advances at sync completion gated on `servers_wrote`. The pity counter is a **direct sibling** of the rotation cursor — read it in the same builder, advance/reset it in the same recorder block. Mirror its best-effort (never-fail-the-sync) discipline.
 - **13.2/13.3** proved: new `OrderingKey` variants are additive comparator arms; non-legacy `ordering` auto-routes (gate is verify-only for keys); ordering keys are label-only/data-driven in the UI; default-equivalent stages must round-trip byte-identically (omit-when-default). Follow all four.
-- **Sandbox caveat (recurring):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/networking is blocked. Your new engine tests are pure (`auto_fill::`) and the DB tests are local SQLite (`db::`) — run targeted: `rtk cargo test -p hifimule-daemon auto_fill:: db::`.
+- **Sandbox caveat (recurring):** full `cargo test -p hifimule-daemon` may not finish where mockito/networking is blocked. Your new engine tests are pure (`auto_fill::`) and the DB tests are local SQLite (`db::`) — run targeted: `cargo test -p hifimule-daemon auto_fill:: db::`.
 
 ### Latest technical context
 
@@ -254,10 +254,10 @@ claude-opus-4-8 (Claude Opus 4.8)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → **585 passed** (was 570 at 13.3; +15 new tests). Full suite ran (mockito/networking not blocked this run).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no warnings in touched modules (`pipeline.rs`, `fetch.rs`, `mod.rs`, new `db.rs`/`rpc.rs` code). Pre-existing warnings remain in untouched files (vault.rs/api.rs/sync.rs/jellyfin.rs/device_io.rs/mtp.rs).
-- `rtk cargo test -p hifimule-i18n` → 6 passed; catalog parity **96×4** (was 81×4, +15 keys/locale).
-- Frontend `rtk npx tsc --noEmit` → no errors. `rtk npm run build` → built OK.
+- `cargo test -p hifimule-daemon` → **585 passed** (was 570 at 13.3; +15 new tests). Full suite ran (mockito/networking not blocked this run).
+- `cargo clippy -p hifimule-daemon --all-targets` → no warnings in touched modules (`pipeline.rs`, `fetch.rs`, `mod.rs`, new `db.rs`/`rpc.rs` code). Pre-existing warnings remain in untouched files (vault.rs/api.rs/sync.rs/jellyfin.rs/device_io.rs/mtp.rs).
+- `cargo test -p hifimule-i18n` → 6 passed; catalog parity **96×4** (was 81×4, +15 keys/locale).
+- Frontend `npx tsc --noEmit` → no errors. `npm run build` → built OK.
 
 ### Completion Notes List
 

@@ -1,5 +1,9 @@
 # Installed playback checklist — Epic 15 manual release and Epic 16 extension
 
+> The dated results below were recorded with the former Tauri interface (`hifimule-ui`, removed on
+> 2027-01-01). They do not certify the current one; its commands are in the
+> [Development Guide](./development-guide.md#run-tests).
+
 ## Story 16.14 sustained-session contract
 
 Story 16.14 acceptance runs use the frozen version-1 contract in
@@ -307,7 +311,7 @@ an explicit explanation; it never counts as API delivery or a physical-key pass.
 On macOS or Windows, this explicit test enumerates concrete native endpoints, opens and releases unstarted silent streams, and verifies an absent stable ID cannot fall back:
 
 ```sh
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon native_concrete_endpoints -- --ignored --nocapture --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon native_concrete_endpoints -- --ignored --nocapture --test-threads=1
 ```
 
 This source-build smoke is not an installed-package test and does not prove audible destination, unplug safety, coexistence or sleep/wake behavior. On 2026-09-16 it passed for two outputs on the macOS ARM64 development host; all installed physical matrix requirements above remain unverified.
@@ -692,8 +696,8 @@ hover/focus hints, and a full-width timeline. Baseline:
 macOS/Darwin ARM64. No installed package was built or certified in this run.
 
 Automated results: **80/80** production-component/store UI tests pass with
-`rtk proxy node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs`.
-`rtk npm --prefix hifimule-ui run build` and `rtk git diff --check` pass.
+`node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs`.
+`npm --prefix hifimule-ui run build` and `git diff --check` pass.
 Vite reports the existing mixed-import and large-chunk warnings. No daemon/RPC
 production code changed, so no daemon/audio test result is claimed.
 

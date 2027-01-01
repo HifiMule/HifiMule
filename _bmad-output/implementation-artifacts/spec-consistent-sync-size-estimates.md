@@ -74,10 +74,10 @@ The real playlist has parent duration 24,469.9607951 s, child durations 22,929.2
 
 ## Verification
 
-- `rtk node --test hifimule-ui/tests/*.test.mjs` — focused UI request, cache, capacity and basket tests.
-- `rtk npm run build --prefix hifimule-ui` — UI production build.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` — controlled audio runtime daemon tests.
-- `rtk git diff --check` — clean patch whitespace.
+- `node --test hifimule-ui/tests/*.test.mjs` — focused UI request, cache, capacity and basket tests.
+- `npm run build --prefix hifimule-ui` — UI production build.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` — controlled audio runtime daemon tests.
+- `git diff --check` — clean patch whitespace.
 
 
 ## Independent Review

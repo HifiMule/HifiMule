@@ -93,7 +93,7 @@ The change is **invisible to users** — manifest portability + resync avoidance
   - [x] Rust: remove/re-add yields identical `server_id`; manifest items tagged with that id remain matched (delta sees them unchanged — no resync).
   - [x] Rust: schema migration adds columns idempotently; backfill derives correct `server_id`; reconciliation (manifest + `reconcile_basket_server_ids`) is idempotent (second run no-op) and maps local_id & composite → portable.
   - [x] Rust: contract fields present — `server.list` / `get_daemon_state.servers[]` include `serverId`; `server.connect` returns `serverId` + `localId`; `get_daemon_state` includes `selectedServerPortableId`.
-  - [x] Run `rtk cargo test -p hifimule-daemon`, then `rtk cargo test` (workspace). Run `rtk tsc` for `hifimule-ui`. Run `rtk lint` if a UI lint script exists.
+  - [x] Run `cargo test -p hifimule-daemon`, then `cargo test` (workspace). Run `tsc` for `hifimule-ui`. Run `lint` if a UI lint script exists.
 
 ### Review Findings
 
@@ -110,9 +110,9 @@ The change is **invisible to users** — manifest portability + resync avoidance
 - [x] [Review][Patch] [LOW] `handle_get_daemon_state.currentServer.serverId` now carries the portable id; `localId` added alongside [hifimule-daemon/src/rpc.rs:1894-1905]
 
 **Verification (post-patch):**
-- `rtk cargo test -p hifimule-daemon` → 452 passed (was 451; +1 new freeze-on-update test)
-- `rtk cargo test` (workspace) → 458 passed
-- `rtk cargo clippy -p hifimule-daemon` → no new warnings (pre-existing only)
+- `cargo test -p hifimule-daemon` → 452 passed (was 451; +1 new freeze-on-update test)
+- `cargo test` (workspace) → 458 passed
+- `cargo clippy -p hifimule-daemon` → no new warnings (pre-existing only)
 - `npx tsc --noEmit` (hifimule-ui) → only the pre-existing tsconfig.json baseUrl deprecation
 
 - [x] [Review][Defer] [MEDIUM] `get_provider_by_server_id` stale-manager race during concurrent reconnect [hifimule-daemon/src/server_manager.rs:1583-1604] — deferred, narrow concurrency window
@@ -189,9 +189,9 @@ claude-opus-4-8 (Claude Code, dev-story workflow)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 451 passed.
-- `rtk cargo test` (workspace) → 457 passed.
-- `rtk cargo clippy -p hifimule-daemon` → 0 errors (warnings are pre-existing "too many arguments" patterns + the new 8-arg `upsert_server`, consistent with the codebase's existing style).
+- `cargo test -p hifimule-daemon` → 451 passed.
+- `cargo test` (workspace) → 457 passed.
+- `cargo clippy -p hifimule-daemon` → 0 errors (warnings are pre-existing "too many arguments" patterns + the new 8-arg `upsert_server`, consistent with the codebase's existing style).
 - `npx tsc --noEmit` → no errors in source (the lone reported error is a pre-existing `tsconfig.json` `baseUrl` deprecation, not introduced by this story).
 
 ### Completion Notes List

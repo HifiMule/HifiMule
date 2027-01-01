@@ -81,10 +81,10 @@ At 192 kbps, 240 seconds estimates 5,760,000 audio bytes plus overhead, regardle
 
 ## Verification
 
-- `rtk node --test hifimule-ui/tests/deviceMusicScan.test.mjs hifimule-ui/tests/syncCapacity.test.mjs hifimule-ui/tests/syncPlan.test.mjs`
-- `rtk npm run build --prefix hifimule-ui`
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1`
-- `rtk git diff --check`
+- `node --test hifimule-ui/tests/deviceMusicScan.test.mjs hifimule-ui/tests/syncCapacity.test.mjs hifimule-ui/tests/syncPlan.test.mjs`
+- `npm run build --prefix hifimule-ui`
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1`
+- `git diff --check`
 
 ## Implementation verification (2026-10-16)
 

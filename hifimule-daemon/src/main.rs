@@ -1121,7 +1121,6 @@ fn run_candidate(
     let mut menu_start_recorded_at: Option<std::time::Instant> = None;
     let mut menu_start_active_announced = false;
     let mut menu_resume_failure: Option<String> = None;
-    let mut dev_ui_runner: Option<std::process::Child> = None;
     let mut ui_launches: Vec<std::process::Child> = Vec::new();
 
     // 4. Run the event loop
@@ -1484,7 +1483,7 @@ fn run_candidate(
                 || event.id == choose_output_item.id()
             {
                 // Post first. A live UI can act on this even if the launcher
-                // loses a close/reopen race or exits before Tauri is ready.
+                // loses a close/reopen race or exits before its window is ready.
                 let activation = if event.id == device_profiles_item.id() {
                     hifimule_lifecycle::request_ui_device_profiles_activation(&shutdown_app_data)
                 } else if event.id == open_settings_item.id() {
@@ -1502,126 +1501,36 @@ fn run_candidate(
                     }
                 };
 
-                if cfg!(debug_assertions) {
-                    // A UI started directly from target/debug may own the
-                    // profile even though this daemon has no npm child.
-                    let ui_running =
-                        match hifimule_lifecycle::UiInstanceGuard::acquire(&shutdown_app_data) {
-                            Ok(Some(guard)) => {
-                                drop(guard);
-                                false
-                            }
-                            Ok(None) => true,
-                            Err(error) => {
-                                eprintln!("Could not check UI ownership: {error}");
-                                false
-                            }
-                        };
-                    let runner_running =
-                        dev_ui_runner
-                            .as_mut()
-                            .is_some_and(|child| match child.try_wait() {
-                                Ok(None) => true,
-                                Ok(Some(status)) => {
-                                    if !status.success() {
-                                        eprintln!("UI dev runner exited with status {status}");
-                                    }
-                                    false
-                                }
-                                Err(error) => {
-                                    eprintln!("Failed to check UI dev runner: {error}");
-                                    false
-                                }
-                            });
-                    if ui_running {
-                        // The mailbox focuses its UI; another npm runner would
-                        // contend for the same Vite port.
-                        eprintln!("UI is active; activation requested");
-                    } else if runner_running {
-                        // The first runner still owns Vite. Reopen from its
-                        // compiled adjacent binary without starting Vite again.
-                        let mut ui_path = std::env::current_exe().unwrap_or_default();
-                        ui_path.set_file_name(if cfg!(windows) {
-                            "hifimule-ui.exe"
-                        } else {
-                            "hifimule-ui"
-                        });
-                        if ui_path.exists() {
-                            let mut command = std::process::Command::new(ui_path);
-                            if let Some(request_id) = &activation_request {
-                                command.args([
-                                    hifimule_lifecycle::UI_ACTIVATION_REQUEST_ARG,
-                                    request_id,
-                                ]);
-                            }
-                            match command.spawn() {
-                                Ok(child) => ui_launches.push(child),
-                                Err(error) => eprintln!("Failed to reopen debug UI: {error}"),
-                            }
-                        } else {
-                            eprintln!("UI dev runner is still building; activation requested");
-                        }
-                    } else {
-                        // Use Cargo's compile-time manifest path so Windows debug
-                        // launches do not depend on process env vars or cwd.
-                        let ui_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .parent()
-                            .map(|p| p.join("hifimule-ui"))
-                            .unwrap_or_else(|| std::path::PathBuf::from("../hifimule-ui"));
-
-                        #[cfg(windows)]
-                        let mut command = {
-                            let mut command = std::process::Command::new("cmd");
-                            command.args(["/C", "npm"]);
+                // Preserve the posted destination when a duplicate hands
+                // off to the old UI, or becomes owner after it exits.
+                match std::env::current_exe().ok().as_deref().and_then(ui_program) {
+                    Some(program) => {
+                        let mut command = std::process::Command::new(program);
+                        if let Some(request_id) = &activation_request {
                             command
-                        };
-                        #[cfg(not(windows))]
-                        let mut command = std::process::Command::new("npm");
-                        command.args(["run", "tauri", "--", "dev"]);
-                        if let Some(request_id) = &activation_request {
-                            // npm consumes its first --; Tauri consumes one for
-                            // runner arguments and the next for application args.
-                            command.args([
-                                "--",
-                                "--",
-                                hifimule_lifecycle::UI_ACTIVATION_REQUEST_ARG,
-                                request_id,
-                            ]);
-                        }
-                        let status = command.current_dir(ui_dir).spawn();
-                        match status {
-                            Ok(child) => dev_ui_runner = Some(child),
-                            Err(error) => eprintln!("Failed to launch UI dev runner: {error}"),
-                        }
-                    }
-                } else {
-                    // Preserve the posted destination when a duplicate hands
-                    // off to the old UI, or becomes owner after it exits.
-                    let mut ui_path = std::env::current_exe().unwrap_or_default();
-                    ui_path.set_file_name(if cfg!(windows) {
-                        "hifimule-ui.exe"
-                    } else {
-                        "hifimule-ui"
-                    });
-                    if ui_path.exists() {
-                        let mut command = std::process::Command::new(ui_path);
-                        if let Some(request_id) = &activation_request {
-                            command.args([
-                                hifimule_lifecycle::UI_ACTIVATION_REQUEST_ARG,
-                                request_id,
-                            ]);
+                                .args([hifimule_lifecycle::UI_ACTIVATION_REQUEST_ARG, request_id]);
                         }
                         match command.spawn() {
                             Ok(child) => ui_launches.push(child),
                             Err(error) => eprintln!("Failed to launch UI: {error}"),
                         }
-                    } else {
-                        eprintln!("UI executable not found at {:?}", ui_path);
                     }
+                    None => eprintln!(
+                        "No interface beside the daemon. In a checkout, run: cargo build -p hifimule-cpui"
+                    ),
                 }
             }
         }
     });
+}
+
+/// The interface beside the daemon: `hifimule-ui` in the packages, and
+/// `hifimule-cpui` in `target/`, where an older `hifimule-ui` may remain.
+fn ui_program(daemon: &std::path::Path) -> Option<std::path::PathBuf> {
+    ["hifimule-cpui", "hifimule-ui"]
+        .map(|name| daemon.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .into_iter()
+        .find(|path| path.exists())
 }
 
 /// Runs auto-sync for a device that has `auto_sync_on_connect` enabled.

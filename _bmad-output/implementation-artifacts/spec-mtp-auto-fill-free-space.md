@@ -50,7 +50,7 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo check -p hifimule-daemon` -- expected: daemon compiles.
+- `cargo check -p hifimule-daemon` -- expected: daemon compiles.
 
 ## Suggested Review Order
 

@@ -26,7 +26,7 @@ export function validateRuntimeLock(lock, app, recipe, producerCommit) {
 }
 
 export function loadRuntimeLock() {
-  if (!existsSync(join(producer, 'manifest.json'))) throw new Error('Initialize the FFmpeg submodule: rtk git submodule update --init --recursive');
+  if (!existsSync(join(producer, 'manifest.json'))) throw new Error('Initialize the FFmpeg submodule: git submodule update --init --recursive');
   if (!existsSync(lockPath)) throw new Error('No validated FFmpeg release is pinned yet; publish/validate all four assets, then run scripts/pin-audio-runtime.mjs');
   const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
   const recipe = JSON.parse(readFileSync(join(producer, 'manifest.json'), 'utf8'));

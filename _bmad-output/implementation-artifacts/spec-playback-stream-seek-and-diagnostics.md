@@ -74,14 +74,14 @@ Verification note: the strict `-D warnings` clippy gate is blocked by 100+ pre-e
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon playback::decoder::tests -- --nocapture` -- decoder regressions pass under controlled FFmpeg.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon playback::audio::tests` -- typed mapping and sanitization tests pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` -- complete daemon suite passes: 727 passed, 0 failed, 3 environment-gated tests ignored.
-- PowerShell with `HIFIMULE_DIAGNOSTIC_MP3=C:\Users\alexi\Downloads\03 That Time Of The Night (The Short.mp3`, then `rtk node scripts/build-daemon.mjs test -p hifimule-daemon oversized_mp3_decodes_complete_stream_with_bounded_memory -- --ignored --nocapture` -- 1 passed, including the 8 MiB high-water assertion.
-- The same environment value, then `rtk node scripts/build-daemon.mjs test -p hifimule-daemon oversized_id3_mp3_without_filename_hint_decodes_complete_stream -- --ignored --nocapture` -- 1 passed without a filename hint.
-- PowerShell with `HIFIMULE_DIAGNOSTIC_FLAC` set in turn to `C:\Users\alexi\Downloads\11 Let It Ride.m4a` and `C:\Users\alexi\Downloads\1-01 L'invitation.m4a`, then `rtk node scripts/build-daemon.mjs test -p hifimule-daemon diagnostic_external_flac -- --ignored --nocapture` -- both production decoder runs passed.
-- `rtk node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets` -- exits 0; strict warning promotion remains blocked by 100+ pre-existing repository warnings.
-- `rtk cargo fmt --all -- --check` -- formatting passes.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon playback::decoder::tests -- --nocapture` -- decoder regressions pass under controlled FFmpeg.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon playback::audio::tests` -- typed mapping and sanitization tests pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` -- complete daemon suite passes: 727 passed, 0 failed, 3 environment-gated tests ignored.
+- PowerShell with `HIFIMULE_DIAGNOSTIC_MP3=C:\Users\alexi\Downloads\03 That Time Of The Night (The Short.mp3`, then `node scripts/build-daemon.mjs test -p hifimule-daemon oversized_mp3_decodes_complete_stream_with_bounded_memory -- --ignored --nocapture` -- 1 passed, including the 8 MiB high-water assertion.
+- The same environment value, then `node scripts/build-daemon.mjs test -p hifimule-daemon oversized_id3_mp3_without_filename_hint_decodes_complete_stream -- --ignored --nocapture` -- 1 passed without a filename hint.
+- PowerShell with `HIFIMULE_DIAGNOSTIC_FLAC` set in turn to `C:\Users\alexi\Downloads\11 Let It Ride.m4a` and `C:\Users\alexi\Downloads\1-01 L'invitation.m4a`, then `node scripts/build-daemon.mjs test -p hifimule-daemon diagnostic_external_flac -- --ignored --nocapture` -- both production decoder runs passed.
+- `node scripts/build-daemon.mjs clippy -p hifimule-daemon --all-targets` -- exits 0; strict warning promotion remains blocked by 100+ pre-existing repository warnings.
+- `cargo fmt --all -- --check` -- formatting passes.
 - Environment-gated production decoder test against the supplied MP3 -- reports full-duration frames after the fix; both M4As remain passing.
 
 ## Review Resolution

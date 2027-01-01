@@ -74,13 +74,13 @@ Native tag editing avoids re-encoding. MP4 chapter preservation requires fixture
 
 ## Verification
 
-- `rtk cargo test -p hifimule-daemon sync_tags` — round-trip and preservation tests pass.
-- `rtk cargo test -p hifimule-daemon audiobookshelf` — provider identity/order and contract regressions pass.
-- `rtk cargo test -p hifimule-daemon sync` — staging, force, cancellation and accounting regressions pass.
-- `rtk cargo check -p hifimule-daemon` — compile succeeds.
-- `rtk cargo fmt --all -- --check` — formatting passes.
+- `cargo test -p hifimule-daemon sync_tags` — round-trip and preservation tests pass.
+- `cargo test -p hifimule-daemon audiobookshelf` — provider identity/order and contract regressions pass.
+- `cargo test -p hifimule-daemon sync` — staging, force, cancellation and accounting regressions pass.
+- `cargo check -p hifimule-daemon` — compile succeeds.
+- `cargo fmt --all -- --check` — formatting passes.
 
-**Implementation evidence:** Focused tag suite after review fixes: 11 passed. Sync regressions: 231 passed, 1 existing ignored benchmark. Audiobookshelf provider regressions: 90 passed, 1 ignored live-server test. Offline contract: 5 passed. Tests ran through `rtk npm run build:daemon -- test -p hifimule-daemon ...` to use the bundled audio runtime. Local mock-server suites require localhost binding outside the filesystem sandbox. Bundled-runtime `cargo check`, new module rustfmt and `git diff --check` pass; workspace-wide `cargo fmt --all -- --check` encounters existing unrelated formatting drift. No physical-player test was performed.
+**Implementation evidence:** Focused tag suite after review fixes: 11 passed. Sync regressions: 231 passed, 1 existing ignored benchmark. Audiobookshelf provider regressions: 90 passed, 1 ignored live-server test. Offline contract: 5 passed. Tests ran through `npm run build:daemon -- test -p hifimule-daemon ...` to use the bundled audio runtime. Local mock-server suites require localhost binding outside the filesystem sandbox. Bundled-runtime `cargo check`, new module rustfmt and `git diff --check` pass; workspace-wide `cargo fmt --all -- --check` encounters existing unrelated formatting drift. No physical-player test was performed.
 
 **Review outcome:** Three independent reviewers completed. Deduplicated malformed-MPEG and ID3 allocation findings were fixed as implementation patches and confirmed by targeted re-review. Added legacy ID3v1 optional-field preservation. Concurrent reservation release and native copy cancellation are covered; cancellation during an active full blocking-worker pipeline remains an explicit coverage limitation. No intent changes or deferred unrelated fixes.
 

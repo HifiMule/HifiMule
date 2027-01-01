@@ -71,9 +71,9 @@ Audio MIME authorizes probing, not successful conversion. Keep admission local s
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon local_encoding -- --nocapture` plus native duration tests — focused regressions pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — full suite passes with localhost sockets permitted.
-- Check touched Rust formatting without rewriting unrelated existing formatting; `rtk git diff --check` passes.
+- `npm run build:daemon -- test -p hifimule-daemon local_encoding -- --nocapture` plus native duration tests — focused regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon` — full suite passes with localhost sockets permitted.
+- Check touched Rust formatting without rewriting unrelated existing formatting; `git diff --check` passes.
 - Independent blind, edge-case and acceptance reviews have no unresolved actionable findings.
 
 ## Implementation Evidence
@@ -89,7 +89,7 @@ Audio MIME authorizes probing, not successful conversion. Keep admission local s
 - Controlled-runtime full daemon suite passed with localhost mock servers permitted: 1,665 unit tests and 5 integration tests passed, 14 ignored, zero failures. Unit suite completed in 64.55 seconds.
 - Focused sync suite: 10 passed, 1 ignored. Native encoder suite: 21 passed. New HTTP matrices cover 11 successful MIME/body variants and 8 rejection/native-failure variants in both operation modes, including Auto-Fill continuation to a valid track.
 - Blind adversarial review, edge-case review and acceptance audit each returned no actionable findings. No deferred or unresolved review findings.
-- `rtk proxy rustfmt --edition 2024 --check hifimule-daemon/src/transcoding/local.rs` and `rtk git diff --check` pass. New sync code follows local formatting; unrelated existing whole-file formatting was not rewritten.
+- `rustfmt --edition 2024 --check hifimule-daemon/src/transcoding/local.rs` and `git diff --check` pass. New sync code follows local formatting; unrelated existing whole-file formatting was not rewritten.
 - AC3 runtime support, log retention, and the causes of the four unidentified duration mismatches are unchanged and were not claimed resolved.
 
 ## Suggested Review Order

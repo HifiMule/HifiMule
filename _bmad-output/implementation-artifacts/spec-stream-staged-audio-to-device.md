@@ -70,10 +70,10 @@ For MSC, stream into the same sibling `.tmp` file used today, call `sync_all`, t
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon device_io` -- device backend regressions pass.
-- `rtk cargo test -p hifimule-daemon test_execute_provider_sync` -- provider sync regressions pass.
-- `rtk cargo check -p hifimule-daemon` -- daemon compiles on the host platform.
-- `rtk cargo test -p hifimule-daemon` -- full daemon regressions pass.
+- `cargo test -p hifimule-daemon device_io` -- device backend regressions pass.
+- `cargo test -p hifimule-daemon test_execute_provider_sync` -- provider sync regressions pass.
+- `cargo check -p hifimule-daemon` -- daemon compiles on the host platform.
+- `cargo test -p hifimule-daemon` -- full daemon regressions pass.
 
 **Manual checks (if no CLI):**
 - Inspect Windows WPD path for path-based chunk reads and Shell fallback; no full-file allocation remains.

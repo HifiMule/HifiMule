@@ -78,9 +78,9 @@ so that the UI can show Jellyfin-like navigation without hardcoding server-speci
   - [x] Add provider tests for Subsonic/OpenSubsonic capability reporting and every implemented endpoint using `mockito`.
   - [x] Add RPC tests using a fake or mock provider proving `browse.listModes` and at least one data method route through `Arc<dyn MediaProvider>` instead of `JellyfinClient`.
   - [x] Add unsupported-mode tests proving hidden modes are omitted and direct requests map `UnsupportedCapability` cleanly.
-  - [x] Run `rtk cargo test -p hifimule-daemon browse --no-fail-fast`.
-  - [x] Run `rtk cargo test -p hifimule-daemon providers --no-fail-fast`.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon browse --no-fail-fast`.
+  - [x] Run `cargo test -p hifimule-daemon providers --no-fail-fast`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ### Review Findings
 

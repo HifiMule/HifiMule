@@ -56,14 +56,14 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed: 2 passed, 339 filtered out.
-- `rtk cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed after review patch: 3 passed, 340 filtered out.
-- `rtk cargo test -p hifimule-daemon provider_calculate_delta_dedupes_album_and_selected_song` -- passed: 1 passed, 342 filtered out.
-- `rtk cargo test -p hifimule-daemon subsonic` -- passed after review patch: 62 passed, 281 filtered out.
-- `rtk cargo test -p hifimule-daemon changes_since_album_fallback` -- passed after oscillation fix: 3 passed, 341 filtered out.
-- `rtk cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed after oscillation fix: 3 passed, 341 filtered out.
-- `rtk cargo test -p hifimule-daemon provider_calculate_delta_dedupes_album_and_selected_song` -- passed after oscillation fix: 1 passed, 343 filtered out.
-- `rtk cargo test -p hifimule-daemon subsonic` -- passed after oscillation fix: 63 passed, 281 filtered out.
+- `cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed: 2 passed, 339 filtered out.
+- `cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed after review patch: 3 passed, 340 filtered out.
+- `cargo test -p hifimule-daemon provider_calculate_delta_dedupes_album_and_selected_song` -- passed: 1 passed, 342 filtered out.
+- `cargo test -p hifimule-daemon subsonic` -- passed after review patch: 62 passed, 281 filtered out.
+- `cargo test -p hifimule-daemon changes_since_album_fallback` -- passed after oscillation fix: 3 passed, 341 filtered out.
+- `cargo test -p hifimule-daemon provider_sync_items_for_id` -- passed after oscillation fix: 3 passed, 341 filtered out.
+- `cargo test -p hifimule-daemon provider_calculate_delta_dedupes_album_and_selected_song` -- passed after oscillation fix: 1 passed, 343 filtered out.
+- `cargo test -p hifimule-daemon subsonic` -- passed after oscillation fix: 63 passed, 281 filtered out.
 
 ## Suggested Review Order
 

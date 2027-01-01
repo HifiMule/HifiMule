@@ -58,13 +58,13 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::commands::tests::` -- Back and shared command behavior pass.
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::audio::tests::` -- pipeline gate and retirement regressions pass.
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::` -- broader playback suite passes.
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace` -- passes: daemon 1,038 passed/6 intentional ignores plus all workspace suites.
-- `rtk node --test scripts/tests/*.test.mjs` -- 152/152 pass.
-- `rtk npm --prefix hifimule-ui run build` -- passes with the existing chunk/import warnings.
-- `rtk cargo fmt --all -- --check` -- formatting passes.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::commands::tests::` -- Back and shared command behavior pass.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::audio::tests::` -- pipeline gate and retirement regressions pass.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::` -- broader playback suite passes.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace` -- passes: daemon 1,038 passed/6 intentional ignores plus all workspace suites.
+- `node --test scripts/tests/*.test.mjs` -- 152/152 pass.
+- `npm --prefix hifimule-ui run build` -- passes with the existing chunk/import warnings.
+- `cargo fmt --all -- --check` -- formatting passes.
 
 **Manual checks (if no CLI):**
 - On macOS while playing, verify Back after 3 seconds restarts audibly and Back near the beginning selects and audibly starts the predecessor; verify paused Back remains silent.

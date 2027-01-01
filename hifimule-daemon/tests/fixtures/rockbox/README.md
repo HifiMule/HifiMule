@@ -8,5 +8,5 @@ Each has one track with UTF-8 title `Zèbre`, path `/Music/song.mp3`, play count
 
 The master header is six 32-bit words. Rows have the release tag count plus a
 flags word; string files have three-word headers and length/owner/string records.
-Regenerate with `rtk proxy python hifimule-daemon/tests/fixtures/rockbox/generate.py`.
+Regenerate with `python hifimule-daemon/tests/fixtures/rockbox/generate.py`.
 The Rust tests must continue to read these fixtures independently of encoding.

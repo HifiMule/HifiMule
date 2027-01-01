@@ -68,9 +68,9 @@ context: []
 
 ## Verification
 
-- `rtk test node --test tests/numericValidation.test.mjs tests/deviceProfiles.test.mjs tests/autoFillAccessibility.test.mjs tests/radioDefaults.test.mjs` in `hifimule-ui`.
-- `rtk npx tsc --noEmit` and `rtk npm run build` in `hifimule-ui`: pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon`: target profile/constraint/RPC tests through the controlled runtime wrapper.
+- `test node --test tests/numericValidation.test.mjs tests/deviceProfiles.test.mjs tests/autoFillAccessibility.test.mjs tests/radioDefaults.test.mjs` in `hifimule-ui`.
+- `npx tsc --noEmit` and `npm run build` in `hifimule-ui`: pass.
+- `npm run build:daemon -- test -p hifimule-daemon`: target profile/constraint/RPC tests through the controlled runtime wrapper.
 - Inspect desktop/compact errors, focus, disclosure reveal, correction and translations; independent correctness/visual reviews; surface documentation.
 
 ## Implementation Checks

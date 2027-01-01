@@ -67,9 +67,9 @@ The encoder already counts samples sent to the output codec, but that counter oc
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon transcoding::local::tests -- --nocapture` — native regressions and existing codec/recovery tests pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — daemon regression suite passes, except explicitly identified unrelated environment failures if any.
-- `rtk cargo fmt --all -- --check` and `rtk git diff --check` — touched Rust code formatted; no whitespace defects.
+- `npm run build:daemon -- test -p hifimule-daemon transcoding::local::tests -- --nocapture` — native regressions and existing codec/recovery tests pass.
+- `npm run build:daemon -- test -p hifimule-daemon` — daemon regression suite passes, except explicitly identified unrelated environment failures if any.
+- `cargo fmt --all -- --check` and `git diff --check` — touched Rust code formatted; no whitespace defects.
 - Native reproduction against the supplied originals is supplemental evidence and must leave their recorded SHA-256 hashes unchanged.
 
 ## Implementation evidence
@@ -77,14 +77,14 @@ The encoder already counts samples sent to the output codec, but that counter oc
 - Native encoder selects decoded duration only for bitrate-estimated or unavailable source duration; reliable headers and the two-second tolerance remain in force.
 - All 20 local encoder tests passed, including large-APE/no-Xing, 24 kHz resampling, reliable-header early EOF cleanup, and real short-output rejection.
 - Temporary native 192 kbps MP3 harness (removed after running): 05 completed at 298.840816 seconds, 7,257,564 bytes; 09 completed at 296.855510 seconds, 7,201,325 bytes. Both reported zero invalid decode events and zero rejected bytes. Both original SHA-256 hashes remain unchanged and match the investigation.
-- Local rustfmt (edition 2024) and `rtk git diff --check` passed. Broader daemon verification and independent review follow.
+- Local rustfmt (edition 2024) and `git diff --check` passed. Broader daemon verification and independent review follow.
 
 ## Final verification and review
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon` passed outside the sandbox: 1,661 unit tests and 5 integration tests passed, 14 ignored, zero failures. Initial sandbox run prevented Mockito localhost listeners (`Operation not permitted`); permitting local sockets resolved those environment failures.
+- `npm run build:daemon -- test -p hifimule-daemon` passed outside the sandbox: 1,661 unit tests and 5 integration tests passed, 14 ignored, zero failures. Initial sandbox run prevented Mockito localhost listeners (`Operation not permitted`); permitting local sockets resolved those environment failures.
 - All three independent review roles (blind adversarial, edge-case, acceptance audit) returned no actionable findings.
-- `rtk proxy rustfmt --edition 2024 --check hifimule-daemon/src/transcoding/local.rs` and `rtk git diff --check` passed.
-- `rtk cargo fmt --all -- --check` reports pre-existing formatting differences in unchanged repository files. No unrelated formatting changes were applied.
+- `rustfmt --edition 2024 --check hifimule-daemon/src/transcoding/local.rs` and `git diff --check` passed.
+- `cargo fmt --all -- --check` reports pre-existing formatting differences in unchanged repository files. No unrelated formatting changes were applied.
 
 ## Suggested Review Order
 

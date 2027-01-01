@@ -163,8 +163,8 @@ The daemon and UI architecture docs were refreshed where the new RPC contracts, 
 ## Validation
 
 Automated verification recorded during implementation included:
-- `rtk cargo test -p hifimule-daemon`
-- `rtk cargo test`
+- `cargo test -p hifimule-daemon`
+- `cargo test`
 - focused daemon tests for manifest compatibility, folder path validation, metadata-only updates, folder relocation behavior, MTP folder ID invalidation, playlist generation, relocation cleanup, destructive cleanup threshold handling, and settings preview behavior
 - TypeScript checks using the repo-local TypeScript compiler
 - Vite build verification during Story 10.1

@@ -192,8 +192,8 @@ so that my device can receive a dynamic genre-based selection without manually p
   - [x] No changes to `browse.getGenre`, `browse.listModes`, or any other handler
 
 - [x] Task 6: TypeScript compile check and smoke test (AC: 1–6)
-  - [x] Run `rtk tsc` from `hifimule-ui/` — must pass with zero type errors
-  - [x] Run `rtk cargo build` from workspace root — must compile with zero errors
+  - [x] Run `tsc` from `hifimule-ui/` — must pass with zero type errors
+  - [x] Run `cargo build` from workspace root — must compile with zero errors
   - [ ] Smoke test: genre cards in the Genres browse mode show an album cover image (first track's art) rather than blank
   - [ ] Smoke test: add a genre card to basket, verify it appears as Genre card in BasketSidebar (not the default image card)
   - [ ] Smoke test: verify basket toggle button on genre card in library browser is enabled (not greyed out) when a device is selected
@@ -276,8 +276,8 @@ so that my device can receive a dynamic genre-based selection without manually p
 
 No vitest/jest setup in `hifimule-ui/` — verification is TypeScript compilation + manual smoke test.
 
-- `rtk tsc` from `hifimule-ui/` — primary quality gate; must pass with zero errors
-- `rtk cargo build` from workspace root — must compile with zero errors (only `rpc.rs` has Rust changes)
+- `tsc` from `hifimule-ui/` — primary quality gate; must pass with zero errors
+- `cargo build` from workspace root — must compile with zero errors (only `rpc.rs` has Rust changes)
 - Key checks to reason through in code:
   - After removing the `isGenreContainer` guard, every `BrowseDisplayItem` in `renderGrid()` gets `selEnabled = true` — confirm no regression on artist/album/playlist/track basket toggles
   - `renderItem()` dispatch order must put `'MusicGenre'` check before the default renderer to avoid genre items rendering as image cards
@@ -314,7 +314,7 @@ claude-sonnet-4-6
 - Task 3: Added genre resolution in `provider_sync_items_for_id` (non-Jellyfin path) before the final `Err(...)`. Uses `get_genre_tracks(item_id, 0, 10_000)` — if provider doesn't support genres, the `if let Ok` arm doesn't match and the existing error fires.
 - Task 4: Added genre detection block in `handle_sync_calculate_delta` Jellyfin inner loop after `item_name` declaration and before `get_child_items_with_sizes`. Uses `get_songs_by_genre` (via `GenreIds` query) and `continue`s to skip the `ParentId`-based expansion that doesn't work for genre entities.
 - Task 5: Replaced `handle_browse_list_genres` with enriched version that fetches first track's cover art in parallel (via `futures::future::join_all`) for each genre with `cover_art_id: None`. Zero extra dependencies — `join_all` already imported, `provider.clone()` clones the `Arc`.
-- Task 6: `rtk tsc` from `hifimule-ui/` — 0 errors. `rtk cargo build` from workspace root — 0 errors, 2 pre-existing warnings (unrelated to this story). Smoke tests are manual (no vitest setup in hifimule-ui).
+- Task 6: `tsc` from `hifimule-ui/` — 0 errors. `cargo build` from workspace root — 0 errors, 2 pre-existing warnings (unrelated to this story). Smoke tests are manual (no vitest setup in hifimule-ui).
 
 ### File List
 

@@ -77,9 +77,9 @@ so that the UI never shows stale defaults, silent gaps, or confusing state for M
   - [x] No code change needed.
 
 - [x] **T11: Run full test suite and validate** (AC: all)
-  - [x] Run `rtk cargo test -p hifimule-daemon` — 198 tests pass.
-  - [x] Run `rtk cargo clippy -p hifimule-daemon -- -D warnings` — no new warnings (32 pre-existing).
-  - [x] Run `rtk tsc` in `hifimule-ui/` — no TypeScript errors.
+  - [x] Run `cargo test -p hifimule-daemon` — 198 tests pass.
+  - [x] Run `cargo clippy -p hifimule-daemon -- -D warnings` — no new warnings (32 pre-existing).
+  - [x] Run `tsc` in `hifimule-ui/` — no TypeScript errors.
   - [x] Update story File List.
 
 ### Review Findings

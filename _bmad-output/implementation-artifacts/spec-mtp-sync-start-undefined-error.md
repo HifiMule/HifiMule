@@ -56,7 +56,7 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk npm run build --prefix hifimule-ui` -- expected: TypeScript and Vite build succeed.
+- `npm run build --prefix hifimule-ui` -- expected: TypeScript and Vite build succeed.
 
 ## Suggested Review Order
 

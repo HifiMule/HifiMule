@@ -77,6 +77,6 @@ The narrow split is intentional: `LIBMTP_Detect_Raw_Devices` is observational an
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon lifecycle_shutdown_tests` -- expected: lifecycle regression tests pass, including a blocked-discovery quit.
-- `rtk cargo test -p hifimule-daemon device` -- expected: device observer tests pass without physical MTP hardware.
-- `rtk cargo check -p hifimule-daemon` -- expected: daemon compiles on the host target.
+- `cargo test -p hifimule-daemon lifecycle_shutdown_tests` -- expected: lifecycle regression tests pass, including a blocked-discovery quit.
+- `cargo test -p hifimule-daemon device` -- expected: device observer tests pass without physical MTP hardware.
+- `cargo check -p hifimule-daemon` -- expected: daemon compiles on the host target.

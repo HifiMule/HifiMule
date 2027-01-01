@@ -1,5 +1,8 @@
 # Dependency upgrade — 2026-10-26
 
+> Record of October 2026. The Tauri, Vite, TypeScript and Shoelace entries concern the former interface,
+> removed on 2027-01-01.
+
 Application version remains 0.20.0. Versions were checked against npm, crates.io,
 and upstream release sources on 2026-10-26. No release was published.
 

@@ -4,6 +4,7 @@ default-run = "hifimule-daemon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "hifimule-daemon"
@@ -33,7 +34,6 @@ serde_path_to_error = "0.1.20"
 hifimule-i18n = { path = "../hifimule-i18n" }
 hifimule-lifecycle = { path = "../hifimule-lifecycle" }
 axum.workspace = true
-tower-http.workspace = true
 http.workspace = true
 machine-uid = "0.6.0"
 blake3 = "1.8.7"

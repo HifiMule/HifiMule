@@ -64,8 +64,8 @@ Prefer a small render-boundary fix over incremental DOM reconciliation: the curr
 ## Verification
 
 **Commands:**
-- `rtk npm run build` from `hifimule-ui` — TypeScript and Vite build succeed.
-- `rtk git diff --check` — no newly introduced whitespace errors.
+- `npm run build` from `hifimule-ui` — TypeScript and Vite build succeed.
+- `git diff --check` — no newly introduced whitespace errors.
 
 **Browser checks:**
 - Exercise middle removal, repeated removals, bottom clamping, empty state, and compact sidebar overflow with enough rows for real scrolling.
@@ -76,8 +76,8 @@ Prefer a small render-boundary fix over incremental DOM reconciliation: the curr
 
 - Captured same-device list/panel offsets immediately before content replacement; restored synchronously before motion playback. Existing device-change gate remains intact.
 - Added [basket scroll browser fixture](../../hifimule-ui/tests/basket-scroll.html), exercising the actual sidebar render/content/cross-handler path with isolated selection and device-service stubs.
-- `rtk npm run build` — passed (TypeScript and Vite); Vite reports existing mixed static/dynamic import warnings.
-- `rtk git diff --check` — passed.
+- `npm run build` — passed (TypeScript and Vite); Vite reports existing mixed static/dynamic import warnings.
+- `git diff --check` — passed.
 - Browser fixture execution is pending coordinator verification.
 
 ## Final Verification

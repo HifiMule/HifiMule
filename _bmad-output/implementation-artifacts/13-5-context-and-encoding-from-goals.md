@@ -113,11 +113,11 @@ This is the same discipline that landed 13.1–13.4 cleanly: **deliver the deter
     - **Mirror types:** add `ContextStage`/`ContextRule`/`ContextWindow` to the TS `AutoFillPipeline` mirror ([state/autoFill.ts:87-99](../../hifimule-ui/src/state/autoFill.ts#L87)) and `encodingFromGoals?: boolean` to the `BudgetStage` mirror, with **omit-when-default** `normalizePipeline`/`serializePipeline` handling (the pattern `quality`/`rarity`/`pity` use, [state/autoFill.ts:134-185](../../hifimule-ui/src/state/autoFill.ts#L134)) so a default pipeline emits nothing and round-trips byte-identically (default-equivalent must keep the fast path).
     - **Renderers:** add a `renderContextStage` (a small rule editor: per rule a window-type selector + bounds + the source-refs/tags it activates) and an encoding-from-goals checkbox in the budget area, under the Advanced disclosure ([renderAdvanced AutoFillPanel.ts:246-259](../../hifimule-ui/src/components/AutoFillPanel.ts#L246)), modeled on `renderMemoryStage`/`renderQualityStage`/`renderRarityStage` ([AutoFillPanel.ts:266-372](../../hifimule-ui/src/components/AutoFillPanel.ts#L266)), handlers invalidating the debounced live preview like the existing stages. The simple (non-Advanced) default state is unchanged. [Source: state/autoFill.ts:87-185; AutoFillPanel.ts:246-372]
 
-13. **i18n parity across all 4 locales.** Add every new `basket.autofill.*` label/hint key to **all 4 locales** (`en`/`fr`/`es`/`de`), mirroring the existing convention. Current parity is **96×4** ([catalog.json](../../hifimule-i18n/catalog.json), verified). New keys cover: the Context stage (title + enable + rule/window labels: time-of-day start/end, months, date-range, the activate-sources + scheduled-tags fields + a `context_hint`) and the encoding-from-goals toggle (+ `encoding_from_goals_hint` explaining it needs both a size and a duration target). Count the new keys precisely and report the new `N×4`. Keep `rtk cargo test -p hifimule-i18n` green. [Source: 13.4 went 81×4 → 96×4; locale blocks en :2 / fr ~:350 / es ~:698 / de ~:1046]
+13. **i18n parity across all 4 locales.** Add every new `basket.autofill.*` label/hint key to **all 4 locales** (`en`/`fr`/`es`/`de`), mirroring the existing convention. Current parity is **96×4** ([catalog.json](../../hifimule-i18n/catalog.json), verified). New keys cover: the Context stage (title + enable + rule/window labels: time-of-day start/end, months, date-range, the activate-sources + scheduled-tags fields + a `context_hint`) and the encoding-from-goals toggle (+ `encoding_from_goals_hint` explaining it needs both a size and a duration target). Count the new keys precisely and report the new `N×4`. Keep `cargo test -p hifimule-i18n` green. [Source: 13.4 went 81×4 → 96×4; locale blocks en :2 / fr ~:350 / es ~:698 / de ~:1046]
 
 14. **Backward compatibility & scope boundary.** A pipeline that sets neither `context` (default `enabled:false`, no rules) nor `budget.encoding_from_goals` behaves **exactly** as today — zero migration, fast path intact. `CivilTime` defaults to all-zero and is never consulted unless `context.enabled`. The legacy `run_auto_fill*` path is untouched. **Do NOT** implement, in this story: BPM/energy/mood-signal selection, device "zones"/folder layout, external/holiday calendars, a standalone device-profile-editor UI, play-feedback/ratings (deferred — see Scope decision), or any of 13.6's ideas (Artist Spotlight #33, album/track ratio #8, album promotion #9, coherence #27). **Do NOT** add a DB table — Context is pure-from-civil-time and encoding-from-goals is pure-arithmetic + a transcode override; neither needs runtime DB state. [Source: epics.md:3099-3105 Story 13.5/13.6 boundaries; sprint-change-proposal line 117 conscious cuts]
 
-15. **Build & tests green.** `rtk cargo test -p hifimule-daemon` passes with no regression (sandbox caveat: if mockito/networking is blocked, run targeted `rtk cargo test -p hifimule-daemon auto_fill:: db::`). New tests must cover:
+15. **Build & tests green.** `cargo test -p hifimule-daemon` passes with no regression (sandbox caveat: if mockito/networking is blocked, run targeted `cargo test -p hifimule-daemon auto_fill:: db::`). New tests must cover:
     - **Context purity/determinism:** a fixed `CivilTime` yields a stable, asserted selection; `context.enabled:false` is byte-identical to no-context; two different civil-times (likely) differ when rules gate sources/filter.
     - **Window predicates:** `TimeOfDay` normal + midnight-wrap; `Months`; `DateRange` normal + year-end-wrap; an inactive rule contributes nothing.
     - **Source activation/weighting:** a source named only in an inactive rule is suppressed; a source in no rule always runs; an active rule's `weight` boosts its sources' share; max-compose across overlapping active rules.
@@ -126,7 +126,7 @@ This is the same discipline that landed 13.1–13.4 cleanly: **deliver the deter
     - **Routing:** `needs_configurable_expansion` returns `true` for a `context.enabled`-only pipeline and for an `encoding_from_goals`+duration pipeline; `false` for legacy default.
     - **Serde:** round-trip a pipeline carrying `context` rules (all three window kinds) and `encoding_from_goals`.
     - **Persona:** strengthen a persona whose fill should follow the clock/calendar (e.g. **Léo**'s gym "energy" or a seasonal case) so a context-gated source/filter changes the result — behavior must emerge from config, **no `if persona ==` branch** ([pipeline.rs persona suite :1212-1410](../../hifimule-daemon/src/auto_fill/pipeline.rs#L1212)).
-    `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `rtk npx tsc --noEmit` + `rtk npm run build` stay green; `rtk cargo test -p hifimule-i18n` green.
+    `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings in touched modules. Frontend `npx tsc --noEmit` + `npm run build` stay green; `cargo test -p hifimule-i18n` green.
 
 ## Tasks / Subtasks
 
@@ -226,7 +226,7 @@ The four-persona suite ([pipeline.rs:1212-1410](../../hifimule-daemon/src/auto_f
 
 - **13.4** established the **clock/entropy-as-value** discipline this story copies for civil-time: a runtime value (`seed`, `now`) is minted once at the impure RPC layer and threaded through `AutoFillParams` → `PipelineInput`; the pure engine consumes it and never reads a clock/RNG. Apply identically to `CivilTime`. 13.4 also proved the **five-fill-site wiring** discipline (engine sites get the live value; legacy sites get the default) — replicate for `local`.
 - **13.2/13.3/13.4** proved: new optional stages are additive + default-noop + need a `*_default` routing clause; default-equivalent stages must round-trip byte-identically (omit-when-default); behavior must emerge from config in the persona suite (no `if persona`). Follow all four.
-- **Sandbox caveat (recurring):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/networking is blocked. New context tests are pure (`auto_fill::`); run targeted `rtk cargo test -p hifimule-daemon auto_fill::` if blocked.
+- **Sandbox caveat (recurring):** full `cargo test -p hifimule-daemon` may not finish where mockito/networking is blocked. New context tests are pure (`auto_fill::`); run targeted `cargo test -p hifimule-daemon auto_fill::` if blocked.
 
 ### Latest technical context
 
@@ -262,11 +262,11 @@ claude-opus-4-8 (Opus 4.8, 1M context) — bmad-dev-story workflow.
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 599 passed (was 586 in 13.4; +13 new tests).
-- `rtk cargo test -p hifimule-daemon --bin hifimule-daemon auto_fill::` → 119 passed.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules.
-- `rtk cargo test -p hifimule-i18n` → 6 passed; parity verified 120×4 across en/fr/es/de.
-- `rtk npx tsc --noEmit` (hifimule-ui) → no errors; `rtk npm run build` → green.
+- `cargo test -p hifimule-daemon` → 599 passed (was 586 in 13.4; +13 new tests).
+- `cargo test -p hifimule-daemon --bin hifimule-daemon auto_fill::` → 119 passed.
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules.
+- `cargo test -p hifimule-i18n` → 6 passed; parity verified 120×4 across en/fr/es/de.
+- `npx tsc --noEmit` (hifimule-ui) → no errors; `npm run build` → green.
 
 ### Completion Notes List
 

@@ -1,11 +1,14 @@
-# smoke-windows.ps1 — Windows MSI smoke test for HifiMule
-# Runs from the directory containing the .msi installer artifact.
+# smoke-windows.ps1 — Windows installer smoke test for HifiMule
+# Runs from the directory containing one installer: the .msi or the *-setup.exe.
 #
 # Steps:
-#   1. Silent MSI install
+#   1. Silent install
 #   2. Launch installed application
 #   3. Poll daemon health endpoint (30s timeout)
-#   4. Silent MSI uninstall
+#   4. Silent uninstall
+#
+# With HIFIMULE_SMOKE_UPGRADE_FROM=<folder with the older installer>, that version
+# is installed and used first, and the new one is then installed over it.
 #
 # Exit code 0 = PASS, non-zero = FAIL with diagnostic output.
 
@@ -70,48 +73,122 @@ function Assert-UiReady([string]$marker) {
     Fail $Platform "ui-hydration" "Installed UI did not confirm current-state hydration"
 }
 
-# --- STEP 1: Install ---
-Write-Step "STEP 1: Installing MSI ..."
-$msi = Get-Item "*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $msi) {
-    Fail $Platform "install" "No .msi file found in working directory: $(Get-Location)"
+function Get-Installer([string]$folder) {
+    $found = @(Get-ChildItem -Path $folder -File | Where-Object { $_.Extension -eq ".msi" -or $_.Name -like "*-setup.exe" })
+    if ($found.Count -ne 1) { Fail $Platform "install" "Expected one installer in $folder, found $($found.Count)" }
+    return $found[0]
 }
-Write-Host "  Installer: $($msi.Name)"
-Write-Host "  SHA256: $((Get-FileHash $msi.FullName -Algorithm SHA256).Hash)"
-$installLog = Join-Path (Get-Location) 'hifimule-msi-install.log'
 
-$proc = Start-Process msiexec.exe `
-    -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /L*v `"$installLog`"" `
-    -Wait -PassThru -NoNewWindow
-if ($proc.ExitCode -ne 0) {
-    Fail $Platform "install" "msiexec returned exit code $($proc.ExitCode)"
+function Install-Package([System.IO.FileInfo]$installer) {
+    if ($installer.Extension -eq ".msi") {
+        $installLog = Join-Path (Get-Location) 'hifimule-msi-install.log'
+        $proc = Start-Process msiexec.exe `
+            -ArgumentList "/i `"$($installer.FullName)`" /qn /norestart /L*v `"$installLog`"" `
+            -Wait -PassThru -NoNewWindow
+        if ($proc.ExitCode -ne 0) { Fail $Platform "install" "msiexec returned exit code $($proc.ExitCode)" }
+        if (Select-String -LiteralPath $installLog -Pattern 'Warning 1946' -Quiet) {
+            Fail $Platform "install-shortcut" "MSI could not set a shortcut property; inspect $installLog"
+        }
+        return
+    }
+    $proc = Start-Process $installer.FullName -ArgumentList "/S" -Wait -PassThru
+    if ($proc.ExitCode -ne 0) { Fail $Platform "install" "The setup program returned exit code $($proc.ExitCode)" }
 }
-if (Select-String -LiteralPath $installLog -Pattern 'Warning 1946' -Quiet) {
-    Fail $Platform "install-shortcut" "MSI could not set a shortcut property; inspect $installLog"
+
+function Uninstall-Package([System.IO.FileInfo]$installer) {
+    if ($installer.Extension -eq ".msi") {
+        $proc = Start-Process msiexec.exe -ArgumentList "/x `"$($installer.FullName)`" /qn /norestart" -Wait -PassThru -NoNewWindow
+    } else {
+        $folder = (Get-InstallDir).TrimEnd('\')
+        # Without _?= the uninstaller continues from a copy and returns at once.
+        $proc = Start-Process (Join-Path $folder "uninstall.exe") -ArgumentList "/S _?=$folder" -Wait -PassThru
+    }
+    if ($proc.ExitCode -ne 0) { Fail $Platform "uninstall" "The uninstaller returned exit code $($proc.ExitCode)" }
+}
+
+# What the user sees in "Installed apps".
+function Get-InstalledVersions {
+    $keys = @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    )
+    return @(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq "HifiMule" } |
+        ForEach-Object { $_.DisplayVersion })
+}
+
+function Assert-OneInstall([string]$installerName) {
+    $expected = [regex]::Match($installerName, '\d+\.\d+\.\d+').Value
+    $versions = @(Get-InstalledVersions)
+    if ($versions.Count -ne 1 -or $versions[0] -ne $expected) {
+        Fail $Platform "install" "Expected only version $expected installed, found '$($versions -join ', ')'"
+    }
+}
+
+function Find-Interface {
+    $installDir = Get-InstallDir
+    if (-not $installDir) {
+        Fail $Platform "launch" "Install directory not found in registry or common install locations"
+    }
+    $exe = Get-ChildItem $installDir -Filter "hifimule-ui.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $exe) { Fail $Platform "launch" "hifimule-ui.exe not found under $installDir" }
+    return $exe
+}
+
+$descriptorPath = Join-Path $env:APPDATA "HifiMule\runtime\owner.json"
+if ($env:HIFIMULE_APP_DATA_DIR) { $descriptorPath = Join-Path $env:HIFIMULE_APP_DATA_DIR "runtime\owner.json" }
+
+function Invoke-Daemon([string]$method, $params) {
+    $descriptor = Get-Content $descriptorPath -Raw | ConvertFrom-Json
+    if ($descriptor.schemaVersion -ne 1 -or $descriptor.protocolVersion -ne 1) { throw "incompatible descriptor" }
+    $request = @{ jsonrpc = "2.0"; method = $method; params = $params; id = 1 } | ConvertTo-Json -Depth 6 -Compress
+    $answer = Invoke-RestMethod -Uri "http://127.0.0.1:$($descriptor.port)" -Method Post -Body $request `
+        -ContentType "application/json" -Headers @{ Authorization = "Bearer $($descriptor.token)" } -TimeoutSec 5
+    if ($answer.PSObject.Properties['error'] -and $answer.error) { throw "$method failed: $($answer.error.message)" }
+    return $answer.result
+}
+
+# The version to upgrade, used as its owner would: started, set up, closed. Its
+# daemon stays, as it does when only the window was closed; the installer of the
+# new version has to stop it.
+function Install-Baseline([string]$folder) {
+    $old = Get-Installer $folder
+    Write-Host "  Upgrading from: $($old.Name)"
+    Install-Package $old
+    $script:oldProgram = (Get-FileHash (Find-Interface).FullName).Hash
+    $smokeId = [guid]::NewGuid().ToString()
+    $ui = Start-Process (Find-Interface).FullName -ArgumentList "--smoke-id $smokeId" -WindowStyle Hidden -PassThru
+    Assert-UiReady $smokeId
+    $userProfile = @{ id = "smoke-upgrade"; name = "Kept by upgrades"; description = "Smoke test"; deviceProfile = $null }
+    try { Invoke-Daemon "device_profiles.create" @{ profile = $userProfile } | Out-Null }
+    catch { Fail $Platform "upgrade" "Could not create user data with the older version: $($_.Exception.Message)" }
+    Stop-Process -Id $ui.Id -Force
+    return [int](Get-Content $descriptorPath -Raw | ConvertFrom-Json).pid
+}
+
+# --- STEP 1: Install ---
+Write-Step "STEP 1: Installing ..."
+$installer = Get-Installer (Get-Location)
+Write-Host "  Installer: $($installer.Name)"
+Write-Host "  SHA256: $((Get-FileHash $installer.FullName -Algorithm SHA256).Hash)"
+if ($env:HIFIMULE_SMOKE_UPGRADE_FROM) {
+    $oldDaemon = Install-Baseline $env:HIFIMULE_SMOKE_UPGRADE_FROM
+}
+Install-Package $installer
+Assert-OneInstall $installer.Name
+# Both packages may have the same version.
+if ($env:HIFIMULE_SMOKE_UPGRADE_FROM -and (Get-FileHash (Find-Interface).FullName).Hash -eq $oldProgram) {
+    Fail $Platform "upgrade" "The installed interface is still the older one"
+}
+if ($env:HIFIMULE_SMOKE_UPGRADE_FROM -and (Get-Process -Id $oldDaemon -ErrorAction SilentlyContinue)) {
+    Fail $Platform "upgrade" "The older daemon still runs after the upgrade"
 }
 Write-Host "  Install OK"
 
 # --- STEP 2: Launch ---
 Write-Step "STEP 2: Launching HifiMule ..."
-$installDir = Get-InstallDir
-if (-not $installDir) {
-    Fail $Platform "launch" "Install directory not found in registry or common install locations"
-}
-$exe = Get-ChildItem $installDir -Filter "hifimule-ui.exe" -Recurse -ErrorAction SilentlyContinue |
-       Select-Object -First 1
-if (-not $exe) {
-    # Legacy package-name fallback. Never mistake the daemon for the UI.
-    $exe = Get-ChildItem $installDir -Filter "hifimule.exe" -Recurse -ErrorAction SilentlyContinue |
-           Select-Object -First 1
-}
-if (-not $exe) {
-    $exe = Get-ChildItem $installDir -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue |
-           Where-Object { $_.Name -notlike "unins*" -and $_.Name -ne "hifimule-daemon.exe" } |
-           Select-Object -First 1
-}
-if (-not $exe) {
-    Fail $Platform "launch" "No executable found under $installDir"
-}
+$exe = Find-Interface
 Write-Host "  Executable: $($exe.FullName)"
 $smokeId = [guid]::NewGuid().ToString()
 $appProc = Start-Process $exe.FullName -ArgumentList "--smoke-id $smokeId" -WindowStyle Hidden -PassThru
@@ -119,7 +196,6 @@ $appProc = Start-Process $exe.FullName -ArgumentList "--smoke-id $smokeId" -Wind
 # --- STEP 3: Daemon health poll ---
 Write-Step "STEP 3: Polling daemon health (30s timeout) ..."
 $body = '{"jsonrpc":"2.0","method":"daemon.health","params":{},"id":1}'
-$descriptorPath = Join-Path $env:APPDATA "HifiMule\runtime\owner.json"
 $ok = $false
 for ($i = 0; $i -lt 30; $i++) {
     try {
@@ -245,6 +321,12 @@ Assert-UiReady $smokeId
 $safeRecovered = $recovered | Select-Object schemaVersion, protocolVersion, instanceId, pid, port, launchGeneration
 Write-Host "  RECOVERY_EVIDENCE os=Windows architecture=$env:PROCESSOR_ARCHITECTURE descriptor=$($safeRecovered | ConvertTo-Json -Compress)"
 $initialPid = [int]$recovered.pid
+if ($env:HIFIMULE_SMOKE_UPGRADE_FROM) {
+    # The daemon chooses the identifier of a new profile.
+    try { $profiles = Invoke-Daemon "device_profiles.list" @{} | ConvertTo-Json -Depth 20 } catch { $profiles = $_.Exception.Message }
+    if ($profiles -notlike '*"Kept by upgrades"*') { Fail $Platform "upgrade" "User data of the older version was lost" }
+    Write-Host "  User data of the older version was kept"
+}
 
 # --- STEP 4: Uninstall ---
 Write-Step "STEP 4: Uninstalling ..."
@@ -252,15 +334,11 @@ if ($appProc -and -not $appProc.HasExited) {
     Stop-Process -Id $appProc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep 2
 }
-$proc = Start-Process msiexec.exe `
-    -ArgumentList "/x `"$($msi.FullName)`" /qn /norestart" `
-    -Wait -PassThru -NoNewWindow
-if ($proc.ExitCode -ne 0) {
-    Fail $Platform "uninstall" "msiexec /x returned exit code $($proc.ExitCode)"
-}
+Uninstall-Package $installer
 if (Get-Process -Id $initialPid -ErrorAction SilentlyContinue) {
     Fail $Platform "uninstall" "Daemon PID $initialPid remains after uninstall"
 }
+if (@(Get-InstalledVersions).Count -ne 0) { Fail $Platform "uninstall" "HifiMule is still listed as installed" }
 Write-Host "  Uninstall OK"
 
 Write-Host ""

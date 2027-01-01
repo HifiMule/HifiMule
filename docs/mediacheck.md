@@ -95,10 +95,10 @@ If an operational failure occurs after the report was created, retain the partia
 Use the verified runtime wrapper when building or testing:
 
 ```sh
-rtk npm run build:daemon -- build -p hifimule-daemon --bin mediacheck
-rtk npm run build:daemon -- run -p hifimule-daemon --bin mediacheck -- "/path/to/Music" --log "/path/to/audit.log"
-rtk npm run build:daemon -- test -p hifimule-daemon --lib
-rtk npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli
+npm run build:daemon -- build -p hifimule-daemon --bin mediacheck
+npm run build:daemon -- run -p hifimule-daemon --bin mediacheck -- "/path/to/Music" --log "/path/to/audit.log"
+npm run build:daemon -- test -p hifimule-daemon --lib
+npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli
 ```
 
 The package's default run target remains `hifimule-daemon`. CLI integration tests audit temporary fixtures, including deliberately damaged MP3s made by the controlled test runtime; they do not scan user libraries.

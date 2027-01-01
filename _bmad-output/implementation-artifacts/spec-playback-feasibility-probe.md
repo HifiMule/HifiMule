@@ -74,11 +74,11 @@ Synthetic PCM continuity is the deterministic baseline; lossy codecs require err
 ## Verification
 
 **Commands:**
-- `rtk cargo test --manifest-path experiments/playback-probe/Cargo.toml` — unit tests pass.
-- `rtk cargo build --manifest-path experiments/playback-probe/Cargo.toml` — native Mac build passes.
-- `rtk proxy python3 experiments/playback-probe/generate-fixtures.py` — reproducible generated fixtures.
-- `rtk proxy python3 experiments/playback-probe/verify.py` — machine-readable continuity measurements, with failures explicit.
-- `rtk proxy python3 experiments/playback-probe/test_tools.py` — failure-reporting regression tests pass.
+- `cargo test --manifest-path experiments/playback-probe/Cargo.toml` — unit tests pass.
+- `cargo build --manifest-path experiments/playback-probe/Cargo.toml` — native Mac build passes.
+- `python3 experiments/playback-probe/generate-fixtures.py` — reproducible generated fixtures.
+- `python3 experiments/playback-probe/verify.py` — machine-readable continuity measurements, with failures explicit.
+- `python3 experiments/playback-probe/test_tools.py` — failure-reporting regression tests pass.
 
 **Manual checks:** Native endpoint enumeration, optional quiet playback, keyboard controls, disconnect behavior, UI-independent lifetime, and playback alongside real sync must be individually classified by evidence.
 

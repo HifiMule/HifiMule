@@ -76,8 +76,8 @@ Retain the 500 ms interval as the existing lifecycle owner. Gate actual requests
 
 ## Verification
 
-- `rtk proxy node --test hifimule-ui/tests/syncPolling.test.mjs` — all targeted timing and lifecycle regressions pass deterministically.
-- `rtk npm run build --prefix hifimule-ui` — TypeScript and Vite production build succeed.
+- `node --test hifimule-ui/tests/syncPolling.test.mjs` — all targeted timing and lifecycle regressions pass deterministically.
+- `npm run build --prefix hifimule-ui` — TypeScript and Vite production build succeed.
 - Existing UI Node regression suite — verify related basket and RPC behavior.
 - Browser fixture when a browser runtime is available — confirm unavailable/recovered focus and live announcements.
 

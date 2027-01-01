@@ -64,9 +64,9 @@ The HTML `hidden` attribute must win over authored component display rules. Scop
 ## Verification
 
 **Commands:**
-- `rtk proxy node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs` -- expected: all destination/playback UI behavior tests pass.
-- `rtk npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs` -- expected: all destination/playback UI behavior tests pass.
+- `npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
+- `git diff --check` -- expected: no whitespace errors.
 
 **Manual checks:**
 - At narrow, medium, and desktop widths, select Playback and a managed device; confirm exact content exclusivity and bounded scrolling.

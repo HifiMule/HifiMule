@@ -71,8 +71,8 @@ The daemon uses `daemon_log!`, not a tracing subscriber. Existing operation IDs 
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — daemon tests pass through the required FFmpeg-aware build wrapper; report environmental restrictions separately.
-- `rtk git diff --check` — no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon` — daemon tests pass through the required FFmpeg-aware build wrapper; report environmental restrictions separately.
+- `git diff --check` — no whitespace errors.
 - Inspect captured logs from fake-provider/device fixtures: stage start precedes blocked work, every normally exited stage has one end, and final outcomes agree with operation state. No real device sync or performance improvement is claimed from fixture tests.
 
 ### Implementation evidence (2026-10-18)
@@ -82,8 +82,8 @@ The daemon uses `daemon_log!`, not a tracing subscriber. Existing operation IDs 
 - Prepared plans retain the run context privately; confirmation wait is outside the separate preparation and execution timers. Existing RPC payloads and synchronization decisions remain unchanged.
 - Added blocked fake-provider assertions for preparation ready/failure/cancellation, prepared-plan-to-spawned-execution correlation and automatic skip, dropped/aborted scope pairing, and actual finalization outcome assertions for success, cancellation, partial errors and failed final commits.
 - Full FFmpeg-aware wrapper run: **1541 daemon tests passed, 12 ignored; 5 contract tests passed**. Initial sandbox run could not bind localhost mock servers or access macOS system configuration; the approved run with those accesses passed. Existing deprecation/dead-code warnings remain.
-- Final focused `rtk npm run build:daemon -- test -p hifimule-daemon sync_step`: **2 passed**, including the final configuration/target validation timing boundaries.
-- `rtk git diff --check` passed. No real-device sync or performance improvement is claimed.
+- Final focused `npm run build:daemon -- test -p hifimule-daemon sync_step`: **2 passed**, including the final configuration/target validation timing boundaries.
+- `git diff --check` passed. No real-device sync or performance improvement is claimed.
 
 Bulk stages may complete with zero counts. Optional work that is never entered is omitted; disabled reconciliation explicitly emits `skipped`. Timings overlap, especially managed deletions and transfer, and are not additive (documented in `docs/sync-performance.md`).
 
@@ -93,7 +93,7 @@ Bulk stages may complete with zero counts. Optional work that is never entered i
 - Finished each multi-provider basket stage with that group's contributed item count; automatic admission now terminates with `admitted` before dirty-manifest persistence.
 - Retained automatic basket-resolution failure counts privately and classify an empty all-failed preparation as `failed`, preserving its existing `Ok(())`, Idle state and no-execution behavior.
 - Added all-failed automatic basket and per-provider group-count regressions. Focused `sync_step` tests: **4 passed** after review patches. Reconciliation cancellation precedence remains consistent with its existing summary behavior.
-- Existing `auto_sync` filtered tests: **20 passed** after review patches. Final `rtk git diff --check` passed.
+- Existing `auto_sync` filtered tests: **20 passed** after review patches. Final `git diff --check` passed.
 
 ## Suggested Review Order
 

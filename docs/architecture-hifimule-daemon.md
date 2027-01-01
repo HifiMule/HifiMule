@@ -44,7 +44,7 @@ Mutating methods acquire a `MutationGuard` from `SyncOperationManager` (shutdown
 
 ## Playback
 
-`playback/` (~30 modules) owns the session, queue/history, persistence, direct HTTP source, FFmpeg decoding, CPAL/Pulse/WASAPI output routing, native media controls (Souvlaki), and seek qualification. UI actions go through `playback.*` RPC methods; the WebView is never an audio engine. Book playback uses ordered audio-file parts with `book_progress.rs`. Supported formats include MP3, FLAC, AAC/ALAC (M4A/MP4), Opus, Vorbis, WAV, and AC3. See [Playback Guide](./playback.md).
+`playback/` (~30 modules) owns the session, queue/history, persistence, direct HTTP source, FFmpeg decoding, CPAL/Pulse/WASAPI output routing, native media controls (Souvlaki), and seek qualification. UI actions go through `playback.*` RPC methods; the interface is never an audio engine. Book playback uses ordered audio-file parts with `book_progress.rs`. Supported formats include MP3, FLAC, AAC/ALAC (M4A/MP4), Opus, Vorbis, WAV, and AC3. See [Playback Guide](./playback.md).
 
 ## Device and sync
 

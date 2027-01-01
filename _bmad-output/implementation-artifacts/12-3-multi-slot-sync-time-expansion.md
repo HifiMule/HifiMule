@@ -30,7 +30,7 @@ so that I can define auto-fill for several servers at once and one server's fill
 
 7. **Scope boundary — daemon sync-time expansion only.** Given the epic sequencing, when implementation is complete, then this story does **NOT**: build or change any UI (per-server slot cards, pipeline-builder, read-locked rendering, and the basket sending the descriptor array are all **Story 12.6**); add `autoFill.setPipeline` / add `serverId` to the `basket.autoFill` preview RPC (**Story 12.7** — `handle_basket_auto_fill` stays single-server); materialize provider pools to drive the pure `run_pipeline` engine or read `manifest.auto_fill.pipeline_for(serverId)` to run a *configurable* pipeline with playlist/tag sources & filters (**Story 12.4**); read/write the `autofill_history` DB table (**Epic 13**); change `autoSyncOnConnect` / make `main.rs` auto-sync multi-server (one server is connected at a time — it remains single-server via the 12.2 `legacy_*` accessors); or add a new crate dependency. The per-slot expansion uses today's **default-pipeline** path (`run_auto_fill_provider`); swapping it for the materialized `run_pipeline` engine is Story 12.4. [Source: epics.md#Epic-12 lines 3040-3049; sprint-change-proposal-2026-06-14-configurable-auto-fill.md:132-135; ux-design-specification.md §5.3]
 
-8. **Build & tests green.** Given the workspace, when `rtk cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression), and new unit tests cover: descriptor normalization (legacy object → 1 elem; disabled → 0; array → N; missing serverId → selected fallback); `sync_needs_provider_routing` returning true for a multi-server auto-fill set with single-server manual items; the multi-slot expansion loop (manual-wins dedup, cross-slot dedup, shared-budget non-oversubscription); and single-descriptor parity with the pre-12.3 path. `rtk cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
+8. **Build & tests green.** Given the workspace, when `cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression), and new unit tests cover: descriptor normalization (legacy object → 1 elem; disabled → 0; array → N; missing serverId → selected fallback); `sync_needs_provider_routing` returning true for a multi-server auto-fill set with single-server manual items; the multi-slot expansion loop (manual-wins dedup, cross-slot dedup, shared-budget non-oversubscription); and single-descriptor parity with the pre-12.3 path. `cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
 
 ## Tasks / Subtasks
 
@@ -74,7 +74,7 @@ so that I can define auto-fill for several servers at once and one server's fill
   - [x] `parse_auto_fill_descriptors`: legacy object enabled → 1; legacy disabled/absent → 0; array of 2 → 2; array element `enabled:false` filtered; missing `serverId` left `None` (selected-fallback applied at call site).
   - [x] `sync_needs_provider_routing`: single-server manual items + 2 auto-fill servers → `true`; all-selected (1 descriptor on selected server) → `false`; single non-selected auto-fill server → `true`.
   - [x] Multi-slot dedup + shared budget: with hand-built/faked desired items, prove a track present in manual items is not re-added by a slot; a track added by slot 1 is excluded from slot 2; and `remaining` decrements so a tiny shared budget truncates the second slot. (Use the existing test patterns in `rpc.rs` tests; mock providers only if the existing harness already supports it — otherwise unit-test the pure normalization/routing/dedup-budget helpers and keep provider expansion covered by `auto_fill` tests.)
-  - [x] Run `rtk cargo test -p hifimule-daemon` (targeted `rtk cargo test -p hifimule-daemon rpc::` if the full suite is sandbox-gated by mockito/networking — see Previous-story note) and `rtk cargo clippy -p hifimule-daemon --all-targets`.
+  - [x] Run `cargo test -p hifimule-daemon` (targeted `cargo test -p hifimule-daemon rpc::` if the full suite is sandbox-gated by mockito/networking — see Previous-story note) and `cargo clippy -p hifimule-daemon --all-targets`.
 
 ## Dev Notes
 
@@ -134,7 +134,7 @@ Manual items are pushed into `desired_items` first (the per-server groups loop, 
 
 - 12.2 added `AutoFillConfig` to the manifest with accessors `enabled_for(Some(id))` / `max_bytes_for(Some(id))` and reserved `pipeline_for(serverId) -> Option<&AutoFillPipeline>` **specifically for this story** (`device/mod.rs`). 12.3 does **not** yet need to read manifest pipeline config — the sync descriptors come from `params` (matching today's flow and the architecture contract "`sync.start` carries an array of per-server auto-fill descriptors"). Reading `pipeline_for` to run a configurable pipeline is 12.4. [Source: 12-2 story Dev Agent Record; device/mod.rs]
 - 12.2 froze single-server behavior and emits `get_daemon_state autoFill: { enabled, maxBytes }` unchanged — do not alter that JSON.
-- **Sandbox caveat (from both prior stories):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked (`Operation not permitted`) and macOS system-configuration returns null. Keep new tests **pure** (normalization, routing decision, dedup/budget arithmetic) so they run via targeted `rtk cargo test -p hifimule-daemon rpc::`. Provider-expansion correctness is already covered by `auto_fill` tests — don't re-test it.
+- **Sandbox caveat (from both prior stories):** full `cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked (`Operation not permitted`) and macOS system-configuration returns null. Keep new tests **pure** (normalization, routing decision, dedup/budget arithmetic) so they run via targeted `cargo test -p hifimule-daemon rpc::`. Provider-expansion correctness is already covered by `auto_fill` tests — don't re-test it.
 
 ### Git intelligence
 
@@ -147,7 +147,7 @@ Recent commits: `176a0f6 Review 12.2`, `b2f1b0c Dev 12.2`, `31282fa Story 12.2`,
 
 ### Project Structure Notes
 
-- All changes in `hifimule-daemon/src/rpc.rs` (delta paths + helpers + tests). No new modules. Binary crate; tests are `#[cfg(test)] mod tests`, run via `rtk cargo test -p hifimule-daemon`.
+- All changes in `hifimule-daemon/src/rpc.rs` (delta paths + helpers + tests). No new modules. Binary crate; tests are `#[cfg(test)] mod tests`, run via `cargo test -p hifimule-daemon`.
 - No TS/UI changes (12.6 owns UI). No manifest/DB schema changes (12.2 done).
 
 ### References
@@ -170,10 +170,10 @@ claude-opus-4-8 (dev-story workflow)
 
 ### Debug Log References
 
-- `rtk cargo build -p hifimule-daemon` → 0 errors (only the pre-existing `api.rs::rename_item` dead-code warning, untouched).
-- `rtk cargo test -p hifimule-daemon --bin hifimule-daemon rpc::` → 87 passed.
-- `rtk cargo test -p hifimule-daemon --bin hifimule-daemon` (full suite) → 488 passed, 0 failures (no regression; networking did not gate the run this time).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in `rpc.rs`. One redundant-closure introduced by the array `.map(|el| read_descriptor(el))` was fixed to `.map(read_descriptor)`. Remaining `rpc.rs` clippy hits (MutexGuard-held-across-await at 6452/6586) are pre-existing test code outside this story's diff.
+- `cargo build -p hifimule-daemon` → 0 errors (only the pre-existing `api.rs::rename_item` dead-code warning, untouched).
+- `cargo test -p hifimule-daemon --bin hifimule-daemon rpc::` → 87 passed.
+- `cargo test -p hifimule-daemon --bin hifimule-daemon` (full suite) → 488 passed, 0 failures (no regression; networking did not gate the run this time).
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in `rpc.rs`. One redundant-closure introduced by the array `.map(|el| read_descriptor(el))` was fixed to `.map(read_descriptor)`. Remaining `rpc.rs` clippy hits (MutexGuard-held-across-await at 6452/6586) are pre-existing test code outside this story's diff.
 
 ### Completion Notes List
 

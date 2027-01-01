@@ -74,20 +74,20 @@ Daemon paths below resolve under `hifimule-daemon/src/`; UI paths under `hifimul
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon -p hifimule-i18n -- --quiet`
-- `rtk node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`
-- `rtk npm run build --prefix hifimule-ui`
-- `rtk npx --prefix hifimule-ui tsc --noEmit -p hifimule-ui/tsconfig.json`
+- `npm run build:daemon -- test -p hifimule-daemon -p hifimule-i18n -- --quiet`
+- `node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`
+- `npm run build --prefix hifimule-ui`
+- `npx --prefix hifimule-ui tsc --noEmit -p hifimule-ui/tsconfig.json`
 - Inspect compact/desktop controls; independently parse fixtures; report missing hardware/server checks.
 
 ## Verification Evidence (2026-10-31)
 
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -p hifimule-i18n -- --quiet`: passed 1,736 tests; 14 existing ignored. Includes both release/endian fixtures, validation, recoverable publication, external-mutation preservation, deletion evidence across interrupted sync, metadata-only execution, rating retry/readback/zero policy, and provider exclusion. Existing compiler warnings remain.
-- `rtk proxy node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`: 629 passed, zero failures, 10 existing platform skips (639 total).
-- `rtk proxy node hifimule-ui/node_modules/typescript/bin/tsc --noEmit -p hifimule-ui/tsconfig.json`: passed.
-- `rtk proxy node node_modules/vite/bin/vite.js build` from `hifimule-ui/`: passed; existing mixed static/dynamic import warnings remain. Direct Node entry points substitute for npm, which is absent from this environment's PATH.
-- Final `rtk proxy node scripts/build-daemon.mjs check -p hifimule-daemon --tests`: passed after metadata date/album-artist fallback cleanup and formatting.
-- Final `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon rockbox -- --quiet`: 17 passed after requiring changed manifest records to refresh tags even within timestamp tolerance. `rtk proxy git diff --check` passed; temporary research/edit helpers were removed.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -p hifimule-i18n -- --quiet`: passed 1,736 tests; 14 existing ignored. Includes both release/endian fixtures, validation, recoverable publication, external-mutation preservation, deletion evidence across interrupted sync, metadata-only execution, rating retry/readback/zero policy, and provider exclusion. Existing compiler warnings remain.
+- `node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`: 629 passed, zero failures, 10 existing platform skips (639 total).
+- `node hifimule-ui/node_modules/typescript/bin/tsc --noEmit -p hifimule-ui/tsconfig.json`: passed.
+- `node node_modules/vite/bin/vite.js build` from `hifimule-ui/`: passed; existing mixed static/dynamic import warnings remain. Direct Node entry points substitute for npm, which is absent from this environment's PATH.
+- Final `node scripts/build-daemon.mjs check -p hifimule-daemon --tests`: passed after metadata date/album-artist fallback cleanup and formatting.
+- Final `node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon rockbox -- --quiet`: 17 passed after requiring changed manifest records to refresh tags even within timestamp tolerance. `git diff --check` passed; temporary research/edit helpers were removed.
 - Parent browser fixture checks passed at 1280x900 and 520x900: settings save/reopen, independent ratings-only mode, invalid-prefix draft retention, existing device preferences, immutable system controls and cloning. Screenshots are at the session visualization root as `rockbox-profile-desktop.jpg`, `rockbox-profile-compact.jpg`, `rockbox-ratings-only-compact.jpg`. This is fixture-scope evidence.
 - Parent independent Python parser verified all four packed fixture directories: lengths, magic, master aggregate size, string offsets/ownership, Unicode/path, rating and play count.
 - Physical Rockbox and live Navidrome testing were unavailable. Mounted/default-location limitations are documented in `docs/rockbox-database.md`.

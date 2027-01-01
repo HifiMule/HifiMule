@@ -74,7 +74,7 @@ so that music can continue without assembling the whole library into a playlist 
 
 ### Previous story and Git intelligence
 
-- Story 16.1 is `done` at baseline `a33e9b9` and established versioned Playback-only settings, source-qualified selection, bounded retrieval, pre-admission audio preparation and owner-commit fencing. Review repaired six defects: source option paging/exact validation, bounded playlist retrieval, final audio-install fence, advanced-setting preservation, missing size/bitrate eligibility, and partial artist retrieval. Treat each as a regression guard. [Source: `_bmad-output/implementation-artifacts/16-1-configure-playback-selection-and-start-its-first-selected-track.md` §Dev Agent Record; `rtk git log -5`]
+- Story 16.1 is `done` at baseline `a33e9b9` and established versioned Playback-only settings, source-qualified selection, bounded retrieval, pre-admission audio preparation and owner-commit fencing. Review repaired six defects: source option paging/exact validation, bounded playlist retrieval, final audio-install fence, advanced-setting preservation, missing size/bitrate eligibility, and partial artist retrieval. Treat each as a regression guard. [Source: `_bmad-output/implementation-artifacts/16-1-configure-playback-selection-and-start-its-first-selected-track.md` §Dev Agent Record; `git log -5`]
 - Story 15.17 remains `in-progress` in sprint tracking. Epic 16 work cannot turn its installed manual-playback verification into a pass by assumption; record separate evidence for the Radio changes. [Source: `_bmad-output/implementation-artifacts/sprint-status.yaml` §Epic 15]
 
 ### Testing and current library guidance

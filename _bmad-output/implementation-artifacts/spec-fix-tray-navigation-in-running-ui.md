@@ -71,10 +71,10 @@ The duplicate overwrites the target with `request_ui_activation`. Pass `--ui-act
 
 **Commands (repository root):**
 
-- `rtk cargo test -p hifimule-lifecycle` — existing and new mailbox/process handoff contracts pass.
-- `rtk cargo test -p hifimule-ui --lib` — native startup and window activation checks pass.
-- `rtk cargo check -p hifimule-daemon` — modified tray launch path compiles with the repository's audio-runtime environment.
-- `rtk npm --prefix hifimule-ui run build` — frontend type checking and bundling pass.
+- `cargo test -p hifimule-lifecycle` — existing and new mailbox/process handoff contracts pass.
+- `cargo test -p hifimule-ui --lib` — native startup and window activation checks pass.
+- `cargo check -p hifimule-daemon` — modified tray launch path compiles with the repository's audio-runtime environment.
+- `npm --prefix hifimule-ui run build` — frontend type checking and bundling pass.
 
 **Manual checks:**
 
@@ -82,11 +82,11 @@ The duplicate overwrites the target with `request_ui_activation`. Pass `--ui-act
 
 ### Iteration 1 verification — 2026-10-24 (superseded by review re-derivation)
 
-- `rtk cargo test -p hifimule-lifecycle`: **27 passed**. Initial sandbox run passed 26 and could not bind the existing loopback health-test listener; the complete suite passed with local loopback access.
-- `rtk cargo test -p hifimule-ui --lib`: **12 passed**.
-- `rtk npm run build:daemon -- check -p hifimule-daemon`: **passed**, running the required Cargo check through the repository's supported wrapper after verifying the controlled FFmpeg 9.0.2 runtime. Existing deprecation/dead-code warnings remain.
-- `rtk npm --prefix hifimule-ui run build`: **passed** (TypeScript and Vite); existing mixed static/dynamic import warnings remain.
-- `rtk git diff --check` and scoped `rustfmt --check` for lifecycle source/probe/contracts: **passed**. Workspace-wide formatting check reports extensive pre-existing formatting differences; unrelated files were not reformatted.
+- `cargo test -p hifimule-lifecycle`: **27 passed**. Initial sandbox run passed 26 and could not bind the existing loopback health-test listener; the complete suite passed with local loopback access.
+- `cargo test -p hifimule-ui --lib`: **12 passed**.
+- `npm run build:daemon -- check -p hifimule-daemon`: **passed**, running the required Cargo check through the repository's supported wrapper after verifying the controlled FFmpeg 9.0.2 runtime. Existing deprecation/dead-code warnings remain.
+- `npm --prefix hifimule-ui run build`: **passed** (TypeScript and Vite); existing mixed static/dynamic import warnings remain.
+- `git diff --check` and scoped `rustfmt --check` for lifecycle source/probe/contracts: **passed**. Workspace-wide formatting check reports extensive pre-existing formatting differences; unrelated files were not reformatted.
 - Production and probe share argument parsing and request selection. Real-process tests cover each menu destination before acknowledgment, acknowledgment before duplicate launch, cold ownership, owner exit during handoff, delayed superseded IDs, manual launch replacing stale targeted requests, and missing/malformed/repeated correlation arguments. IDs, flags, exclusive UI ownership, and daemon ownership are asserted.
 - Inspected both direct daemon spawn paths, UI parsing before arbitration, lock-before-ack ordering, `report_ui_ready`, and the live activation watcher. Existing readiness gates and destination dispatch are preserved.
 - Native installed-release menu interactions (including minimized windows and active playback/sync) were not exercised. Those manual checks remain for release verification.
@@ -94,12 +94,12 @@ The duplicate overwrites the target with `request_ui_activation`. Pass `--ui-act
 
 ### Iteration 2 verification — 2026-10-24
 
-- `rtk cargo test -p hifimule-lifecycle`: **27 passed**, with local loopback access required by the existing health test. New process regressions exercise the production readiness dispatcher, asserting each actual destination after an acknowledged request changes owner and then no destination on the next readiness call. They also cover takeover during handoff, superseded acknowledged and unacknowledged choices, manual foreground requests, invalid arguments, target preservation, and unchanged daemon ownership.
+- `cargo test -p hifimule-lifecycle`: **27 passed**, with local loopback access required by the existing health test. New process regressions exercise the production readiness dispatcher, asserting each actual destination after an acknowledged request changes owner and then no destination on the next readiness call. They also cover takeover during handoff, superseded acknowledged and unacknowledged choices, manual foreground requests, invalid arguments, target preservation, and unchanged daemon ownership.
 - New probe tests use five-second output/exit bounds and kill/reap cleanup on timeout or assertion failure. They do not assert a process-startup latency threshold.
-- `rtk cargo test -p hifimule-ui --lib`: **12 passed**. Startup correlation is stored per owner and consumed by the shared dispatcher only inside the existing hydrated/epoch/ready checks in `report_ui_ready`; live routing and lock-before-ack ordering remain intact.
-- `rtk npm run build:daemon -- check -p hifimule-daemon`: **passed**, after controlled FFmpeg 9.0.2 runtime verification. Existing warnings remain.
+- `cargo test -p hifimule-ui --lib`: **12 passed**. Startup correlation is stored per owner and consumed by the shared dispatcher only inside the existing hydrated/epoch/ready checks in `report_ui_ready`; live routing and lock-before-ack ordering remain intact.
+- `npm run build:daemon -- check -p hifimule-daemon`: **passed**, after controlled FFmpeg 9.0.2 runtime verification. Existing warnings remain.
 - Inspected `scripts/run-tauri.mjs`, the UI npm script, and installed Tauri CLI `dev --help`. The npm launch now uses its argument separator plus both Tauri runner/application separators, preserving correlation for delayed initial dev runners as well as direct debug/release launches.
-- `rtk git diff --check` and scoped lifecycle `rustfmt --check`: **passed**. No unrelated formatting changes.
+- `git diff --check` and scoped lifecycle `rustfmt --check`: **passed**. No unrelated formatting changes.
 - Frontend sources are unchanged; the successful iteration 1 TypeScript/Vite build remains applicable. Native installed-release/minimized-window and active playback/sync manual interactions remain untested.
 
 ## Final Review

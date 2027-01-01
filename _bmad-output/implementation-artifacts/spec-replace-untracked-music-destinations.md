@@ -73,10 +73,10 @@ The source confirms that pre-sync reconciliation is selective adoption, not a co
 
 ## Verification
 
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon device_music_scan -- --test-threads=1` — 9 passed.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync_plan_tests -- --test-threads=1` — selected zero tests: this included file belongs to `rpc::tests`. Corrected verification to `rtk node scripts/build-daemon.mjs test -p hifimule-daemon rpc::tests -- --test-threads=1` — 169 passed, 1 ignored.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1` — 121 passed, 1 ignored (including review collision regression).
-- `rtk git diff --check` — no whitespace errors.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon device_music_scan -- --test-threads=1` — 9 passed.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon sync_plan_tests -- --test-threads=1` — selected zero tests: this included file belongs to `rpc::tests`. Corrected verification to `node scripts/build-daemon.mjs test -p hifimule-daemon rpc::tests -- --test-threads=1` — 169 passed, 1 ignored.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1` — 121 passed, 1 ignored (including review collision regression).
+- `git diff --check` — no whitespace errors.
 
 ## Implementation Results
 
@@ -91,7 +91,7 @@ The source confirms that pre-sync reconciliation is selective adoption, not a co
 - Track generated destinations within the executing operation. If another selected transfer resolves to an already claimed destination, reject it before writing and preserve the first output and its manifest ownership. This does not prevent replacement of a preexisting untracked file.
 - Regression executes two distinct provider IDs with identical destination metadata and distinct downloaded bytes; only the first output and ownership survive.
 - Existing backend guarantees remain unchanged: MSC uses a deterministic sibling `.tmp` path with preexisting symlink/race exposure; MTP replacement can delete the old object before uploading the new object. The failure tests establish preservation for source acquisition failure and injected pre-write MSC failure, not universal preservation on every transport failure. Backend hardening is deferred separately.
-- Review validation: full `sync::tests` suite passed 121 tests / 1 ignored; `rtk node scripts/build-daemon.mjs test -p hifimule-daemon prepared_sync_replaces_untracked -- --test-threads=1` passed its normal/custom/Force prepared execution regression; `rtk git diff --check` clean.
+- Review validation: full `sync::tests` suite passed 121 tests / 1 ignored; `node scripts/build-daemon.mjs test -p hifimule-daemon prepared_sync_replaces_untracked -- --test-threads=1` passed its normal/custom/Force prepared execution regression; `git diff --check` clean.
 
 ## Independent Review
 

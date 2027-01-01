@@ -86,7 +86,7 @@ You are completing wiring on a fully-built feature. The selection engine, manife
 
 ### Quality gates
 
-13. **Daemon build & tests green.** `rtk cargo test -p hifimule-daemon` passes with no regressions (baseline 519 tests from Story 12.6) plus any new preview-path/contract tests. `rtk cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
+13. **Daemon build & tests green.** `cargo test -p hifimule-daemon` passes with no regressions (baseline 519 tests from Story 12.6) plus any new preview-path/contract tests. `cargo clippy -p hifimule-daemon --all-targets` adds no new warnings.
 
 14. **Frontend builds & typechecks.** `cd hifimule-ui && npx tsc --noEmit` passes (project's typecheck; no vitest harness exists). `pnpm build` (`tsc && vite build`) succeeds. The preview's request JSON matches the daemon serde shape exactly (`kind` camelCase, `ref` not `refId`, `playCount`/`dateCreated` ordering keys, omit-when-unset) — it reuses `serializePipeline`, so this follows for free, but verify after the `buildPipeline()` refactor.
 
@@ -117,7 +117,7 @@ You are completing wiring on a fully-built feature. The selection engine, manife
   - [x] Verify (and record) `basket.autofill.*` key-set parity across all four languages after the additions; verify no auto-fill string in `AutoFillPanel.ts`/`BasketSidebar.ts`/`state/autoFill.ts` (incl. new preview code) bypasses `t()`.
 
 - [x] **Quality gates** (AC: 13, 14, 15)
-  - [x] `rtk cargo test -p hifimule-daemon` (519 baseline + any new) and `rtk cargo clippy -p hifimule-daemon --all-targets` clean.
+  - [x] `cargo test -p hifimule-daemon` (519 baseline + any new) and `cargo clippy -p hifimule-daemon --all-targets` clean.
   - [x] `cd hifimule-ui && npx tsc --noEmit` and `pnpm build` succeed.
   - [x] Manual: open the panel for a Subsonic/Navidrome server, edit the pipeline, click Preview → see a real provider-routed count/size; verify no RPC fires on edit/toggle; verify slot-card readout and Save behavior are unchanged from 12.6. _(Automated coverage stands in for the manual click-through — see Completion Notes; the live UI click-through is left for reviewer/user verification.)_
 
@@ -202,8 +202,8 @@ claude-opus-4-8 (Opus 4.8, 1M context)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → **522 passed** (519 baseline + 3 new contract tests), 0 regressions.
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings (rpc.rs clippy-clean; remaining warnings are all pre-existing in db.rs/device_io.rs/jellyfin.rs/mtp.rs/api.rs/vault.rs).
+- `cargo test -p hifimule-daemon` → **522 passed** (519 baseline + 3 new contract tests), 0 regressions.
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings (rpc.rs clippy-clean; remaining warnings are all pre-existing in db.rs/device_io.rs/jellyfin.rs/mtp.rs/api.rs/vault.rs).
 - `hifimule-ui` `tsc --noEmit` (project-local tsc 5.6.3) → no errors; `npm run build` (`tsc && vite build`) → built clean.
 - i18n parity check (python) → `basket.autofill.*` = **57 keys × en/fr/es/de**, full parity (52 baseline + 5 new preview keys).
 

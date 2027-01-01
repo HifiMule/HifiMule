@@ -540,23 +540,6 @@ fn rpc_router(
         .route("/", post(dispatch_handler))
         .route("/jellyfin/image/{*id}", get(handle_proxy_image))
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024))
-        .layer(
-            tower_http::cors::CorsLayer::new()
-                .allow_origin([
-                    "http://localhost:1420"
-                        .parse::<http::HeaderValue>()
-                        .unwrap(),
-                    "http://127.0.0.1:1420"
-                        .parse::<http::HeaderValue>()
-                        .unwrap(),
-                    "tauri://localhost".parse::<http::HeaderValue>().unwrap(),
-                    "https://tauri.localhost"
-                        .parse::<http::HeaderValue>()
-                        .unwrap(),
-                ])
-                .allow_methods([http::Method::POST, http::Method::GET])
-                .allow_headers([http::header::CONTENT_TYPE, http::header::AUTHORIZATION]),
-        )
         .layer(middleware::from_fn_with_state(
             token,
             authenticate_local_request,

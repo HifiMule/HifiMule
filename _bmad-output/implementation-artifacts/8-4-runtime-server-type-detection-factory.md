@@ -19,7 +19,7 @@ so that I do not need to manually specify "Jellyfin" or "Navidrome" during setup
 5. Given a connection succeeds, when daemon state is queried, then `get_daemon_state` includes `serverType: "jellyfin" | "subsonic" | "openSubsonic" | null` and `serverVersion: string | null`.
 6. Given a connection succeeds, when the daemon restarts, then server URL, detected server type, username, and server version are restored from persistent config and credentials are read only from keyring.
 7. Given a connection attempt fails, when errors are logged, returned, or tested, then raw Jellyfin tokens, Subsonic passwords, and Subsonic `u`, `p`, `t`, `s` query values are not exposed.
-8. Given the daemon crate is tested, when `rtk cargo test -p hifimule-daemon` runs, then factory, persistence, RPC, and existing provider tests pass.
+8. Given the daemon crate is tested, when `cargo test -p hifimule-daemon` runs, then factory, persistence, RPC, and existing provider tests pass.
 
 ## Tasks / Subtasks
 
@@ -64,7 +64,7 @@ so that I do not need to manually specify "Jellyfin" or "Navidrome" during setup
   - [x] Persistence tests: `server_config` round-trips URL/type/username/version and migration is idempotent.
   - [x] Credential tests: Subsonic password and Jellyfin token are redacted in debug/error paths and are not written to database config.
   - [x] State tests: `get_daemon_state` includes `serverType`/`serverVersion` before and after provider replacement.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ## Dev Notes
 
@@ -155,9 +155,9 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon providers:: --no-fail-fast` - 46 provider tests passed.
-- `rtk cargo test -p hifimule-daemon --no-fail-fast` - 257 tests passed.
-- `rtk cargo test -p hifimule-daemon` - 257 tests passed.
+- `cargo test -p hifimule-daemon providers:: --no-fail-fast` - 46 provider tests passed.
+- `cargo test -p hifimule-daemon --no-fail-fast` - 257 tests passed.
+- `cargo test -p hifimule-daemon` - 257 tests passed.
 
 ### Completion Notes List
 

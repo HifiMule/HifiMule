@@ -46,6 +46,6 @@ context: []
 ## Verification
 
 - Add and first run a failing platform regression proving RPM/DEB registration is missing; then validate entry fields, source availability and portable AppImage isolation.
-- Run `rtk node --test --test-isolation=none scripts/tests/tauri-platform-config.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs`.
+- Run `node --test --test-isolation=none scripts/tests/tauri-platform-config.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs`.
 - Validate desktop syntax using `desktop-file-validate` if available. Build RPM/DEB from existing release executable when possible and inspect the actual archived autostart entry and executable path.
 - Exercise an isolated daemon launch using desktop-entry dispatch when the host desktop/runtime permits; record any environmental limit. A real logout/login test cannot be inferred from a package content check.

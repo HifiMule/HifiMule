@@ -63,9 +63,9 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk node --test hifimule-ui/tests/playlistCurationHardening.test.mjs` — existing and new behavioral regressions pass.
-- `rtk npm --prefix hifimule-ui run build` — TypeScript and Vite production build pass.
-- `rtk git diff --check` — no whitespace errors.
+- `node --test hifimule-ui/tests/playlistCurationHardening.test.mjs` — existing and new behavioral regressions pass.
+- `npm --prefix hifimule-ui run build` — TypeScript and Vite production build pass.
+- `git diff --check` — no whitespace errors.
 
 **Browser check:** Use `hifimule-ui/tests/playlist-accessibility.html` with the local Vite server to verify the actual component’s initial album list, artist/album selection and reset, and keyboard pressed states. Use the fixture’s mocked RPCs for removal checks.
 

@@ -73,8 +73,8 @@ Use the existing selection RPCs rather than inventing a new radio backend. Sourc
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/library-radio-ui.test.mjs scripts/tests/playback-ui.test.mjs scripts/tests/playback-selection-ui.test.mjs scripts/tests/playback-radio-ui.test.mjs` — expected: all focused UI tests pass.
-- `rtk npm --prefix hifimule-ui run build` — expected: TypeScript checks and production build pass.
+- `node --test scripts/tests/library-radio-ui.test.mjs scripts/tests/playback-ui.test.mjs scripts/tests/playback-selection-ui.test.mjs scripts/tests/playback-radio-ui.test.mjs` — expected: all focused UI tests pass.
+- `npm --prefix hifimule-ui run build` — expected: TypeScript checks and production build pass.
 
 **Manual checks:**
 - Inspect artist and playlist actions in cards, list rows, search, and favorites; verify tooltips, keyboard activation, and layout spacing. Check book surfaces do not offer radio and verify settings show only the selected source after startup.

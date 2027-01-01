@@ -547,8 +547,8 @@ So that it appears in the device hub without requiring manual steps.
     }
     ```
   - [x] In `device/mtp.rs`, add a `#[cfg(test)]` block with a unit test for `path_to_object_id` logic using fixture data (platform-independent path parsing).
-  - [x] `rtk cargo build` must pass with 0 errors on the dev platform (Windows).
-  - [x] TypeScript: no changes — no `rtk tsc` run needed.
+  - [x] `cargo build` must pass with 0 errors on the dev platform (Windows).
+  - [x] TypeScript: no changes — no `tsc` run needed.
 
 ## Dev Notes
 

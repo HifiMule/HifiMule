@@ -429,8 +429,8 @@ so that I can persist and reuse my curated selections across sessions.
     - The `margin-left: auto` on the save-as-playlist button pushes it to the right of the header, visually separated from the title/badge.
 
 - [x] Task 7: Verify compilation and behavior (AC: all)
-  - [x] Run `rtk cargo check` — zero new errors.
-  - [x] Run `rtk tsc` — zero errors (TypeScript strict check). Pre-existing `baseUrl` deprecation warning in tsconfig.json is unrelated to this story.
+  - [x] Run `cargo check` — zero new errors.
+  - [x] Run `tsc` — zero errors (TypeScript strict check). Pre-existing `baseUrl` deprecation warning in tsconfig.json is unrelated to this story.
   - [ ] Manual verification checklist (in Tauri dev app):
     - Connect to a Jellyfin or Subsonic server (both support playlist write).
     - Add 2–3 artists/albums to basket. Confirm "Save as Playlist" icon appears in basket header.

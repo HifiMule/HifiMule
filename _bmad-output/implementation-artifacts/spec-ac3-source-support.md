@@ -62,10 +62,10 @@ All task paths below are repository-relative. Shared decoding lives in `hifimule
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/*audio-runtime.test.mjs` — runtime checks pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --lib` — daemon regressions pass with rebuilt runtime.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` — audit classifications pass.
-- `rtk cargo fmt --all -- --check` — formatting passes.
+- `node --test scripts/tests/*audio-runtime.test.mjs` — runtime checks pass.
+- `npm run build:daemon -- test -p hifimule-daemon --lib` — daemon regressions pass with rebuilt runtime.
+- `npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` — audit classifications pass.
+- `cargo fmt --all -- --check` — formatting passes.
 
 Run the decoder diagnostic against `/Users/akartmann/Downloads/sample-ac3-1.ac3`; audit a temporary copy and convert through the production encoder. Record duration, channels and rate. Audible output and installed Windows/Linux checks require their respective environments.
 
@@ -75,19 +75,19 @@ All execution tasks above are complete. The approved intent block is unchanged.
 
 - Rebuilt the controlled FFmpeg 9.0.2 macOS ARM64 runtime with AC3 demuxer,
   decoder and parser. Existing encoders, runtime pin and output profiles are unchanged.
-- Runtime tests: `rtk node --test scripts/tests/*audio-runtime.test.mjs` —
+- Runtime tests: `node --test scripts/tests/*audio-runtime.test.mjs` —
   90 passed, 1 skipped. Includes stale/partial receipt rejection.
-- Source/library tests: `rtk npm run build:daemon -- test -p hifimule-daemon --lib` — 14 passed.
-- Full daemon regression: `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon` —
+- Source/library tests: `npm run build:daemon -- test -p hifimule-daemon --lib` — 14 passed.
+- Full daemon regression: `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon` —
   1,691 passed, 16 ignored, zero failures. These binary tests cover playback,
   provider selection, production encoding to all 11 existing codec/container
   targets, manual/Auto-Fill AC3 MIME variants, and invalid-source cleanup.
   The sandbox initially denied localhost mock-server bindings; the same suite
   passes outside the sandbox after automatic approval.
-- Audit CLI: `rtk npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` —
+- Audit CLI: `npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` —
   6 passed. Lowercase/uppercase AC3 are checked; corrupt AC3 is bad; sources remain unchanged.
 - Supplied recording: set `HIFIMULE_DIAGNOSTIC_AC3` to the external sample and run
-  `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon diagnostic_external_ac3 -- --ignored --nocapture` —
+  `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon diagnostic_external_ac3 -- --ignored --nocapture` —
   both diagnostics passed. Production playback emitted 4,612,608 stereo frames
   at 48 kHz, exactly 96.096 seconds. Production encoding decoded the 6-channel,
   48 kHz source and produced a verified stereo MP3 of 2,307,500 bytes.
@@ -96,7 +96,7 @@ All execution tasks above are complete. The approved intent block is unchanged.
   Original and audit copy SHA-256 stayed
   `c08c716898a77819b306b94fadbdce29f1b7ca127895ca2c5c2d9fdad97f3076`.
   The recording is not part of the repository.
-- `rtk cargo fmt --all -- --check` reports existing baseline formatting drift,
+- `cargo fmt --all -- --check` reports existing baseline formatting drift,
   beginning at `hifimule-daemon/src/api.rs:145`. Formatting-only changes outside
   this feature were restored; all added standalone code was rustfmt formatted.
 
@@ -126,10 +126,10 @@ counts, unchanged sources and exit 1 for real damaged AC3 payloads.
 
 Final checks after the patch:
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon --lib` — 16 passed.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon ac3 -- --nocapture` —
+- `npm run build:daemon -- test -p hifimule-daemon --lib` — 16 passed.
+- `npm run build:daemon -- test -p hifimule-daemon --bin hifimule-daemon ac3 -- --nocapture` —
   4 passed, 2 external diagnostics ignored in the ordinary run.
-- `rtk npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` — 7 passed.
+- `npm run build:daemon -- test -p hifimule-daemon --test mediacheck_cli` — 7 passed.
 - Full daemon regression with localhost mock servers enabled — 1,692 passed,
   zero failures, 16 ignored; includes manual/Auto-Fill MIME and cleanup tests.
 - The review's exact CRC-every-frame, overwritten-middle and truncated-tail

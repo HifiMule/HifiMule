@@ -71,16 +71,16 @@ ETA uses wall-clock throughput. Delaying completion until artwork finishes inclu
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — daemon regressions pass with repository FFmpeg wrapper.
-- `rtk test node --test hifimule-ui/tests/deviceSettings.test.mjs hifimule-ui/tests/initDeviceOptions.test.mjs` — UI checks pass.
-- From `hifimule-ui`: `rtk npm run build` — production build passes.
-- `rtk git diff --check` — passes; state unavailable native/file-manager validation.
+- `npm run build:daemon -- test -p hifimule-daemon` — daemon regressions pass with repository FFmpeg wrapper.
+- `test node --test hifimule-ui/tests/deviceSettings.test.mjs hifimule-ui/tests/initDeviceOptions.test.mjs` — UI checks pass.
+- From `hifimule-ui`: `npm run build` — production build passes.
+- `git diff --check` — passes; state unavailable native/file-manager validation.
 
 ### Execution Results — 2026-10-22
 
 - Daemon regression suite passed: 1,655 unit tests and 5 contract tests; 14 existing tests ignored. Used the repository FFmpeg wrapper with loopback access for mock HTTP servers.
 - Both targeted UI test files passed (9 tests), and the UI production build passed.
-- `rtk git diff --check` passed. Original mixed line endings retained outside edited regions.
+- `git diff --check` passed. Original mixed line endings retained outside edited regions.
 - Regression coverage includes slow inline artwork before the next audio write and before final progress, full-sync repair, physical aliases/root boundaries, cancellation after publication, disk-space failures, legacy manifest validation/ownership, portable Windows sidecar reuse/conflicts, and foreign-host cleanup evidence.
 - Existing ICO encoding produced RGB PNG content rejected by the ICO decoder; output now uses RGBA and is decoded by the portable sidecar regression.
 - Windows/Linux native activation and visual Explorer/Finder/GNOME behavior were not manually exercised on this macOS host.
@@ -90,7 +90,7 @@ ETA uses wall-clock throughput. Delaying completion until artwork finishes inclu
 - Portable Windows ownership without saved attributes now removes only its sidecars; folder READONLY restoration requires an owned previous value. Added a Windows-only regression for preserving an independently applied READONLY attribute.
 - Partial sidecar repair and Windows activation retain hashes of actual reused legacy RGB ICO/INI bytes. A portable regression repairs a missing INI beside a legacy RGB ICO, reuses the result, and retires it safely.
 - Current track metadata replaces its indexed same-server/track candidate before source election. The production context filters scheduled deletion, replacement, and rekey candidates once at initialization; saved ownership winners remain intact. Added changed-album-identity and actual-writer deleted-competing-source regressions.
-- Focused post-review verification passed: 14 `folder_icons::tests` and 26 artwork-filtered tests. `rtk git diff --check` passed. The Windows-only attribute regression is compiled/run only on Windows and was not exercised on this macOS host. Earlier complete-suite and UI results remain above.
+- Focused post-review verification passed: 14 `folder_icons::tests` and 26 artwork-filtered tests. `git diff --check` passed. The Windows-only attribute regression is compiled/run only on Windows and was not exercised on this macOS host. Earlier complete-suite and UI results remain above.
 
 ## Suggested Review Order
 

@@ -72,7 +72,7 @@ Container/codec skip metadata and decoder draining may differ from CLI behavior.
 
 ## Verification
 
-- `rtk cargo test --manifest-path experiments/playback-probe/Cargo.toml` and with `--features native-ffmpeg`.
+- `cargo test --manifest-path experiments/playback-probe/Cargo.toml` and with `--features native-ffmpeg`.
 - Clippy for the native feature; Python tool tests; verifier `--decoder native-ffmpeg --require wav,flac,alac,mp3,aac,opus`.
 - Silent native play using explicitly enumerated MacBook Pro speakers; record decoded/consumed frame count, underruns and library identity.
 - Inspect production diff boundary and generated exclusions before local commit. No push.

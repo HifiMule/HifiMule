@@ -15,20 +15,20 @@ Pass both executables for a comparison, or one for an individual measurement.
 These debug test-process results are a controlled comparison, not a prediction
 of total memory for a particular user's server, metadata, or release build.
 .EXAMPLE
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
   -BaselineExecutable target/sync-memory-baseline-build/debug/deps/hifimule_daemon-992c6a39a14163eb.exe `
   -CurrentExecutable target/debug/deps/hifimule_daemon-422624aa74fc23a0.exe
 .EXAMPLE
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
   -CurrentExecutable target/debug/deps/hifimule_daemon-422624aa74fc23a0.exe `
   -Counts 40000 -HoldSeconds 120 -CommittedBeforeHold 5
 .EXAMPLE
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
   -BaselineExecutable target/sync-state-baseline/hifimule_daemon.exe `
   -CurrentExecutable target/debug/deps/hifimule_daemon-422624aa74fc23a0.exe `
   -Counts 45522 -HoldSeconds 20 -TestName rpc::tests::benchmark_daemon_state_retention -CompactState
 .EXAMPLE
-rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-sync-memory.ps1 `
   -CurrentExecutable target/debug/deps/hifimule_daemon-422624aa74fc23a0.exe `
   -Counts 45522 -HoldSeconds 120 -CommittedBeforeHold 100 -PollState -CompactState
 #>

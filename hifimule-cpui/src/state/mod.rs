@@ -1,0 +1,32 @@
+//! What the screens show, free of drawing and of the network.
+
+pub mod autofill;
+pub mod basket;
+pub mod capacity;
+pub mod curation;
+pub mod description;
+pub mod devices;
+pub mod estimate;
+pub mod feedback;
+pub mod keeper;
+pub mod library;
+pub mod login;
+pub mod manager;
+pub mod numeric;
+pub mod player;
+pub mod podcasts;
+pub mod profiles;
+pub mod queue;
+pub mod radio;
+pub mod repair;
+pub mod saves;
+pub mod scan;
+pub mod selection;
+pub mod servers;
+pub mod session;
+pub mod setup;
+pub mod shutdown;
+pub mod snapshots;
+pub mod sync;
+pub mod tracks;
+mod wire;

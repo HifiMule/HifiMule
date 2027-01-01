@@ -39,5 +39,5 @@ The real M4B fixture now goes through preview before transfer, including Generic
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon m4b` covers preview admission and managed conversion.
-- `rtk npm run build:daemon -- test -p hifimule-daemon podcast_preflight` covers direct-copy reason preservation.
+- `npm run build:daemon -- test -p hifimule-daemon m4b` covers preview admission and managed conversion.
+- `npm run build:daemon -- test -p hifimule-daemon podcast_preflight` covers direct-copy reason preservation.

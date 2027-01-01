@@ -109,7 +109,7 @@ So that I can send a batch of individual songs to my basket or a playlist withou
 
 - [x] **Task 7: Build gates & manual verification** (AC: all)
   - [x] `npx tsc --noEmit --ignoreDeprecations "6.0"` → zero NEW errors (pre-existing: tsconfig `baseUrl` deprecation, MediaCard TS6133 — not yours).
-  - [x] `rtk npm run build` → zero new errors.
+  - [x] `npm run build` → zero new errors.
   - [x] No test framework exists in `hifimule-ui` — do NOT scaffold one. Manual runtime checklist (hand to review if headless):
     1. List view, album drill-down: track rows show checkboxes; Ctrl/Cmd-click toggles; Shift-range works; plain click still does nothing; per-row (+) and context menu unchanged.
     2. List view: bulk-add a mix of new + already-basketed tracks → instant add (no RPC spinner), toast with added/skipped, basket projection updates, selection clears.

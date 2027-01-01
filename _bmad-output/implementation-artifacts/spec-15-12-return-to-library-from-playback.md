@@ -66,9 +66,9 @@ Library browsing is a presentation surface, not a synchronization destination. K
 ## Verification
 
 **Commands:**
-- `rtk proxy node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs` -- expected: destination and Playback behavior tests pass.
-- `rtk npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs` -- expected: destination and Playback behavior tests pass.
+- `npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
+- `git diff --check` -- expected: no whitespace errors.
 
 **Manual checks:**
 - At narrow, medium and desktop widths, alternate Playback → Back to library → Playback; confirm browsing, queue restoration, focus visibility and unchanged basket/transport state.

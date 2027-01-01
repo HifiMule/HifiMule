@@ -58,9 +58,9 @@ context: []
 ## Verification
 
 - Baseline frontend build passed. npm audit reports two high-severity packages: locked Vite 6.4.3 and source-map-js 1.2.1. Installed Vite is 6.4.5; validate clean locked installs.
-- Run `rtk npm ci --prefix hifimule-ui`, frontend build, and `rtk test node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`.
-- Run `rtk npm run build:daemon -- check -p hifimule-daemon`, daemon tests, and remaining workspace checks in the controlled native environment.
-- Run Python script regressions, npm audit, and cargo-audit against current advisory data. Inspect latest/outdated reports and `rtk git diff --check`.
+- Run `npm ci --prefix hifimule-ui`, frontend build, and `test node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs`.
+- Run `npm run build:daemon -- check -p hifimule-daemon`, daemon tests, and remaining workspace checks in the controlled native environment.
+- Run Python script regressions, npm audit, and cargo-audit against current advisory data. Inspect latest/outdated reports and `git diff --check`.
 - Validate Linux, Windows, and both macOS architectures through the existing CI matrix; distinguish pending cross-platform evidence from local macOS results.
 - GitHub CLI is absent. Retrieve Dependabot details through an authenticated alternative if available; distinguish local audit results from GitHub alert closure.
 

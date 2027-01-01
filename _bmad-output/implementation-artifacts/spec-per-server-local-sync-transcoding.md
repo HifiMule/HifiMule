@@ -64,10 +64,10 @@ Map management IDs to portable sync IDs at admission. Validate original response
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — regression and real encoding tests pass.
-- `rtk cargo test -p hifimule-i18n` — translations remain complete.
-- `rtk npm run build --prefix hifimule-ui` — TypeScript and production UI build pass.
-- `rtk node --test hifimule-ui/tests/serverTranscoding.test.mjs` and targeted runtime tests — settings and packaging contracts pass.
+- `npm run build:daemon -- test -p hifimule-daemon` — regression and real encoding tests pass.
+- `cargo test -p hifimule-i18n` — translations remain complete.
+- `npm run build --prefix hifimule-ui` — TypeScript and production UI build pass.
+- `node --test hifimule-ui/tests/serverTranscoding.test.mjs` and targeted runtime tests — settings and packaging contracts pass.
 - Inspect dialog; verify packaged codec coverage and report unavailable platform checks.
 
 

@@ -101,8 +101,8 @@ so that I can build a device basket from the music I am most likely to want offl
   - [x] Do NOT change the `mapFlatTracks` call in any other location (verify there is only one call site)
 
 - [x] Task 4: TypeScript compile check and smoke test (AC: 1–6)
-  - [x] Run `rtk tsc` from `hifimule-ui/` — must pass with zero type errors
-  - [x] Run `rtk cargo build` from workspace root — must compile with zero errors
+  - [x] Run `tsc` from `hifimule-ui/` — must pass with zero type errors
+  - [x] Run `cargo build` from workspace root — must compile with zero errors
   - [ ] Smoke: open Recently Added → albums appear sorted newest-first ✓
   - [ ] Smoke: open Frequently Played → tracks appear, subtitle shows "Artist — Album · N plays" when playCount is available ✓
   - [ ] Smoke: open Recently Played → tracks appear, subtitle shows "Artist — Album · May 1" or relative date ✓
@@ -157,8 +157,8 @@ so that I can build a device basket from the music I am most likely to want offl
 
 No vitest/jest setup in `hifimule-ui/` — verification is TypeScript compilation + manual smoke test.
 
-- `rtk tsc` from `hifimule-ui/` — primary type-safety gate
-- `rtk cargo build` from workspace root — Rust compilation gate (only `rpc.rs` changes)
+- `tsc` from `hifimule-ui/` — primary type-safety gate
+- `cargo build` from workspace root — Rust compilation gate (only `rpc.rs` changes)
 - The pagination bug is only observable on "Load More" — it is not visible on first page load. Test explicitly by scrolling to the bottom or forcing `limit=5` temporarily.
 - Verify `mapFlatTracks` is not used elsewhere by grepping — it should have exactly one call site (`loadFlatTracks` line ~747). If additional call sites exist, pass `undefined` for mode to preserve existing behavior.
 
@@ -207,7 +207,7 @@ claude-sonnet-4-6
 - Task 1: Fixed `browse_pagination` in `hifimule-daemon/src/rpc.rs` — changed `p["offset"]` to `p["startIndex"]`. This one-line fix corrects pagination for all four history/favorites modes plus genre browse as a bonus (6 call sites all use this helper). Artists/albums handlers were not affected as they read `startIndex` inline.
 - Task 2: Added `formatBrowseDate` helper to `hifimule-ui/src/library.ts` immediately before `mapFlatTracks`. Handles today/yesterday/N-days-ago/<date> display with graceful null fallback.
 - Task 3: Updated `mapFlatTracks` to accept an optional `mode` parameter. Frequently Played appends `· N play(s)` when `playCount` is non-null; Recently Played appends `· <date>` from `formatBrowseDate`; Favorites and unknown modes use the baseline `Artist — Album` subtitle. Updated only the `loadFlatTracks` call site (line ~779) to pass `mode`; playlist and genre call sites remain unchanged with implicit `undefined`.
-- Task 4: `rtk tsc` — 0 type errors. `rtk cargo build` — 0 errors, 2 pre-existing dead-code warnings in mtp.rs (unrelated). Smoke tests require manual verification with running app.
+- Task 4: `tsc` — 0 type errors. `cargo build` — 0 errors, 2 pre-existing dead-code warnings in mtp.rs (unrelated). Smoke tests require manual verification with running app.
 
 ### File List
 

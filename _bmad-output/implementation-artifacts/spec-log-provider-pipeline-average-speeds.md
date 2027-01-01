@@ -61,11 +61,11 @@ Source duration is the sum of each producer's existing `t_staging.elapsed()` mea
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon transfer_timing` -- expected: aggregate and existing sub-millisecond/zero-duration timing regressions pass.
-- `rtk cargo test -p hifimule-daemon test_execute_provider_sync` -- expected: provider pipeline, retry, cancellation, backpressure, and cleanup regressions pass.
-- `rtk cargo test -p hifimule-daemon` -- expected: daemon suite passes.
-- `rtk cargo check -p hifimule-daemon` -- expected: daemon compiles without new warnings.
-- `rtk cargo fmt --check` -- expected: formatting is clean.
+- `cargo test -p hifimule-daemon transfer_timing` -- expected: aggregate and existing sub-millisecond/zero-duration timing regressions pass.
+- `cargo test -p hifimule-daemon test_execute_provider_sync` -- expected: provider pipeline, retry, cancellation, backpressure, and cleanup regressions pass.
+- `cargo test -p hifimule-daemon` -- expected: daemon suite passes.
+- `cargo check -p hifimule-daemon` -- expected: daemon compiles without new warnings.
+- `cargo fmt --check` -- expected: formatting is clean.
 
 ## Suggested Review Order
 

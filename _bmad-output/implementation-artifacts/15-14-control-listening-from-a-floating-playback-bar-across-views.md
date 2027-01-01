@@ -161,9 +161,9 @@ Use production component/store tests with controllable deferred responses and cl
 Required local commands from repository root:
 
 ```bash
-rtk proxy node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs
-rtk npm --prefix hifimule-ui run build
-rtk git diff --check
+node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs
+npm --prefix hifimule-ui run build
+git diff --check
 ```
 
 No daemon tests are mandated for a UI-only implementation. If production daemon/RPC behavior is changed, justify it and run focused regression checks through the repository's controlled FFmpeg build environment.

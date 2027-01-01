@@ -440,8 +440,8 @@ this.container.querySelector('.playlist-delete-confirm')?.addEventListener('clic
 
 ### Task 10: Verify compilation [x]
 
-- `rtk cargo check` — zero new Rust errors (changes: `providers/mod.rs`, `api.rs`, `jellyfin.rs`, `subsonic.rs`, `rpc.rs`)
-- `rtk tsc` — zero TypeScript errors (changes: `PlaylistCurationView.ts`, `library.ts`)
+- `cargo check` — zero new Rust errors (changes: `providers/mod.rs`, `api.rs`, `jellyfin.rs`, `subsonic.rs`, `rpc.rs`)
+- `tsc` — zero TypeScript errors (changes: `PlaylistCurationView.ts`, `library.ts`)
 
 ## Key Notes
 
@@ -578,7 +578,7 @@ _None — implementation was straightforward with no blockers._
 - Task 7: Added `supportsPlaylistWrite` and `isRenamingPlaylist` fields to `PlaylistCurationView`. Updated constructor with `supportsPlaylistWrite = false` default. Updated call site in `library.ts` to pass `_supportsPlaylistWrite`.
 - Task 8: Replaced static name `<span>` in header with conditional rename UI: click title → `<sl-input>` + check/x icon-buttons. Save handler calls `playlist.rename` RPC, updates `this.playlistName`, then re-renders. Escape key / cancel button dismiss without RPC. Used `escapeAttr()` for input value attribute, `escapeHtml()` for span text.
 - Task 9: Added trash icon-button (gated on `supportsPlaylistWrite`) to header. Delete confirmation `<sl-dialog>` placed as sibling to `.curation-panels`. Confirm handler calls `playlist.delete` and invokes `this.onClose()`. Cancel hides the dialog. Used `t()` with `{ name: ... }` interpolation for dialog body.
-- Task 10: `rtk cargo check` — 0 errors (2 pre-existing dead_code warnings in mtp.rs). `cargo test` — 415 passed. TypeScript: pre-existing `TS5101 baseUrl deprecated` warning only, no new errors.
+- Task 10: `cargo check` — 0 errors (2 pre-existing dead_code warnings in mtp.rs). `cargo test` — 415 passed. TypeScript: pre-existing `TS5101 baseUrl deprecated` warning only, no new errors.
 
 ### File List
 

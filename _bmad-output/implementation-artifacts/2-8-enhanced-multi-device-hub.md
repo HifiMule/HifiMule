@@ -198,7 +198,7 @@ So that I have full, iTunes-style control over which device I'm working with at 
     ```
 
 - [x] **Verify TypeScript compiles cleanly** (AC: all)
-  - [x] `rtk tsc` passes with 0 errors after all changes
+  - [x] `tsc` passes with 0 errors after all changes
 
 ## Dev Notes
 

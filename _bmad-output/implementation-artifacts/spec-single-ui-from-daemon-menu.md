@@ -77,9 +77,9 @@ Use the existing private runtime directory for both the UI lifetime lock and a s
 ## Verification
 
 **Commands:**
-- `rtk cargo check -p hifimule-ui` -- UI compiles with the mailbox and lifetime lock.
-- `rtk cargo test -p hifimule-ui --lib` -- Focused lifecycle tests pass.
-- `rtk git diff --check` -- No whitespace errors.
+- `cargo check -p hifimule-ui` -- UI compiles with the mailbox and lifetime lock.
+- `cargo test -p hifimule-ui --lib` -- Focused lifecycle tests pass.
+- `git diff --check` -- No whitespace errors.
 
 **Manual checks:**
 - On Windows, macOS, and Linux installed builds, click the tray item several times during splash, main, and minimized states; verify a single UI process and expected window activation. Close the UI fully and verify tray reopen keeps the same daemon PID. Include rapid clicks and one direct OS launch while UI is open.
@@ -116,10 +116,10 @@ Use the existing private runtime directory for both the UI lifetime lock and a s
 - Installed smoke checks expect one surviving UI and wait for the second macOS app.
   [smoke-macos.sh:87](../../scripts/smoke-tests/smoke-macos.sh#L87)
 
-**Local implementation checks (2026-09-26):** `rtk cargo check -p hifimule-ui`, `rtk cargo test -p hifimule-ui --lib` (10 passed), `rtk cargo clippy -p hifimule-ui --lib -- -D warnings`, `rtk npm run build:daemon -- check -p hifimule-daemon`, `rtk cargo fmt --all -- --check`, and `rtk git diff --check` passed. The daemon build uses its required FFmpeg verification wrapper. Installed Windows, macOS, and Linux activation behavior has not yet been exercised; OS foreground policies can still decline a focus request.
+**Local implementation checks (2026-09-26):** `cargo check -p hifimule-ui`, `cargo test -p hifimule-ui --lib` (10 passed), `cargo clippy -p hifimule-ui --lib -- -D warnings`, `npm run build:daemon -- check -p hifimule-daemon`, `cargo fmt --all -- --check`, and `git diff --check` passed. The daemon build uses its required FFmpeg verification wrapper. Installed Windows, macOS, and Linux activation behavior has not yet been exercised; OS foreground policies can still decline a focus request.
 
-**Review remediation checks (2026-09-26):** `rtk cargo test -p hifimule-lifecycle` passed 14 tests with local loopback access; the unprivileged run was blocked by the sandbox when an existing health test bound `127.0.0.1`. UI check and 10 UI library tests passed. UI/lifecycle Clippy with warnings denied, daemon check via its FFmpeg verification wrapper, Bash syntax, PowerShell parser, Rust formatting, and diff whitespace checks passed. Installed platform behavior is still unverified.
+**Review remediation checks (2026-09-26):** `cargo test -p hifimule-lifecycle` passed 14 tests with local loopback access; the unprivileged run was blocked by the sandbox when an existing health test bound `127.0.0.1`. UI check and 10 UI library tests passed. UI/lifecycle Clippy with warnings denied, daemon check via its FFmpeg verification wrapper, Bash syntax, PowerShell parser, Rust formatting, and diff whitespace checks passed. Installed platform behavior is still unverified.
 
-**Mailbox implementation checks (2026-09-26):** `rtk cargo test -p hifimule-lifecycle` passed 16 tests with local loopback access, including cross-process UI lock/request delivery and simultaneous mailbox writes. UI check and 10 UI library tests passed. Daemon check via its FFmpeg verification wrapper, UI/lifecycle Clippy with warnings denied, Bash syntax, PowerShell parser, Rust formatting, and diff whitespace checks passed. Installed Windows, macOS, and Linux activation behavior is pending.
+**Mailbox implementation checks (2026-09-26):** `cargo test -p hifimule-lifecycle` passed 16 tests with local loopback access, including cross-process UI lock/request delivery and simultaneous mailbox writes. UI check and 10 UI library tests passed. Daemon check via its FFmpeg verification wrapper, UI/lifecycle Clippy with warnings denied, Bash syntax, PowerShell parser, Rust formatting, and diff whitespace checks passed. Installed Windows, macOS, and Linux activation behavior is pending.
 
-**Review loop 3 checks (2026-09-26):** `rtk cargo test -p hifimule-lifecycle` passed 18 tests with local loopback access, including cross-process acknowledgment and takeover. `rtk cargo test -p hifimule-ui --lib` passed 10 tests. UI check, daemon check via the FFmpeg verification wrapper, UI/lifecycle Clippy with warnings denied, Bash syntax, PowerShell parser, formatting, and diff whitespace checks passed. Installed platform activation remains unverified.
+**Review loop 3 checks (2026-09-26):** `cargo test -p hifimule-lifecycle` passed 18 tests with local loopback access, including cross-process acknowledgment and takeover. `cargo test -p hifimule-ui --lib` passed 10 tests. UI check, daemon check via the FFmpeg verification wrapper, UI/lifecycle Clippy with warnings denied, Bash syntax, PowerShell parser, formatting, and diff whitespace checks passed. Installed platform activation remains unverified.

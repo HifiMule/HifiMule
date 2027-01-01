@@ -6,7 +6,7 @@
 
 HifiMule is a desktop player for self-hosted music, audiobooks, and podcasts, and a sync tool for portable players. Browse a configured server, listen on the computer, organize what is next, then sync chosen media to a device when wanted.
 
-Playback does not download a second library or turn the WebView into an audio engine. The daemon streams from the configured provider, decodes audio locally, and owns the listening session even when the main window is closed.
+Playback does not download a second library or turn the interface into an audio engine. The daemon streams from the configured provider, decodes audio locally, and owns the listening session even when the main window is closed.
 
 ## Listening from the library
 
@@ -44,13 +44,13 @@ The UI refreshes the daemon snapshot after each change. This prevents a delayed 
 | Layer | Responsibility |
 |---|---|
 | UI | Starts playback actions and renders safe, authoritative session state. |
-| JSON-RPC | Carries `playback.*` commands through the Tauri proxy to the local daemon. |
+| JSON-RPC | Carries `playback.*` commands to the local daemon. |
 | Daemon | Serializes playback ownership, resolves provider streams, persists sessions, and handles recovery. |
 | FFmpeg + CPAL | Decodes/resamples audio and writes it to the selected system output. |
 | Souvlaki | Connects native media controls to the same daemon-owned session. |
 | Media provider | Supplies authenticated stream access and metadata; credentials stay inside the daemon. |
 
-For exact RPC schemas and recovery guarantees, see [API Contracts — Daemon](./api-contracts-hifimule-daemon.md). For the broader process design, see [Daemon Architecture](./architecture-hifimule-daemon.md), [UI Architecture](./architecture-hifimule-ui.md), and [Integration Architecture](./integration-architecture.md).
+For exact RPC schemas and recovery guarantees, see [API Contracts — Daemon](./api-contracts-hifimule-daemon.md). For the broader process design, see [Daemon Architecture](./architecture-hifimule-daemon.md), [Interface Architecture](./architecture-hifimule-cpui.md), and [Integration Architecture](./integration-architecture.md).
 # Track-boundary quality adaptation (policy v1)
 
 Playback alternatives are daemon-private, provider-verified representations. Navidrome is the

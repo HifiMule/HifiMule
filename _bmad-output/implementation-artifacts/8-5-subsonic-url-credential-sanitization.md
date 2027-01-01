@@ -17,7 +17,7 @@ so that my server password and derived auth tokens are not exposed in applicatio
 3. Given `download_url()` or `cover_art_url()` on `SubsonicProvider` returns a signed URL, when any sync, image, RPC, tracing, `println!`, or `eprintln!` path logs or stores an error involving that URL, then raw `u`, `p`, `t`, and `s` values do not appear.
 4. Given sanitizer input contains words such as `status=ok` or `type=json`, when sanitization runs, then it must not redact mid-word `s=` or `t=` substrings and must not loop indefinitely.
 5. Given provider factory and `server.connect` failures include Subsonic request context, when a JSON-RPC error is returned or formatted, then raw username, password, token, and salt values do not appear.
-6. Given the daemon crate is tested, when `rtk cargo test -p hifimule-daemon providers::subsonic providers:: rpc --no-fail-fast` or the full `rtk cargo test -p hifimule-daemon` runs, then sanitizer, provider, factory, RPC, and existing tests pass.
+6. Given the daemon crate is tested, when `cargo test -p hifimule-daemon providers::subsonic providers:: rpc --no-fail-fast` or the full `cargo test -p hifimule-daemon` runs, then sanitizer, provider, factory, RPC, and existing tests pass.
 
 ## Tasks / Subtasks
 
@@ -49,7 +49,7 @@ so that my server password and derived auth tokens are not exposed in applicatio
   - [x] Add provider/factory/RPC tests proving failed Subsonic connect and failed `server.connect` responses do not contain the supplied username, password, token, or salt.
 
 - [x] Verify and update workflow state (AC: 6)
-  - [x] Run focused daemon tests first, then `rtk cargo test -p hifimule-daemon`.
+  - [x] Run focused daemon tests first, then `cargo test -p hifimule-daemon`.
   - [x] Update this story's Dev Agent Record and File List when implementation is complete.
 
 ## Dev Notes
@@ -120,12 +120,12 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon providers::subsonic providers:: rpc --no-fail-fast` could not run literally because Cargo accepts one test filter; split focused runs were used instead.
-- `rtk cargo test -p hifimule-daemon subsonic --no-fail-fast` - passed, 32 tests.
-- `rtk cargo test -p hifimule-daemon providers --no-fail-fast` - passed, 54 tests.
-- `rtk cargo test -p hifimule-daemon rpc --no-fail-fast` - passed, 35 tests.
-- `rtk cargo fmt --check` - passed after `rtk cargo fmt`.
-- `rtk cargo test -p hifimule-daemon` - passed, 271 tests.
+- `cargo test -p hifimule-daemon providers::subsonic providers:: rpc --no-fail-fast` could not run literally because Cargo accepts one test filter; split focused runs were used instead.
+- `cargo test -p hifimule-daemon subsonic --no-fail-fast` - passed, 32 tests.
+- `cargo test -p hifimule-daemon providers --no-fail-fast` - passed, 54 tests.
+- `cargo test -p hifimule-daemon rpc --no-fail-fast` - passed, 35 tests.
+- `cargo fmt --check` - passed after `cargo fmt`.
+- `cargo test -p hifimule-daemon` - passed, 271 tests.
 
 ### Completion Notes List
 

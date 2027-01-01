@@ -157,6 +157,6 @@ Added after Story 11.6. Full ACs and Technical Notes in `epics.md`.
 - Typing a query in the search dialog returns matching tracks from the library
 - Selecting tracks and confirming calls `playlist.addTracks`; the view re-renders with the new tracks visible
 - Cancelling the dialog makes no RPC call
-- TypeScript compiles with zero errors (`rtk tsc`)
+- TypeScript compiles with zero errors (`tsc`)
 
 **Handoff to:** Developer agent — implement Story 11.7 (`11-7-add-tracks-to-playlist-browse-and-curation.md`).

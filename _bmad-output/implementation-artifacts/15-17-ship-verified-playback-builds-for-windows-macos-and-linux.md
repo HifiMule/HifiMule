@@ -145,14 +145,14 @@ Supported floors are Windows 10/11 x64 desktop, Ubuntu 22.04 x64, macOS 10.15+ x
 Run the narrow regressions first, then the complete controlled suites. Record environmental blocks honestly.
 
 ```sh
-rtk node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs scripts/tests/browse-mode-ui.test.mjs
-rtk node --test scripts/tests/*.test.mjs
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test*playback*evidence*.py'
-rtk npm --prefix hifimule-ui run build
-rtk cargo test -p hifimule-daemon playback::
-rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace
-rtk cargo fmt --all -- --check
-rtk git diff --check
+node --test scripts/tests/playback-ui.test.mjs scripts/tests/destination-ui.test.mjs scripts/tests/browse-mode-ui.test.mjs
+node --test scripts/tests/*.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test*playback*evidence*.py'
+npm --prefix hifimule-ui run build
+cargo test -p hifimule-daemon playback::
+env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace
+cargo fmt --all -- --check
+git diff --check
 ```
 
 Also run platform runtime-script tests, platform package builds, extracted-bundle verifiers, installed evidence validation and the real/manual matrix described above. Do not call Clippy clean if blocked by known unrelated debt; record the exact result.

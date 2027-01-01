@@ -321,8 +321,8 @@ so that my Navidrome/Subsonic server playlists reflect my HifiMule selections re
     - All tests use `provider(&server).await` (defined at line 1598) which creates an OpenSubsonic provider.
 
 - [x] Task 5: Verify compilation and tests (AC: all)
-  - [x] Run `rtk cargo check` — zero errors.
-  - [x] Run `rtk cargo test` — all existing tests pass; all five new tests pass.
+  - [x] Run `cargo check` — zero errors.
+  - [x] Run `cargo test` — all existing tests pass; all five new tests pass.
 
 ## Dev Notes
 

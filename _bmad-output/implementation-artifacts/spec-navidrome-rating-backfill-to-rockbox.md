@@ -73,10 +73,10 @@ Primary API references: [paged empty-query search](https://opensubsonic.netlify.
 
 ## Verification
 
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -p hifimule-i18n -- --quiet` — complete Rust suite passes.
-- `rtk proxy node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — UI/catalog contracts pass.
-- `rtk proxy node hifimule-ui/node_modules/typescript/bin/tsc --noEmit -p hifimule-ui/tsconfig.json` — types pass.
-- `rtk proxy git diff --check` — clean whitespace; review only this extension over the current authorized Rockbox work.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -p hifimule-i18n -- --quiet` — complete Rust suite passes.
+- `node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — UI/catalog contracts pass.
+- `node hifimule-ui/node_modules/typescript/bin/tsc --noEmit -p hifimule-ui/tsconfig.json` — types pass.
+- `git diff --check` — clean whitespace; review only this extension over the current authorized Rockbox work.
 - Use packed database fixtures and mock providers; report physical-device/live-account validation separately.
 
 ## Suggested Review Order

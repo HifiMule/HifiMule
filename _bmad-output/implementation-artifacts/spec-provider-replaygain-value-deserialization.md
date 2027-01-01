@@ -69,11 +69,11 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon providers::subsonic::tests` -- all Subsonic provider tests pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` -- full daemon suite passes.
-- `rtk tsc --noEmit` through the repository UI check -- album supersession handling type-checks.
-- `rtk cargo fmt --all -- --check` -- formatting passes.
-- `rtk git diff --check` -- no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon providers::subsonic::tests` -- all Subsonic provider tests pass.
+- `npm run build:daemon -- test -p hifimule-daemon` -- full daemon suite passes.
+- `tsc --noEmit` through the repository UI check -- album supersession handling type-checks.
+- `cargo fmt --all -- --check` -- formatting passes.
+- `git diff --check` -- no whitespace errors.
 
 **Results:** Subsonic provider suite: 61 passed. Focused album admission, RPC and persistence regressions passed. Full daemon suite: 955 passed, 6 ignored. UI production build, Rust formatting and diff checks passed. Review fixes also gate ReplayGain to OpenSubsonic, preserve tolerant failed-response mapping, prioritize supersession over obsolete provider results and validate persisted album membership with a bounded digest.
 

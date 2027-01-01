@@ -61,8 +61,8 @@ The reusable workflow in the failed run came from v0.15.0. Re-running that origi
 ## Verification
 
 **Commands:**
-- `rtk proxy bash -n scripts/smoke-tests/smoke-linux.sh` — valid Bash syntax.
-- `rtk git diff --check` — no whitespace errors.
+- `bash -n scripts/smoke-tests/smoke-linux.sh` — valid Bash syntax.
+- `git diff --check` — no whitespace errors.
 
 **Integration:** Execute the existing release-tag smoke on Ubuntu 22.04. A macOS syntax check cannot verify Linux Xlib/WebKit behavior. Preserve logs and require all existing lifecycle evidence before reporting the issue fixed.
 

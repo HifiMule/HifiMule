@@ -69,16 +69,16 @@ Audio already uses files/two-track queues. Spool before JSON; drop inputs before
 
 ## Verification
 
-- `rtk cargo test -p hifimule-daemon` — regressions pass.
-- `rtk cargo check -p hifimule-daemon` — no new compiler errors.
-- `rtk npm run build --prefix hifimule-ui` — UI builds.
-- `rtk proxy node --test hifimule-ui/tests/syncPlan.test.mjs hifimule-ui/tests/syncCapacity.test.mjs` — exchange/confirmation/capacity regressions pass.
-- `rtk proxy powershell -NoProfile -File scripts/measure-sync-memory.ps1` — before/after memory evidence.
+- `cargo test -p hifimule-daemon` — regressions pass.
+- `cargo check -p hifimule-daemon` — no new compiler errors.
+- `npm run build --prefix hifimule-ui` — UI builds.
+- `node --test hifimule-ui/tests/syncPlan.test.mjs hifimule-ui/tests/syncCapacity.test.mjs` — exchange/confirmation/capacity regressions pass.
+- `powershell -NoProfile -File scripts/measure-sync-memory.ps1` — before/after memory evidence.
 
 ### Implementation verification (2026-10-11)
 
-- Full daemon suite: `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=8` — 1,410 unit tests and 5 contract tests passed; 8 ignored (including the external memory benchmark).
-- Compiler: `rtk proxy node scripts/build-daemon.mjs check -p hifimule-daemon` — passed; 30 existing dead-code warnings.
+- Full daemon suite: `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=8` — 1,410 unit tests and 5 contract tests passed; 8 ignored (including the external memory benchmark).
+- Compiler: `node scripts/build-daemon.mjs check -p hifimule-daemon` — passed; 30 existing dead-code warnings.
 - UI: TypeScript and Vite production build passed. Prepared-plan, capacity and Audiobookshelf confirmation tests: 18 passed.
 - Broad JavaScript suite: 366 passed, 10 skipped, 2 existing Windows harness failures (`radioDefaults.test.mjs`, `serverSwitchBrowse.test.mjs`; `/C:/` URL path resolution in esbuild). Prepared-plan tests pass.
 - Disk-backed playlist generation is exercised by existing playlist content, relocation, missing-track, unchanged-file, profile-change and cleanup tests through the plan adapter.

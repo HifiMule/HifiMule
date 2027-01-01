@@ -68,8 +68,8 @@ Initial MTP setup must follow the same persistence ordering as `update_manifest_
 ## Verification
 
 **Commands:**
-- `rtk cargo test` from `hifimule-daemon` -- expected: new focused regressions and the full daemon suite pass.
-- `rtk cargo clippy --all-targets -- -D warnings` from `hifimule-daemon` -- expected: no diagnostics.
+- `cargo test` from `hifimule-daemon` -- expected: new focused regressions and the full daemon suite pass.
+- `cargo clippy --all-targets -- -D warnings` from `hifimule-daemon` -- expected: no diagnostics.
 
 ## Suggested Review Order
 

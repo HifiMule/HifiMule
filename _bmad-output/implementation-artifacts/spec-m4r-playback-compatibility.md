@@ -58,11 +58,11 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon m4r_original_representation_is_supported` -- expected: red before implementation, green afterward.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon decoder_hint_normalizes_containers_without_treating_codec_as_container` -- expected: M4R hint assertion passes.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon diagnostic_external_m4r -- --ignored --nocapture` with `HIFIMULE_DIAGNOSTIC_M4R` set to the supplied file -- expected: decoded frames and PCM are non-zero.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` -- expected: complete daemon suite passes.
-- `rtk cargo fmt --all -- --check` -- expected: formatting passes.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon m4r_original_representation_is_supported` -- expected: red before implementation, green afterward.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon decoder_hint_normalizes_containers_without_treating_codec_as_container` -- expected: M4R hint assertion passes.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon diagnostic_external_m4r -- --ignored --nocapture` with `HIFIMULE_DIAGNOSTIC_M4R` set to the supplied file -- expected: decoded frames and PCM are non-zero.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` -- expected: complete daemon suite passes.
+- `cargo fmt --all -- --check` -- expected: formatting passes.
 
 **Executed verification:**
 - Supplied network-share M4R production decode: 1 passed, with non-zero frames and PCM.

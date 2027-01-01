@@ -81,8 +81,8 @@ Keep resident-file checks initially. Defer persistent metadata caching, rename-b
 
 ## Verification
 
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon rockbox -- --quiet`: existing/new tests pass; run targeted producer/probe/cancellation tests with the same wrapper.
-- `rtk git diff --check`: clean.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon rockbox -- --quiet`: existing/new tests pass; run targeted producer/probe/cancellation tests with the same wrapper.
+- `git diff --check`: clean.
 - Compare repeated same-device cold builds, 200-track updates, unchanged syncs and ratings-only updates. Restore equivalent starting states; distinguish warm caches; record phases, bytes, probes, resource use and errors. No fixed speedup is promised.
 
 ## Implementation evidence
@@ -91,7 +91,7 @@ Keep resident-file checks initially. Defer persistent metadata caching, rename-b
 - `rockbox` tests: 58 passed, 3 ignored. Sandbox initially prevented mock HTTP servers from binding; rerun with loopback permissions passed.
 - `device_music_scan` tests: 15 passed. `test_execute_provider_sync` tests: 15 passed.
 - Regression coverage added for local metadata avoiding device probing, unchanged commit/bytes/RAM snapshot, and ratings-only string timestamps across both formats/endian variants.
-- `rtk git diff --check` passed. Real-device 40,000-track benchmarks remain unavailable; documentation explicitly avoids a speedup claim. Logged phase times, probe counts and requested database I/O bytes support that follow-up measurement.
+- `git diff --check` passed. Real-device 40,000-track benchmarks remain unavailable; documentation explicitly avoids a speedup claim. Logged phase times, probe counts and requested database I/O bytes support that follow-up measurement.
 
 Review-fix verification: Rockbox suite **59 passed, 3 ignored**; diff whitespace checks passed. Local encoding suite **10 passed, 1 ignored**.
 

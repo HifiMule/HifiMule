@@ -84,14 +84,14 @@ so that implementation does not depend on inferred endpoint or item-identity beh
 | `docs/development-guide.md` | Provider-neutral contract, capability gating, sanitization and portable server identity guidance. | Preserve and reference these rules; document only the discovered contract, not an enabled feature. |
 
 - The workspace is Rust 1.93.0 / edition 2024; the daemon uses `reqwest` ~0.12, `serde`/`serde_json` ~1, Tokio ~1.49, and already has `mockito` 1.5 as a development dependency. Do not introduce a new HTTP-test or provider SDK dependency for discovery without a separately justified decision.
-- Daemon tests must use the root controlled-runtime wrapper: `rtk npm run build:daemon -- test -p hifimule-daemon`. Provider/API tests are offline; real supported-server probes create redacted evidence, not a CI dependency.
+- Daemon tests must use the root controlled-runtime wrapper: `npm run build:daemon -- test -p hifimule-daemon`. Provider/API tests are offline; real supported-server probes create redacted evidence, not a CI dependency.
 
 ### Testing requirements
 
 1. Contract/fixture tests run offline and deterministically; they do not call a real ABS server and do not require personal media.
 2. Test all listed fixture matrix rows plus negative behavior: malformed/absent fields, inaccessible library, expired/invalid auth, unavailable/mismatched stream, stale/missing identity, and unexpected progress response.
 3. Assert ordering and identity invariants explicitly. Avoid snapshots that silently accept schema drift; fixture/schema changes require a version/evidence update and review.
-4. Run targeted provider/fixture tests, the full daemon suite when feasible, formatting, and `rtk git diff --check`. Report a blocked controlled deployment or unavailable version as `blocked`/`untested`, never success.
+4. Run targeted provider/fixture tests, the full daemon suite when feasible, formatting, and `git diff --check`. Report a blocked controlled deployment or unavailable version as `blocked`/`untested`, never success.
 
 ### Prior-story and Git intelligence
 

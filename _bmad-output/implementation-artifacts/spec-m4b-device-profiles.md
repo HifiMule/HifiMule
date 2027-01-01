@@ -74,8 +74,8 @@ Implementation separates the existing `MaxStreamingBitrate` direct-copy ceiling 
 
 ## Verification
 
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon m4b` — new regression checks pass after observed failures.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` — daemon unit/integration suite, report every failure and ignored hardware check.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon m4b` — new regression checks pass after observed failures.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` — daemon unit/integration suite, report every failure and ignored hardware check.
 - Focused existing MP3 direct-copy, provider, profile merge, scan and local-encoding tests remain green.
 - Inspect diff for accidental music-policy changes, custom-profile replacement, and chapter/progress claims.
 

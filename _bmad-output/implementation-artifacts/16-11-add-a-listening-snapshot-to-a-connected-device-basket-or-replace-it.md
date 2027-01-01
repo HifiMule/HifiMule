@@ -173,8 +173,8 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- 2026-09-29: `rtk npm run build --prefix hifimule-ui` passed (TypeScript + Vite production build).
-- 2026-09-29: `rtk test node --test scripts/tests/snapshot-ui.test.mjs` passed.
+- 2026-09-29: `npm run build --prefix hifimule-ui` passed (TypeScript + Vite production build).
+- 2026-09-29: `test node --test scripts/tests/snapshot-ui.test.mjs` passed.
 - 2026-09-29: targeted daemon basket-export tests passed (3/3), including durable operation reuse and restart uncertainty.
 - 2026-09-29: full daemon regression attempted through the controlled FFmpeg wrapper: 1,091 passed, 245 existing network/provider tests failed under the restricted environment; completion gate remains blocked.
 - 2026-09-29: Alexis reran the full test suite in the normal project environment and confirmed all tests pass, clearing the regression gate.

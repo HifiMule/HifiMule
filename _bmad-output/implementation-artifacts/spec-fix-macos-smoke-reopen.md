@@ -67,9 +67,9 @@ The UI acknowledgment uses immutable startup arguments, so a healthy daemon cann
 ## Verification
 
 **Commands:**
-- `rtk bash -n scripts/smoke-tests/smoke-macos.sh` — shell syntax passes.
-- `rtk python3 scripts/smoke-tests/test-macos-lifecycle.py` — process sequencing and failure regressions pass.
-- `rtk python3 scripts/smoke-tests/test-ui-evidence.py` — matching live UI evidence remains mandatory.
+- `bash -n scripts/smoke-tests/smoke-macos.sh` — shell syntax passes.
+- `python3 scripts/smoke-tests/test-macos-lifecycle.py` — process sequencing and failure regressions pass.
+- `python3 scripts/smoke-tests/test-ui-evidence.py` — matching live UI evidence remains mandatory.
 
 **Installed verification:** Rerun the release smoke workflow against the same 0.15.0 DMG on macOS arm64; both reopen and crash recovery must produce fresh UI acknowledgment evidence. Mock tests cannot establish installed WebKit behavior, so report this separately if the artifact or CI execution is unavailable.
 

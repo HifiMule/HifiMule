@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stagingDirectories } from "./staging.mjs";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const projectRoot = resolve(__dirname, "..");
-const libDir = join(projectRoot, "hifimule-ui", "src-tauri", "bundled-libs");
-const sidecarsDir = join(projectRoot, "hifimule-ui", "src-tauri", "sidecars");
+const { bundledLibs: libDir, sidecars: sidecarsDir } = stagingDirectories();
 const bundledLoadPrefix = "@executable_path/../Resources/bundled-libs";
 const homebrewPrefixes = ["/opt/homebrew", "/usr/local"];
 

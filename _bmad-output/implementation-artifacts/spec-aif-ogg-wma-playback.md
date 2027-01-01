@@ -71,11 +71,11 @@ Eligibility and runtime capability must change together. The decoder already dis
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon providers::tests` -- selection regressions pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon playback::` -- decoder fixtures, resume, bounds, and diagnostics pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` -- full daemon suite passes; report environment-gated exclusions.
-- `rtk proxy node --test scripts/tests/windows-audio-runtime.test.mjs scripts/tests/linux-audio-runtime.test.mjs` -- runtime build/cache contract tests pass.
-- `rtk cargo fmt --all -- --check` -- Rust formatting passes.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon providers::tests` -- selection regressions pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon playback::` -- decoder fixtures, resume, bounds, and diagnostics pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` -- full daemon suite passes; report environment-gated exclusions.
+- `node --test scripts/tests/windows-audio-runtime.test.mjs scripts/tests/linux-audio-runtime.test.mjs` -- runtime build/cache contract tests pass.
+- `cargo fmt --all -- --check` -- Rust formatting passes.
 
 Inspect available runtime codec capabilities and record exact local evidence. Packaged Windows/Linux rebuild and physical playback checks remain explicitly unverified if those environments are unavailable.
 
@@ -99,13 +99,13 @@ Inspect available runtime codec capabilities and record exact local evidence. Pa
 
 Verification results:
 
-- Full daemon suite via `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --quiet`:
+- Full daemon suite via `node scripts/build-daemon.mjs test -p hifimule-daemon -- --quiet`:
   **739 passed, 0 failed, 5 ignored**. The ignored tests are pre-existing external
   diagnostic-media tests. Initial sandbox run could not bind mock HTTP sockets;
   approved escalation resolved this environment failure.
 - Provider suite: **27 passed**. Playback suite: **66 passed, 5 ignored**.
 - Windows/Linux runtime script contracts: **33 passed**.
-- `rtk cargo fmt --all -- --check` and `rtk git diff --check`: passed.
+- `cargo fmt --all -- --check` and `git diff --check`: passed.
 - Local FFmpeg 9.0.1 on macOS ARM64 reports `aiff`, `asf`, and `ogg` demuxers;
   native Opus, Vorbis, big-endian PCM 16/24/32, WMA v1/v2/Pro/Lossless decoders.
   Build wrapper verified ABI versions: avcodec 63.1.101, avformat 63.1.101,

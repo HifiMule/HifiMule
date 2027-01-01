@@ -66,9 +66,9 @@ Change dispatch to reuse the existing provider adapter. Once both callers compil
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon test_execute_provider_sync` -- expected: all provider pipeline, staging, backpressure, and cancellation tests pass.
-- `rtk cargo test -p hifimule-daemon jellyfin` -- expected: Jellyfin provider and routing regressions pass.
-- `rtk cargo check -p hifimule-daemon` -- expected: compilation succeeds without new warnings or errors.
+- `cargo test -p hifimule-daemon test_execute_provider_sync` -- expected: all provider pipeline, staging, backpressure, and cancellation tests pass.
+- `cargo test -p hifimule-daemon jellyfin` -- expected: Jellyfin provider and routing regressions pass.
+- `cargo check -p hifimule-daemon` -- expected: compilation succeeds without new warnings or errors.
 
 ## Suggested Review Order
 

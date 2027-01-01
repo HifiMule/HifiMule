@@ -55,9 +55,9 @@ baseline_commit: '33de8e186efb615b7ce07b860d8c4ee6e20bfe6e'
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon test_mtp_probe_missing_manifest_emits_unrecognized_and_marks_known` -- expected: new focused test passes.
-- `rtk cargo test -p hifimule-daemon test_mtp_probe_read_failure_does_not_mark_known` -- expected: existing retry behavior still passes.
-- `rtk cargo test -p hifimule-daemon test_mtp_probe_parse_failure_emits_unrecognized_and_marks_known` -- expected: existing malformed-manifest behavior still passes.
+- `cargo test -p hifimule-daemon test_mtp_probe_missing_manifest_emits_unrecognized_and_marks_known` -- expected: new focused test passes.
+- `cargo test -p hifimule-daemon test_mtp_probe_read_failure_does_not_mark_known` -- expected: existing retry behavior still passes.
+- `cargo test -p hifimule-daemon test_mtp_probe_parse_failure_emits_unrecognized_and_marks_known` -- expected: existing malformed-manifest behavior still passes.
 
 ## Suggested Review Order
 

@@ -89,7 +89,7 @@ Implement the one-producer, one-writer version only. Do not add per-server produ
   - Keep the 2 GB staged/read guard before whole-file reads.
   - Keep staging directory creation lazy.
   - Keep provider-derived staging filename components bounded.
-- 14.1 verification passed `rtk cargo test -p hifimule-daemon`, provider-sync targeted tests, and `rtk cargo check -p hifimule-daemon`; full clippy was blocked by pre-existing warnings outside the story.
+- 14.1 verification passed `cargo test -p hifimule-daemon`, provider-sync targeted tests, and `cargo check -p hifimule-daemon`; full clippy was blocked by pre-existing warnings outside the story.
 
 ### Architecture Constraints
 
@@ -114,9 +114,9 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon test_execute_provider_sync` - 9 provider-sync tests passed.
-- `rtk cargo test -p hifimule-daemon` - 624 daemon tests passed.
-- `rtk cargo check -p hifimule-daemon` - passed with one pre-existing `api.rs::rename_item` dead-code warning.
+- `cargo test -p hifimule-daemon test_execute_provider_sync` - 9 provider-sync tests passed.
+- `cargo test -p hifimule-daemon` - 624 daemon tests passed.
+- `cargo check -p hifimule-daemon` - passed with one pre-existing `api.rs::rename_item` dead-code warning.
 
 ### Completion Notes List
 

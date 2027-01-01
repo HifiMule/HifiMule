@@ -21,6 +21,8 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # The last version with the Tauri interface: every platform must upgrade from it.
+  UPGRADE_FROM: v0.23.0
 
 # Draft releases are only listed for callers with push access. Both reusable
 # workflow callers must grant this permission even when using candidate artifacts.
@@ -30,82 +32,124 @@ permissions:
 
 jobs:
   smoke-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [msi, nsis]
+        scenario: [clean, upgrade]
+        include:
+          - installer: msi
+            pattern: '*.msi'
+          - installer: nsis
+            pattern: '*-setup.exe'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Download MSI artifact
+      - name: Download the release installer
         if: inputs.release_tag != ''
         shell: pwsh
-        run: ./scripts/download-release-asset.ps1 -Tag '${{ inputs.release_tag }}' -Pattern '*.msi' -Directory './installers'
+        run: ./scripts/download-release-asset.ps1 -Tag '${{ inputs.release_tag }}' -Pattern '${{ matrix.pattern }}' -Directory './installers'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download candidate MSI artifact
+      - name: Download the candidate installers
         if: inputs.candidate_version != ''
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-windows-x64
           path: ./candidate
 
-      - name: Stage candidate MSI
+      - name: Select the candidate installer
         if: inputs.candidate_version != ''
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force ./installers | Out-Null
-          Get-ChildItem ./candidate -Filter *.msi -Recurse | Select-Object -First 1 | Copy-Item -Destination ./installers/
+          Get-ChildItem ./candidate -Filter '${{ matrix.pattern }}' -Recurse | Select-Object -First 1 | Copy-Item -Destination ./installers/
+
+      - name: Download the version to upgrade
+        if: matrix.scenario == 'upgrade'
+        shell: pwsh
+        run: ./scripts/download-release-asset.ps1 -Tag $env:UPGRADE_FROM -Pattern '${{ matrix.pattern }}' -Directory './baseline'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run smoke test
         working-directory: ./installers
         shell: pwsh
+        env:
+          HIFIMULE_SMOKE_UPGRADE_FROM: ${{ matrix.scenario == 'upgrade' && '../baseline' || '' }}
         run: |
           & powershell -ExecutionPolicy Bypass -File ../scripts/smoke-tests/smoke-windows.ps1 2>&1 |
             Tee-Object smoke.log
           exit $LASTEXITCODE
 
-      - name: Upload Windows smoke and installer evidence
+      - name: Upload sanitized lifecycle evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: smoke-log-windows
+          name: smoke-log-windows-${{ matrix.installer }}-${{ matrix.scenario }}
           path: |
             ./installers/smoke.log
             ./installers/hifimule-msi-install.log
           if-no-files-found: ignore
 
   smoke-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [clean, upgrade]
+        include:
+          - pattern: '*.deb'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Install runtime dependencies
+      - name: Install test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb jq dbus dbus-x11 libgtk-3-0 libwebkit2gtk-4.1-0 libappindicator3-1
+          sudo apt-get install -y xvfb jq dbus dbus-x11
 
-      - name: Download .deb artifact
+      # Only the old version needs them; a clean machine must do without.
+      - name: Install what the version to upgrade needs
+        if: matrix.scenario == 'upgrade'
+        run: sudo apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 libappindicator3-1
+
+      - name: Download the release installer
         if: inputs.release_tag != ''
         shell: pwsh
-        run: ./scripts/download-release-asset.ps1 -Tag '${{ inputs.release_tag }}' -Pattern '*.deb' -Directory './installers'
+        run: ./scripts/download-release-asset.ps1 -Tag '${{ inputs.release_tag }}' -Pattern '${{ matrix.pattern }}' -Directory './installers'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download candidate deb artifact
+      - name: Download the candidate installers
         if: inputs.candidate_version != ''
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-linux-x64
           path: ./candidate
 
-      - name: Stage candidate deb
+      - name: Select the candidate installer
         if: inputs.candidate_version != ''
-        run: mkdir -p ./installers && find ./candidate -name '*.deb' -type f -print -quit | xargs -I '{}' cp '{}' ./installers/
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ./installers | Out-Null
+          Get-ChildItem ./candidate -Filter '${{ matrix.pattern }}' -Recurse | Select-Object -First 1 | Copy-Item -Destination ./installers/
+
+      - name: Download the version to upgrade
+        if: matrix.scenario == 'upgrade'
+        shell: pwsh
+        run: ./scripts/download-release-asset.ps1 -Tag $env:UPGRADE_FROM -Pattern '${{ matrix.pattern }}' -Directory './baseline'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run smoke test
         working-directory: ./installers
         shell: bash
+        env:
+          HIFIMULE_SMOKE_UPGRADE_FROM: ${{ matrix.scenario == 'upgrade' && '../baseline' || '' }}
         run: |
           set -o pipefail
           bash ../scripts/smoke-tests/smoke-linux.sh 2>&1 | tee smoke.log
@@ -114,49 +158,62 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: smoke-log-linux
-          path: ./installers/smoke.log
+          name: smoke-log-linux-${{ matrix.scenario }}
+          path: |
+            ./installers/smoke.log
           if-no-files-found: ignore
 
   smoke-macos:
     strategy:
       fail-fast: false
       matrix:
+        platform: [macos-15-intel, macos-26]
+        scenario: [clean, upgrade]
         include:
           - platform: macos-15-intel
             row: macos-x64
             pattern: '*x64*.dmg'
-            log-suffix: macos-intel
           - platform: macos-26
             row: macos-arm64
             pattern: '*aarch64*.dmg'
-            log-suffix: macos-arm
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Download DMG artifact
+      - name: Download the release installer
         if: inputs.release_tag != ''
         shell: pwsh
         run: ./scripts/download-release-asset.ps1 -Tag '${{ inputs.release_tag }}' -Pattern '${{ matrix.pattern }}' -Directory './installers'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download candidate DMG artifact
+      - name: Download the candidate installers
         if: inputs.candidate_version != ''
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-${{ matrix.row }}
           path: ./candidate
 
-      - name: Stage candidate DMG
+      - name: Select the candidate installer
         if: inputs.candidate_version != ''
-        run: mkdir -p ./installers && find ./candidate -name '*.dmg' -type f -print -quit | xargs -I '{}' cp '{}' ./installers/
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ./installers | Out-Null
+          Get-ChildItem ./candidate -Filter '${{ matrix.pattern }}' -Recurse | Select-Object -First 1 | Copy-Item -Destination ./installers/
+
+      - name: Download the version to upgrade
+        if: matrix.scenario == 'upgrade'
+        shell: pwsh
+        run: ./scripts/download-release-asset.ps1 -Tag $env:UPGRADE_FROM -Pattern '${{ matrix.pattern }}' -Directory './baseline'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run smoke test
         working-directory: ./installers
         shell: bash
+        env:
+          HIFIMULE_SMOKE_UPGRADE_FROM: ${{ matrix.scenario == 'upgrade' && '../baseline' || '' }}
         run: |
           set -o pipefail
           bash ../scripts/smoke-tests/smoke-macos.sh 2>&1 | tee smoke.log
@@ -165,6 +222,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: smoke-log-${{ matrix.log-suffix }}
-          path: ./installers/smoke.log
+          name: smoke-log-${{ matrix.row }}-${{ matrix.scenario }}
+          path: |
+            ./installers/smoke.log
           if-no-files-found: ignore

@@ -72,16 +72,16 @@ Existing manifest paths stay authoritative; consolidation of already split album
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — daemon tests pass, including provider normalization, plan round trips, path construction, manual sync, auto-fill, and unchanged-resident regression coverage.
-- `rtk git diff --check` — no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon` — daemon tests pass, including provider normalization, plan round trips, path construction, manual sync, auto-fill, and unchanged-resident regression coverage.
+- `git diff --check` — no whitespace errors.
 
 Run the repository's established formatting check on modified Rust files; avoid unrelated formatting churn.
 
 **Environment notes:** Raw Cargo is rejected by the existing build script because the controlled FFmpeg runtime must be verified; the supported build wrapper performs that verification. Tests using local mock HTTP servers require socket access outside the sandbox.
 
-**Formatting:** `rtk rustfmt --edition 2024 --check --config skip_children=true <modified Rust files>` reports existing formatting differences on the unchanged HEAD baseline as well. Added regression test functions were formatted using rustfmt output; unrelated whole-file formatting was left unchanged.
+**Formatting:** `rustfmt --edition 2024 --check --config skip_children=true <modified Rust files>` reports existing formatting differences on the unchanged HEAD baseline as well. Added regression test functions were formatted using rustfmt output; unrelated whole-file formatting was left unchanged.
 
-**Result:** Supported wrapper completed successfully: 1,642 daemon unit tests passed, 14 intentionally ignored; 5 Audiobookshelf contract tests passed. Eight new regression tests cover provider metadata, both auto-fill routes, manual adapters, plan compatibility, path fallback/sanitization, and resident retention. `rtk git diff --check` passed. Full test output: `/tmp/hifimule-album-artist-tests.log`.
+**Result:** Supported wrapper completed successfully: 1,642 daemon unit tests passed, 14 intentionally ignored; 5 Audiobookshelf contract tests passed. Eight new regression tests cover provider metadata, both auto-fill routes, manual adapters, plan compatibility, path fallback/sanitization, and resident retention. `git diff --check` passed. Full test output: `/tmp/hifimule-album-artist-tests.log`.
 
 ## Suggested Review Order
 

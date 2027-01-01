@@ -58,8 +58,8 @@ Publication dates come from the podcast provider's RFC 3339 timestamp. Preserve 
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon podcast` -- podcast cases pass with the bundled FFmpeg runtime.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon music_path_keeps_artist_album_and_track_number` -- music path remains unchanged.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon podcast` -- podcast cases pass with the bundled FFmpeg runtime.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon music_path_keeps_artist_album_and_track_number` -- music path remains unchanged.
 
 ## Suggested Review Order
 
