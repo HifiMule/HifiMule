@@ -4416,6 +4416,7 @@ async fn handle_get_daemon_state_snapshot(
                 "reconcileBeforeSync": m.reconcile_before_sync,
                 "folderArtwork": folder_artwork_json(m),
                 "rockbox": m.rockbox,
+                "mode": m.mode,
                 "isAppleDevice": apple.is_some(),
                 "appleModel": apple.as_ref().and_then(|apple| apple.model_name()),
                 "deviceClass": match class {
@@ -9407,7 +9408,19 @@ async fn handle_device_update_manifest(
     let folder_artwork = params.get("folderArtwork")
         .map(|value| parse_folder_artwork(value, current.folder_artwork.clone()))
         .transpose()?;
-    let rockbox = params.get("rockbox").map(|value| parse_rockbox(value, current.rockbox.clone())).transpose()?;
+    let mut rockbox = params.get("rockbox").map(|value| parse_rockbox(value, current.rockbox.clone())).transpose()?;
+    let mode = requested_mode(&params)?;
+    if let Some(mode) = mode {
+        mode.apply(rockbox.get_or_insert_with(|| current.rockbox.clone()));
+        if mode == crate::device::DeviceMode::Apple && !state.device_manager.is_apple_device(device_id).await {
+            return Err(not_an_apple_device());
+        }
+    } else if let Some(settings) = rockbox.as_mut().filter(|settings| !settings.enabled)
+        && current.mode == crate::device::DeviceMode::Apple
+        && state.device_manager.is_apple_device(device_id).await
+    {
+        current.mode.apply(settings);
+    }
     if rockbox.as_ref().is_some_and(|r|r.active()) && state.device_manager.get_current_device_path().await.is_some_and(|p|p.to_string_lossy().starts_with("mtp://")) {
         return Err(stale_plan_error("Rockbox requires a mounted mass-storage device"));
     }
@@ -9491,6 +9504,7 @@ async fn handle_device_update_manifest(
                 manifest.folder_artwork_max_size = max_size.or(manifest.folder_artwork_max_size);
             }
             if let Some(settings) = rockbox { manifest.set_rockbox(settings); }
+            if let Some(mode) = mode { manifest.mode = mode; }
             if let Some(enabled) = reconcile_before_sync {
                 manifest.reconcile_before_sync = enabled;
             }
@@ -9597,6 +9611,23 @@ async fn handle_music_setup_scan(state:&AppState,method:&str,params:Option<Value
     result.map_err(sync_plan_error)
 }
 
+fn requested_mode(params: &Value) -> Result<Option<crate::device::DeviceMode>, JsonRpcError> {
+    let mode = params.get("mode").map(|mode| serde_json::from_value(mode.clone()));
+    mode.transpose().map_err(|_| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "mode must be default, rockbox or apple".to_string(),
+        data: None,
+    })
+}
+
+fn not_an_apple_device() -> JsonRpcError {
+    JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "apple mode needs a recognized Apple device".to_string(),
+        data: None,
+    }
+}
+
 fn parse_rockbox(value:&Value,settings:crate::rockbox::Settings)->Result<crate::rockbox::Settings,JsonRpcError> {
     let parse=||->anyhow::Result<crate::rockbox::Settings> {
         let fields=value.as_object().ok_or_else(||anyhow::anyhow!("rockbox must be an object"))?;
@@ -9663,6 +9694,7 @@ async fn handle_device_initialize(
         "reconcileBeforeSync",
         "folderArtwork",
         "rockbox",
+        "mode",
     ];
     if params
         .as_object()
@@ -9741,7 +9773,16 @@ async fn handle_device_initialize(
         .transpose()?
         .unwrap_or_default();
 
-    let rockbox=params.get("rockbox").map(|value|parse_rockbox(value,Default::default())).transpose()?.unwrap_or_default();
+    let mut rockbox=params.get("rockbox").map(|value|parse_rockbox(value,Default::default())).transpose()?.unwrap_or_default();
+    let mode = requested_mode(&params)?;
+    if let Some(mode) = mode {
+        mode.apply(&mut rockbox);
+        if mode == crate::device::DeviceMode::Apple
+            && state.device_manager.get_pending_devices_snapshot().await.iter().any(|p| p.pending_id == pending_id && p.apple.is_none())
+        {
+            return Err(not_an_apple_device());
+        }
+    }
     if rockbox.active() && state.device_manager.get_pending_devices_snapshot().await.iter().any(|p|p.pending_id==pending_id && p.path.to_string_lossy().starts_with("mtp://")) {
         return Err(stale_plan_error("Rockbox requires a mounted mass-storage device"));
     }
@@ -9777,8 +9818,10 @@ async fn handle_device_initialize(
         })?;
 
     if audiobook_folder_path.is_some() || podcast_folder_path.is_some() || rockbox != crate::rockbox::Settings::default()
+        || mode.is_some()
         || folder_artwork_max_size.is_some() {
-        if let Some(device_io) = state.device_manager.get_device_io().await {
+        // Another device may be the one selected.
+        if let Some((_, _, device_io, _)) = state.device_manager.get_sync_target_for_device(&manifest.device_id).await {
             for path in [
                 audiobook_folder_path.as_deref(),
                 podcast_folder_path.as_deref(),
@@ -9797,8 +9840,9 @@ async fn handle_device_initialize(
         let podcast_path = podcast_folder_path.clone();
         state
             .device_manager
-            .update_manifest(|current| {
+            .update_manifest_for_device(&manifest.device_id, |current| {
                 current.set_rockbox(rockbox.clone());
+                if let Some(mode) = mode { current.mode = mode; }
                 current.folder_artwork_max_size = folder_artwork_max_size;
                 current.audiobook_path = book_path;
                 current.podcast_path = podcast_path;
@@ -9810,6 +9854,7 @@ async fn handle_device_initialize(
                 data: None,
             })?;
         manifest.set_rockbox(rockbox);
+        if let Some(mode) = mode { manifest.mode = mode; }
         manifest.folder_artwork_max_size = folder_artwork_max_size;
         manifest.audiobook_path = audiobook_folder_path;
         manifest.podcast_path = podcast_folder_path;
@@ -9838,9 +9883,9 @@ async fn handle_device_initialize(
     // Derive a human-readable name from the device path rather than using the UUID
     let device_name = state
         .device_manager
-        .get_current_device_path()
+        .get_sync_target_for_device(&manifest.device_id)
         .await
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .and_then(|(p, ..)| p.file_name().map(|n| n.to_string_lossy().to_string()))
         .unwrap_or_else(|| manifest.device_id.clone());
 
     let _ = state.state_tx.send(crate::DaemonState::DeviceRecognized {
@@ -9883,6 +9928,7 @@ async fn handle_device_initialize(
             "reconcileBeforeSync": manifest.reconcile_before_sync,
             "folderArtwork": folder_artwork_json(&manifest),
             "rockbox": manifest.rockbox,
+            "mode": manifest.mode,
         }
     }))
 }
@@ -15850,6 +15896,124 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn setup_stores_the_mode_chosen_and_settings_change_it() {
+        for (apple, mode, accepted) in [
+            (true, json!("apple"), true), (true, json!("rockbox"), true), (false, json!("rockbox"), true),
+            (false, json!("default"), true), (false, json!("apple"), false), (true, json!("other"), false),
+            (true, Value::Null, false),
+        ] {
+            let case = format!("{mode} on {}", if apple { "an iPod" } else { "another device" });
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            let setup = |mode: &Value| json!({
+                "pendingId": shown["pendingDevices"][0]["pendingId"],
+                "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "profileId": "listener", "name": "Player", "mode": mode,
+                // The mode decides, whatever the switch says.
+                "rockbox": {"enabled": *mode != "rockbox", "importRatings": true, "format": "3.15"},
+            });
+            let answer = handle_device_initialize(&state, Some(setup(&mode))).await;
+            if !accepted {
+                assert_eq!(answer.unwrap_err().code, ERR_INVALID_PARAMS, "{case}");
+                assert!(!dir.path().join(".hifimule.json.zst").exists(), "{case}");
+                handle_device_initialize(&state, Some(setup(&json!("default")))).await.expect("still waiting for its setup");
+            } else {
+                assert_eq!(answer.unwrap()["data"]["mode"], mode, "{case}");
+            }
+            let check = async |mode: &Value, case: &str| {
+                let stored: Value = crate::device::manifest_codec::decode_test_manifest(
+                    &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+                ).unwrap();
+                assert_eq!(stored["mode"], *mode, "{case}");
+                assert_eq!(stored["rockbox"]["enabled"], *mode == "rockbox", "{case}");
+                assert_eq!(stored["rockbox"]["format"], "3.15", "{case}");
+                let shown = handle_get_daemon_state(&state).await.unwrap();
+                assert_eq!(shown["connectedDevices"][0]["mode"], *mode, "{case}");
+                assert_eq!(shown["currentDevice"]["mode"], *mode, "{case}");
+                stored
+            };
+            let initial = if accepted { mode } else { json!("default") };
+            let stored = check(&initial, &case).await;
+            assert_eq!(stored["rockbox"]["importRatings"], initial != "apple", "{case}");
+
+            let device = stored["device_id"].clone();
+            for next in ["rockbox", "apple", "default"] {
+                let before = handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"].clone();
+                let answer = handle_device_update_manifest(&state, Some(json!({"deviceId": device, "mode": next}))).await;
+                if next == "apple" && !apple {
+                    assert_eq!(answer.unwrap_err().code, ERR_INVALID_PARAMS, "{case}");
+                    check(&before, &case).await;
+                } else {
+                    answer.unwrap();
+                    check(&json!(next), &format!("{case}, then {next}")).await;
+                }
+            }
+            assert!(handle_device_update_manifest(&state, Some(json!({"deviceId": device, "mode": 3}))).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn setup_changes_only_the_device_it_is_about() {
+        for other_is_selected in [true, false] {
+            let (used, fresh) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let io = |dir: &tempfile::TempDir| Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_detected(used.path().into(), manifest_for_update(), io(&used)).await.unwrap();
+            manager.handle_device_unrecognized(fresh.path().into(), io(&fresh), None).await;
+            if other_is_selected {
+                assert!(manager.select_device(used.path().into()).await);
+            } else {
+                manager.select_playback().await;
+            }
+            let before = manager.get_basket_target("dev-1").await.unwrap().0;
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            let answer = handle_device_initialize(&state, Some(json!({
+                "pendingId": shown["pendingDevices"][0]["pendingId"],
+                "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "audiobookFolderPath": "Books", "profileId": "listener", "name": "New",
+                "mode": "rockbox", "folderArtwork": {"maxSize": 256},
+            }))).await.unwrap();
+            let stored: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(fresh.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(answer["data"]["deviceId"], stored.device_id);
+            assert!(stored.mode == crate::device::DeviceMode::Rockbox && stored.rockbox.enabled);
+            assert_eq!((stored.audiobook_path.as_deref(), stored.thumbnail_size()), (Some("Books"), 256));
+            assert!(fresh.path().join("Books").is_dir() && !used.path().join("Books").exists());
+            let after = manager.get_basket_target("dev-1").await.unwrap().0;
+            assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn ratings_of_rockbox_stay_off_in_apple_mode() {
+        for apple in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let mut manifest = manifest_for_update();
+            manifest.mode = crate::device::DeviceMode::Apple;
+            state.device_manager.handle_device_detected(
+                dir.path().into(), manifest, Arc::new(crate::device_io::MscBackend::new(dir.path().into())),
+            ).await.unwrap();
+            handle_device_update_manifest(&state, Some(json!({
+                "deviceId": "dev-1", "rockbox": {"enabled": false, "importRatings": true},
+            }))).await.unwrap();
+            let saved = state.device_manager.get_current_device().await.unwrap();
+            assert_eq!(saved.mode, crate::device::DeviceMode::Apple);
+            // A device that is not recognized is used as a standard one, which may have them.
+            assert_eq!(saved.rockbox.import_ratings, !apple);
+        }
+    }
+
+    #[tokio::test]
     async fn a_stored_apple_mode_is_not_used_on_a_device_that_is_not_recognized() {
         for (rockbox, fallback) in [(false, "default"), (true, "rockbox")] {
             let dir = tempfile::tempdir().unwrap();
@@ -15867,7 +16031,10 @@ mod tests {
                 let shown = handle_get_daemon_state_params(&state, Some(json!({"includeManifest": include}))).await.unwrap();
                 assert_eq!(shown["currentDevice"]["mode"], fallback, "includeManifest={include}");
                 assert_eq!(shown["connectedDevices"][0]["isAppleDevice"], false);
+                assert_eq!(shown["connectedDevices"][0]["mode"], fallback);
             }
+            // Asking for it is refused, although it is what is stored.
+            handle_device_update_manifest(&state, Some(json!({"deviceId": "dev-1", "mode": "apple"}))).await.unwrap_err();
             // The choice is kept for when the file can be read again, and other settings still save.
             manager.update_manifest(|m| m.name = Some("Renamed".into())).await.unwrap();
             let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(

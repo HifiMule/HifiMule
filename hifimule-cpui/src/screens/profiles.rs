@@ -180,7 +180,14 @@ fn editor(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
         let Some(draft) = &mut manager.draft else {
             return;
         };
-        rockbox_fields(ui, &mut draft.rockbox, &mut manager.open[2], false, text);
+        rockbox_fields(
+            ui,
+            &mut draft.rockbox,
+            &mut manager.open[2],
+            true,
+            false,
+            text,
+        );
     });
     if let Some(usage) = manager.usage(text) {
         hint(ui, &usage);

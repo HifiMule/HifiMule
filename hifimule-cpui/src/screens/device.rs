@@ -5,7 +5,7 @@ use cpui::{IconName, Ui};
 use super::basket::device_icon;
 use super::servers::buttons;
 use super::{Action, dialog, pick_icon};
-use crate::state::devices::Rockbox;
+use crate::state::devices::{Mode, Rockbox};
 use crate::state::profiles::{Profile, SIZES};
 use crate::state::scan::{Scan, Stage as ScanStage};
 use crate::state::setup::{Form, ICONS, Purpose, Setup, Stage};
@@ -177,6 +177,8 @@ fn fields(ui: &mut Ui<'_>, form: &mut Form, user: &str, text: &Strings, actions:
     });
     profile(ui, form, text, actions);
     keeping(ui, form, text, actions);
+    let over_mtp = matches!(form.purpose, Purpose::Change { over_mtp: true, .. });
+    mode(ui, form, over_mtp, text);
     folders(ui, form, text);
     let reconcile = text.get("basket.device.reconcile_before_sync");
     ui.checkbox(&mut form.reconcile, reconcile);
@@ -186,9 +188,11 @@ fn fields(ui: &mut Ui<'_>, form: &mut Form, user: &str, text: &Strings, actions:
     if form.values.artwork {
         artwork_size(ui, &mut form.values.artwork_size, &SIZES, text);
     }
-    let over_mtp = matches!(form.purpose, Purpose::Change { over_mtp: true, .. });
-    let rockbox = &mut form.values.rockbox;
-    rockbox_fields(ui, rockbox, &mut form.rockbox_open, over_mtp, text);
+    if form.values.mode != Mode::Apple {
+        let rockbox = &mut form.values.rockbox;
+        let open = &mut form.rockbox_open;
+        rockbox_fields(ui, rockbox, open, false, over_mtp, text);
+    }
     if matches!(form.purpose, Purpose::Change { stranger: true, .. }) {
         let label = text.get("basket.device.allow_scrobbling");
         ui.checkbox(&mut form.scrobble, label);
@@ -285,6 +289,28 @@ fn profile(ui: &mut Ui<'_>, form: &mut Form, text: &Strings, actions: &mut Vec<A
     }
 }
 
+/// What the player's firmware expects. Choosing Rockbox is also what keeps its database.
+fn mode(ui: &mut Ui<'_>, form: &mut Form, over_mtp: bool, text: &Strings) {
+    let mut modes = vec![
+        (Mode::Default, text.get("device.mode.default")),
+        (Mode::Rockbox, text.get("device.mode.rockbox")),
+    ];
+    if form.apple {
+        modes.push((Mode::Apple, text.get("device.mode.apple")));
+    }
+    let help = text.get(match form.values.mode {
+        Mode::Default => "device.mode.default_help",
+        Mode::Rockbox => "device.mode.rockbox_help",
+        Mode::Apple => "device.mode.apple_help",
+    });
+    let field = ui.field(text.get("device.mode.label")).description(help);
+    field.children(|ui| {
+        let select = ui.select(&mut form.values.mode, &modes).w_fill();
+        let off: &[Mode] = if over_mtp { &[Mode::Rockbox] } else { &[] };
+        select.disabled_options(off);
+    });
+}
+
 /// Declaring that the files on the device are the originals.
 fn keeping(ui: &mut Ui<'_>, form: &mut Form, text: &Strings, actions: &mut Vec<Action>) {
     if !form.can_keep() {
@@ -356,10 +382,12 @@ fn folders(ui: &mut Ui<'_>, form: &mut Form, text: &Strings) {
     }
 }
 
+/// `switch` shows whether the database is kept. For a device, its mode tells.
 pub(super) fn rockbox_fields(
     ui: &mut Ui<'_>,
     rockbox: &mut Rockbox,
     open: &mut bool,
+    switch: bool,
     disabled: bool,
     text: &Strings,
 ) {
@@ -370,7 +398,9 @@ pub(super) fn rockbox_fields(
             .disabled(disabled)
             .children(|ui| {
                 hint(ui, &text.get("rockbox.help"));
-                ui.checkbox(&mut rockbox.enabled, text.get("rockbox.maintain"));
+                if switch {
+                    ui.checkbox(&mut rockbox.enabled, text.get("rockbox.maintain"));
+                }
                 ui.checkbox(&mut rockbox.import_ratings, text.get("rockbox.ratings"));
                 hint(ui, &text.get("rockbox.ratings_help"));
                 ui.field(text.get("rockbox.format")).children(|ui| {

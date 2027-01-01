@@ -163,7 +163,7 @@ Returns comprehensive daemon state snapshot. Polled by UI every 2s.
   "autoSyncOnConnect": bool,
   "autoFill": { "enabled": bool, "maxBytes": number | null } | null,
   "activeOperationId": string | null,
-  "connectedDevices": Array<{ "path": string, "deviceId": string, "name": string, "icon": string | null, "deviceClass": "msc" | "mtp", "isAppleDevice": bool, "appleModel": string | null }>,
+  "connectedDevices": Array<{ "path": string, "deviceId": string, "name": string, "icon": string | null, "deviceClass": "msc" | "mtp", "mode": "default" | "rockbox" | "apple", "isAppleDevice": bool, "appleModel": string | null }>,
   "pendingDevices": Array<{ "pendingId": string, "name": string, "isAppleDevice": bool, "appleModel": string | null }>,
   "selectedDevicePath": string | null,
   "serverType": "jellyfin" | "subsonic" | "openSubsonic" | null,
@@ -193,7 +193,8 @@ Initializes a newly detected device that has no existing HifiMule manifest.
   "transcodingProfileId": string | null,
   "name": string,                    // 1–40 characters
   "icon": string | null,             // one of: "usb-drive", "phone-fill", "watch", "sd-card", "headphones", "music-note-list"
-  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 }
+  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 },
+  "mode"?: "default" | "rockbox" | "apple"
 }
 ```
 **Returns:**
@@ -206,10 +207,15 @@ Initializes a newly detected device that has no existing HifiMule manifest.
     "managedPaths": string[],
     "playlistPath": string | null,
     "transcodingProfileId": string | null,
-    "folderArtwork": { "enabled": bool, "maxSize": number }
+    "folderArtwork": { "enabled": bool, "maxSize": number },
+    "mode": "default" | "rockbox" | "apple"
   }
 }
 ```
+`mode` decides over `rockbox.enabled`, which becomes true for `rockbox` and false for the others; `apple` also turns
+`rockbox.importRatings` off. Without `mode`, `rockbox.enabled` chooses between `rockbox` and `default`. `apple` on a device
+whose `isAppleDevice` is false, or an unknown mode, is refused with `-32602` and the device stays to be set up.
+
 `folderArtwork.maxSize` is the longest side of `folder.jpg` in pixels, 512 when left out. The daemon does not apply the
 profile's `defaultFolderArtwork` and `defaultFolderArtworkMaxSize` by itself: the interface sends them with this call.
 
@@ -240,9 +246,12 @@ Updates the selected managed device manifest from Device Settings. Identity and 
   "musicFolderPath": string,
   "playlistFolderPath": string | null,
   "allowAutomaticScrobbling"?: bool,
-  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 }
+  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 },
+  "mode"?: "default" | "rockbox" | "apple"
 }
 ```
+`mode` works as in `device_initialize`; left out, it stays, unless `rockbox.enabled` changes it.
+
 Each field of `folderArtwork` that is left out keeps its value. Any other size, type or field is refused with `-32602`.
 `connectedDevices[].folderArtwork` in `get_daemon_state` returns both fields. A new size changes an image that HifiMule
 made when a track of its folder is written, or with a full sync; it does not mark the device as needing a sync.

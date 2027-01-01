@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::devices::{Current, Device, Rockbox};
+use super::devices::{Current, Device, Mode, Rockbox};
 use super::profiles::{self, PASSTHROUGH, Profile, THUMBNAIL};
 use crate::text::Strings;
 
@@ -43,6 +43,7 @@ pub struct Proposal {
     /// The maximum size of thumbnails.
     pub artwork_size: u32,
     pub rockbox: Rockbox,
+    pub mode: Mode,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +62,8 @@ pub struct Form {
     /// The files on the device were confirmed to be the originals.
     pub originals: bool,
     pub rockbox_open: bool,
+    /// An iPod: it can be used with Apple's own firmware.
+    pub apple: bool,
     pub profiles: Vec<Profile>,
 }
 
@@ -69,6 +72,7 @@ impl Form {
     pub fn new(
         (pending, revision): (String, String),
         name: String,
+        apple: bool,
         profiles: Vec<Profile>,
     ) -> Form {
         let mut form = Form {
@@ -82,6 +86,7 @@ impl Form {
             scrobble: false,
             originals: false,
             rockbox_open: false,
+            apple,
             profiles,
         };
         form.choose(PASSTHROUGH.into());
@@ -112,6 +117,7 @@ impl Form {
                 .and_then(|artwork| artwork.max_size)
                 .unwrap_or(THUMBNAIL),
             rockbox: device.rockbox.clone().unwrap_or_default(),
+            mode: device.mode,
         };
         let over_mtp = device.device_class == "mtp";
         let dirty = current.is_some_and(|current| current.transcoding_profile_dirty);
@@ -136,6 +142,7 @@ impl Form {
             scrobble: false,
             originals: false,
             rockbox_open: false,
+            apple: device.is_apple_device,
             profiles,
         }
     }
@@ -207,6 +214,18 @@ impl Form {
             self.values.rockbox = profile.rockbox.clone().unwrap_or_default();
             self.filled.rockbox.clone_from(&self.values.rockbox);
         }
+        if self.values.mode == self.filled.mode {
+            let maintained = profile
+                .rockbox
+                .as_ref()
+                .is_some_and(|rockbox| rockbox.enabled);
+            self.values.mode = if maintained {
+                Mode::Rockbox
+            } else {
+                Mode::Default
+            };
+            self.filled.mode = self.values.mode;
+        }
     }
 
     /// A profile was made or changed for this form: it is the one picked now.
@@ -239,6 +258,10 @@ impl Form {
             "audiobookFolderPath": values.audiobooks.trim(),
             "podcastFolderPath": values.podcasts.trim(),
         });
+        // A device in use is not told a mode it has: it may have stored another that it cannot use now.
+        if self.is_new() || values.mode != self.filled.mode {
+            params["mode"] = json!(values.mode);
+        }
         let music = values.music.trim();
         match &self.purpose {
             Purpose::New { pending, revision } => {
@@ -297,6 +320,8 @@ pub enum About {
         pending: String,
         revision: String,
         name: Option<String>,
+        /// An iPod.
+        apple: bool,
     },
     Change(Box<(Device, Option<Current>)>),
 }
@@ -373,13 +398,14 @@ impl Setup {
                     pending,
                     revision,
                     name,
+                    apple,
                 },
                 Some(user),
             ) => {
                 let name = name.clone();
                 let name = name.unwrap_or_else(|| text.get("device.init.default_name"));
                 let about = (pending.clone(), revision.clone());
-                self.form = Some(Form::new(about, name, profiles));
+                self.form = Some(Form::new(about, name, *apple, profiles));
                 self.user = user;
             }
             (About::Change(about), _) => {
@@ -443,7 +469,7 @@ mod tests {
     }
 
     fn new() -> Form {
-        Form::new(("p1".into(), "7".into()), "Stick".into(), profiles())
+        Form::new(("p1".into(), "7".into()), "Stick".into(), false, profiles())
     }
 
     fn device() -> Device {
@@ -469,13 +495,17 @@ mod tests {
             ("Tunes", "Talk")
         );
         assert_eq!(form.values.playlists, "Lists");
-        assert!(form.values.artwork && form.values.rockbox.enabled);
+        assert!(form.values.artwork && form.values.mode == Mode::Rockbox);
         assert_eq!(form.description(), "For an iPod");
         form.values.music = "Mine".into();
         form.values.rockbox.path_prefix = "/<microSD0>".into();
         form.choose(PASSTHROUGH.into());
         assert_eq!((&*form.values.music, &*form.values.podcasts), ("Mine", ""));
-        assert!(!form.values.artwork && form.values.rockbox.enabled);
+        assert!(!form.values.artwork && form.values.mode == Mode::Default);
+        assert_eq!(form.values.rockbox.path_prefix, "/<microSD0>");
+        form.values.mode = Mode::Apple;
+        form.choose("system:ipod:2".into());
+        assert_eq!(form.values.mode, Mode::Apple, "chosen by hand");
     }
 
     #[test]
@@ -521,6 +551,7 @@ mod tests {
             "folderArtwork": { "enabled": false, "maxSize": 512 }, "playlistFolderPath": "",
             "audiobookFolderPath": "", "podcastFolderPath": "",
             "rockbox": { "enabled": false, "importRatings": false, "format": "4.0", "pathPrefix": "/" },
+            "mode": "default",
         });
         assert_eq!(params, expected);
         form.name = " ".into();
@@ -595,6 +626,7 @@ mod tests {
             pending: "p1".into(),
             revision: "7".into(),
             name: None,
+            apple: false,
         })
     }
 

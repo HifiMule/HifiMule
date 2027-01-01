@@ -61,7 +61,9 @@ impl HifiMule {
             .map(|to| to.name.clone())
             .filter(|name| !name.is_empty());
         let revision = self.desk.devices.revision.clone();
+        let apple = self.desk.devices.apples.contains(&pending);
         self.open_setup(About::New {
+            apple,
             pending,
             revision,
             name,

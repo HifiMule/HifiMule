@@ -211,7 +211,7 @@ HifiMule/
 Skip the long database build on your player: HifiMule creates or updates the Rockbox tagcache on your computer after a successful media sync. It reads newly transferred audio's metadata locally and reuses existing metadata for unchanged tracks, making subsequent updates faster too. Existing indexed tracks outside HifiMule's management, playback history, resume positions, and ratings are preserved.
 
 1. Connect your Rockbox player as a mounted USB mass-storage device.
-2. Open device settings and enable **Rockbox database → Maintain database after sync** (off by default).
+2. Open device settings and choose **Rockbox** as the **Device mode**.
 3. For a new database, select your Rockbox version (**4.0** or **3.15**) and the storage volume's path prefix.
 4. Sync normally. HifiMule maintains the database even when no audio transfers are needed; check the sync result before ejecting.
 

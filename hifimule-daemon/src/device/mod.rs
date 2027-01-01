@@ -63,6 +63,15 @@ pub enum DeviceMode {
     Apple,
 }
 
+impl DeviceMode {
+    /// Sync still reads the Rockbox settings, so a mode that is chosen has to set them too.
+    pub fn apply(self, settings: &mut crate::rockbox::Settings) {
+        settings.enabled = self == DeviceMode::Rockbox;
+        // Ratings are read from the database of Rockbox, which Apple's firmware does not keep.
+        settings.import_ratings &= self != DeviceMode::Apple;
+    }
+}
+
 impl MediaRole {
     pub fn from_library_role(role: Option<crate::providers::ProviderLibraryRole>) -> Self {
         match role {
@@ -344,8 +353,8 @@ impl DeviceManifest {
         self.dirty || !self.pending_item_ids.is_empty()
     }
 
-    /// The Rockbox switch is still how a mode is chosen, so the two must be stored together:
-    /// once a mode is written, decoding no longer looks at the switch.
+    /// The Rockbox switch and the mode must be stored together: once a mode is written,
+    /// decoding no longer looks at the switch.
     pub fn set_rockbox(&mut self, settings: crate::rockbox::Settings) {
         if settings.enabled {
             self.mode = DeviceMode::Rockbox;
@@ -1895,9 +1904,11 @@ impl DeviceManager {
             .connected_devices
             .iter()
             .map(|(path, device)| {
+                let mut manifest = device.manifest.polling_metadata();
+                manifest.mode = device.mode();
                 (
                     path.clone(),
-                    device.manifest.polling_metadata(),
+                    manifest,
                     device.device_class.clone(),
                     device.apple.clone(),
                 )
@@ -1948,6 +1959,12 @@ impl DeviceManager {
                 )
             })
         })
+    }
+
+    pub async fn is_apple_device(&self, device_id: &str) -> bool {
+        let state = self.state.read().await;
+        let mut devices = state.connected_devices.values();
+        devices.any(|device| device.manifest.device_id == device_id && device.apple.is_some())
     }
 
     pub async fn select_playback(&self) {

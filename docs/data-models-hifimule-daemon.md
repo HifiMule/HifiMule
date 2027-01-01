@@ -62,9 +62,9 @@ pub struct DeviceManifest {
 
 `mode` says what the player's firmware expects. A manifest written before it existed decodes as `rockbox` when
 `rockbox.enabled` is true, otherwise as `default`; the other Rockbox settings are kept. A stored `mode` always wins, and
-any other value is refused. Until the mode can be chosen in device setup, turning **Maintain database after sync** on or
-off through `device_initialize` or `device.update_manifest` sets `rockbox` or `default`. Sync does not read `mode` yet:
-it still follows the Rockbox settings. No method sets `apple` yet.
+any other value is refused. `device_initialize` and `device.update_manifest` store `mode` and `rockbox.enabled` together:
+either one sent alone changes the other, and `mode` decides when both are sent. Sync does not read `mode` yet: it still
+follows the Rockbox settings, so `apple` syncs as `default` does.
 
 Changing `mode` to `apple` is refused unless the connected device is a recognized Apple one. A stored `apple` on a device
 that is not recognized, for example because its files are damaged, stays in the manifest, but the daemon reports and uses

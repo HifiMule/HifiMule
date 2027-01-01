@@ -188,6 +188,48 @@ fn settings_are_changed_and_a_moved_folder_is_announced() {
 }
 
 #[test]
+fn the_apple_mode_is_offered_for_ipods_only() {
+    for ipod in [true, false] {
+        let daemon = with_new_device(false);
+        if ipod {
+            daemon.world.devices.lock().unwrap().apples = vec!["p1".into()];
+        }
+        let mut harness = library(&daemon);
+        open_setup(&mut harness);
+        scroll_to(&mut harness, Role::ComboBox, "Device mode");
+        harness.click(Role::ComboBox, "Device mode");
+        let offered = harness.all(Role::ListBoxOption);
+        let offered: Vec<_> = offered.iter().filter_map(|option| option.name()).collect();
+        let all = ["Standard", "Rockbox", "Apple"];
+        assert_eq!(offered, all[..if ipod { 3 } else { 2 }]);
+        let picked = if ipod { "Apple" } else { "Rockbox" };
+        harness.click(Role::ListBoxOption, picked);
+        assert_eq!(says(&harness, "Rockbox database"), !ipod);
+        harness.click(Role::Button, "Confirm");
+        over(&mut harness);
+        let sent = daemon.last("device_initialize");
+        assert_eq!(sent["mode"], if ipod { "apple" } else { "rockbox" });
+    }
+}
+
+#[test]
+fn the_mode_of_a_device_is_shown_and_sent_only_when_changed() {
+    let daemon = Arc::new(Fake::default());
+    daemon.world.devices.lock().unwrap().connected[0]["mode"] = "rockbox".into();
+    let mut harness = library(&daemon);
+    open_settings(&mut harness);
+    harness.click(Role::Button, "Save");
+    over(&mut harness);
+    assert!(daemon.last("device.update_manifest").get("mode").is_none());
+    open_settings(&mut harness);
+    scroll_to(&mut harness, Role::ComboBox, "Device mode");
+    choose(&mut harness, "Device mode", "Standard");
+    harness.click(Role::Button, "Save");
+    over(&mut harness);
+    assert_eq!(daemon.last("device.update_manifest")["mode"], "default");
+}
+
+#[test]
 fn settings_that_are_refused_stay_open() {
     let daemon = Arc::new(Fake::default());
     daemon.answer_with("device.update_manifest", Err(rpc_error(-32000)));
