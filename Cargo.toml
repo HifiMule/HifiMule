@@ -3,7 +3,7 @@ members = [
     "hifimule-i18n",
     "hifimule-lifecycle",
     "hifimule-daemon",
-    "hifimule-ui/src-tauri",
+    "hifimule-cpui",
 ]
 exclude = ["third_party/cpal", "third_party/souvlaki"]
 resolver = "2"
@@ -12,6 +12,7 @@ resolver = "2"
 version = "0.23.0"
 edition = "2024"
 rust-version = "1.99.1"
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 tokio = { version = "~1.54.1", features = ["rt-multi-thread", "macros", "time", "fs", "sync"] }
@@ -26,7 +27,6 @@ reqwest = { version = "~0.13.5", default-features = false, features = ["native-t
 serde = { version = "~1.0.229", features = ["derive"] }
 serde_json = { version = "~1.0.154", features = ["raw_value"] }
 axum = "~0.8.9"
-tower-http = { version = "~0.7.1", features = ["cors"] }
 http = "~1.5.0"
 notify-rust = { version = "~4.18.2", default-features = false, features = ["z"] }
 mac-notification-sys = "0.6.15"
@@ -44,9 +44,7 @@ souvlaki = { path = "third_party/souvlaki" }
 lto = true
 codegen-units = 1
 panic = "abort"
-# Tauri patches __TAURI_BUNDLE_TYPE after linking, so release symbols must be
-# retained until the bundler has produced each package format.
-strip = false
+strip = true
 opt-level = "z"
 
 [profile.no-opt]
@@ -55,3 +53,29 @@ opt-level = 0
 debug = true
 debug-assertions = true
 overflow-checks = true
+
+# CPUI draws on the processor. These crates need speed, not the size-first
+# setting above, and stay usable in development builds. Nothing else changes.
+[profile.release.package.cpui]
+opt-level = 3
+
+[profile.release.package.cpui-render]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3
+
+[profile.release.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.cpui]
+opt-level = 3
+
+[profile.dev.package.cpui-render]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3

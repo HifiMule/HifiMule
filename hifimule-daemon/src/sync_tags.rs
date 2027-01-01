@@ -12,8 +12,15 @@ use std::{
 // Bound metadata allocation independently of audiobook size.
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
 pub(crate) fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3::Tag> {
+    prefixed_wave_tags_within(input, prefix_bytes, MAX_METADATA)
+}
+pub(crate) fn prefixed_wave_tags_within(
+    input: &Path,
+    prefix_bytes: u64,
+    limit: u64,
+) -> Result<id3::Tag> {
     ensure!(
-        prefix_bytes <= MAX_METADATA + 20,
+        prefix_bytes <= limit + 20,
         "ID3 metadata exceeds safety limit"
     );
     let mut bytes = vec![0; prefix_bytes as usize];
@@ -34,7 +41,7 @@ pub(crate) fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3:
         .iter()
         .fold(0usize, |n, b| (n << 7) | usize::from(*b));
     ensure!(
-        size as u64 <= MAX_METADATA && size <= bytes.len() - 10,
+        size as u64 <= limit && size <= bytes.len() - 10,
         "Invalid ID3 metadata size"
     );
     let mut frames = bytes[10..10 + size].to_vec();

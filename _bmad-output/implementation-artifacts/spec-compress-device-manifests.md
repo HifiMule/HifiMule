@@ -75,13 +75,13 @@ Use a standard checksummed Zstd frame containing a versioned JSON wrapper and ma
 
 Remove legacy files only after authoritative compressed persistence succeeds. Retry/report local cleanup failures; MTP mirror/cleanup remains best effort. Compressed corruption must never expose an older clean legacy copy.
 
-Document `rtk node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst"`, Node 24+, legacy inputs and copied MTP caches. Show ordinary JSON; redirection targets a separate file. Explain older-build incompatibility.
+Document `node scripts/inspect-manifest.mjs "E:/.hifimule.json.zst"`, Node 24+, legacy inputs and copied MTP caches. Show ordinary JSON; redirection targets a separate file. Explain older-build incompatibility.
 
 ## Verification
 
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` — full daemon and contract tests pass.
-- `rtk node scripts/build-daemon.mjs check -p hifimule-daemon` — controlled FFmpeg build check passes.
-- `rtk node --test scripts/tests/inspect-manifest.test.mjs` — inspection tests pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` — full daemon and contract tests pass.
+- `node scripts/build-daemon.mjs check -p hifimule-daemon` — controlled FFmpeg build check passes.
+- `node --test scripts/tests/inspect-manifest.test.mjs` — inspection tests pass.
 - Benchmark release-mode storage and inspect its output; record size, timings and limits.
 
 Implementation verification completed on 2026-10-11: 1,441 unit tests and 5 contract

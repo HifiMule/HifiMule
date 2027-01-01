@@ -63,10 +63,10 @@ GPT-5 Codex
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon`
-- `rtk cargo test`
-- `rtk C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc`
-- `rtk C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/vite/bin/vite.js build`
+- `cargo test -p hifimule-daemon`
+- `cargo test`
+- `C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc`
+- `C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/vite/bin/vite.js build`
 
 ### Completion Notes List
 

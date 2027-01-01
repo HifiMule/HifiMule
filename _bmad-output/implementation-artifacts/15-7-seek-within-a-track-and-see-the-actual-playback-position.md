@@ -191,14 +191,14 @@ Add a sanitized seek evidence projection distinct from `safe_output_snapshot()` 
 Run commands with the project-required `rtk` prefix. Use the established native-runtime build wrapper rather than bypassing runtime discovery:
 
 ```sh
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1
-rtk proxy node --test scripts/tests/playback-ui.test.mjs
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'
-rtk cargo test -p hifimule-i18n
-rtk npm --prefix hifimule-ui run build
-rtk cargo fmt --all -- --check
-rtk git diff --check
+node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1
+node --test scripts/tests/playback-ui.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'
+cargo test -p hifimule-i18n
+npm --prefix hifimule-ui run build
+cargo fmt --all -- --check
+git diff --check
 ```
 
 Add focused RPC/native-vendor tests and relevant target builds according to the files changed. Run lifecycle regressions if admission/shutdown integration changes. These are implementation checks to execute during dev-story; story preparation has not run audio or installed acceptance tests.
@@ -238,14 +238,14 @@ Story preparation: Codex. Implementation: GPT-6 (Codex).
 
 ### Debug Log References
 
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` — 854 passed, 0 failed, 6 explicit hardware/diagnostic ignores.
-- `rtk proxy node --test scripts/tests/playback-ui.test.mjs` — 17 passed.
-- `rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'` — 20 passed.
-- `rtk cargo test -p hifimule-i18n` — 7 passed.
-- `rtk cargo test --manifest-path third_party/souvlaki/Cargo.toml --lib` — 2 passed on macOS.
-- `rtk npm --prefix hifimule-ui run build` — TypeScript and Vite production build passed; existing bundle-size/dynamic-import warnings remain.
-- `rtk proxy node scripts/build-daemon.mjs clippy -p hifimule-daemon` — passed with existing repository warnings; two story-local suggestions were corrected afterward.
-- Targeted `rustfmt --check` for every changed Rust file and `rtk git diff --check` passed. The repository-wide `cargo fmt --all -- --check` remains blocked by pre-existing formatting drift in unrelated MTP files.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` — 854 passed, 0 failed, 6 explicit hardware/diagnostic ignores.
+- `node --test scripts/tests/playback-ui.test.mjs` — 17 passed.
+- `python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'` — 20 passed.
+- `cargo test -p hifimule-i18n` — 7 passed.
+- `cargo test --manifest-path third_party/souvlaki/Cargo.toml --lib` — 2 passed on macOS.
+- `npm --prefix hifimule-ui run build` — TypeScript and Vite production build passed; existing bundle-size/dynamic-import warnings remain.
+- `node scripts/build-daemon.mjs clippy -p hifimule-daemon` — passed with existing repository warnings; two story-local suggestions were corrected afterward.
+- Targeted `rustfmt --check` for every changed Rust file and `git diff --check` passed. The repository-wide `cargo fmt --all -- --check` remains blocked by pre-existing formatting drift in unrelated MTP files.
 - Windows cross-check could not run because the active Rust toolchain lacks its target core; Linux and installed Windows/macOS hardware evidence remain explicitly unverified in the installed checklist.
 - First compressed seek batch: playback suite **180 passed, 6 ignored**; evidence validator **22 passed**; daemon Clippy passed with existing unrelated warnings.
 - Second compressed seek batch: playback suite **180 passed, 6 ignored**; Jellyfin provider suite **43 passed**; evidence validator **22 passed**; daemon Clippy passed with existing unrelated warnings.

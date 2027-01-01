@@ -8,7 +8,8 @@ Profiles let you configure:
 - **Conversion:** download originals, convert incompatible audio, or always convert to your preferred output format and bitrate.
 - **Audio limits:** maximum bitrate, sample rate, bit depth, and channel count.
 - **Default folders:** where music, playlists, audiobooks, and podcasts should go when setting up a device.
-- **Folder artwork:** whether to create `folder.jpg` thumbnails by default.
+- **Covers in audio files:** the largest size to keep: 128, 256, 512 or 1024 pixels, or the original size. Large covers make some older players slow when skipping songs. Profiles that convert audio use 128 unless you choose another.
+- **Folder artwork:** whether to create `folder.jpg` thumbnails by default, and their maximum size.
 
 HifiMule includes **System** profiles, which are bundled with the app and updated with new versions. You can create a **Custom** profile for your own player, or clone a system profile and adjust it. Folder defaults apply during device setup; changing a profile does not move an existing device's folders.
 
@@ -60,6 +61,8 @@ The result should have this shape. This is an illustrative MP3 profile; share yo
   "defaultMusicFolder": "Music",
   "defaultPlaylistFolder": "Playlists",
   "defaultFolderArtwork": false,
+  "defaultFolderArtworkMaxSize": 256,
+  "embeddedCoverMaxSize": 128,
   "deviceProfile": {
     "Name": "HifiMule-Example-Player",
     "MaxStreamingBitrate": 256000,
@@ -81,6 +84,8 @@ The result should have this shape. This is an illustrative MP3 profile; share yo
   }
 }
 ```
+
+`embeddedCoverMaxSize` is absent from profiles where it was never chosen, and `0` keeps the original size. A changed size reaches the tracks already on a device when they are updated, or all at once with a full sync.
 
 JSON bitrate values are in bits per second: `256000` corresponds to **256 kbps** in the editor. Preserve the exported values when sharing.
 

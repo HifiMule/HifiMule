@@ -175,12 +175,12 @@ Historical passing test counts and browser-fixture screenshots are not evidence 
 Suggested commands (use current repository toolchain/controlled audio environment):
 
 ```sh
-rtk cargo test -p hifimule-daemon playback::
-rtk node --test scripts/tests/playback-ui.test.mjs
-rtk node --test scripts/tests/*.test.mjs
-rtk npm --prefix hifimule-ui run build
-rtk cargo fmt --all -- --check
-rtk cargo clippy -p hifimule-daemon --all-targets -- -D warnings
+cargo test -p hifimule-daemon playback::
+node --test scripts/tests/playback-ui.test.mjs
+node --test scripts/tests/*.test.mjs
+npm --prefix hifimule-ui run build
+cargo fmt --all -- --check
+cargo clippy -p hifimule-daemon --all-targets -- -D warnings
 ```
 
 Run required platform-target checks for changed native code and the relevant existing lifecycle/queue/Preview suites. Record actual failures separately from pre-existing/environment failures. Do not mutate live credentials, managed-device files or user listening history for tests; use disposable databases/providers/audio fixtures. Add physical/platform results or explicit unavailable evidence and carry outstanding installed checks to 15.17 without labeling them passed.
@@ -210,12 +210,12 @@ Implementation plan and execution: introduced schema-v6 attempt evidence first, 
 
 Validation evidence (2026-09-19):
 
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace` — passed: daemon 1,038 passed/6 intentional diagnostic or hardware ignores; i18n 7 passed; lifecycle contract 13 passed; UI Rust 7 passed; all remaining workspace/doc suites passed.
-- `rtk proxy env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::` — passed: 317 passed/6 intentional diagnostic or hardware ignores.
-- `rtk node --test scripts/tests/*.test.mjs` — passed: 152/152.
-- `rtk npm --prefix hifimule-ui run build` — passed; retained pre-existing Vite chunk and mixed static/dynamic import warnings.
-- `rtk cargo fmt --all -- --check` and `rtk git diff --check` — passed.
-- `rtk cargo clippy -p hifimule-daemon --all-targets -- -D warnings` — blocked by the existing repository lint backlog (108 errors across unrelated API/device/RPC/sync and older playback code); no Clippy-clean baseline exists for this command.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test --workspace` — passed: daemon 1,038 passed/6 intentional diagnostic or hardware ignores; i18n 7 passed; lifecycle contract 13 passed; UI Rust 7 passed; all remaining workspace/doc suites passed.
+- `env HIFIMULE_FFMPEG_RUNTIME_VERIFIED=ffmpeg-9-runtime-verified-v2 cargo test -p hifimule-daemon playback::` — passed: 317 passed/6 intentional diagnostic or hardware ignores.
+- `node --test scripts/tests/*.test.mjs` — passed: 152/152.
+- `npm --prefix hifimule-ui run build` — passed; retained pre-existing Vite chunk and mixed static/dynamic import warnings.
+- `cargo fmt --all -- --check` and `git diff --check` — passed.
+- `cargo clippy -p hifimule-daemon --all-targets -- -D warnings` — blocked by the existing repository lint backlog (108 errors across unrelated API/device/RPC/sync and older playback code); no Clippy-clean baseline exists for this command.
 - API/automation evidence: daemon threshold, replay, Preview, output inhibition, migration, long-history, native Previous/mask/position and retained DOM activation/focus/help tests passed. Physical media-key delivery, actual Shoelace Enter/Space in an installed app, narrow-width/zoom clipping and shipping-platform checks were not executed in this environment; they remain explicit Story 15.17 installed manual-release checks. The optional zbus backend remains disabled and unclaimed.
 
 ### Completion Notes List

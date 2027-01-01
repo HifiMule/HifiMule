@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 
 const producer = resolve(import.meta.dirname, '../dependencies/ffmpeg-runtime');
 export function buildSourceAudioRuntime(target, { env = process.env } = {}) {
-  if (!existsSync(join(producer, 'scripts/build-runtime.mjs'))) throw new Error('Initialize the FFmpeg submodule: rtk git submodule update --init --recursive');
+  if (!existsSync(join(producer, 'scripts/build-runtime.mjs'))) throw new Error('Initialize the FFmpeg submodule: git submodule update --init --recursive');
   const work = mkdtempSync(join(tmpdir(), 'hifimule-source-prefix-'));
   const output = join(work, 'prefix.json');
   try {

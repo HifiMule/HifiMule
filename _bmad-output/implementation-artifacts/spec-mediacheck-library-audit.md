@@ -75,8 +75,8 @@ Use a minimal library surface within the existing daemon package, not a duplicat
 
 ## Verification
 
-- Controlled-runtime daemon/source/CLI tests, then full `rtk npm run build:daemon -- test -p hifimule-daemon` with localhost mocks permitted.
-- `rtk node --test scripts/tests/*.test.mjs` — build/runtime/installer contracts pass.
+- Controlled-runtime daemon/source/CLI tests, then full `npm run build:daemon -- test -p hifimule-daemon` with localhost mocks permitted.
+- `node --test scripts/tests/*.test.mjs` — build/runtime/installer contracts pass.
 - Build actual CLI; audit a temporary mixed folder and supplied damaged files read-only. Check log lines, progress, summary, exit and unchanged hashes.
 - Verify the available macOS packaged binary/closure and smoke help; Windows/Linux native installer execution remains CI validation where unavailable locally.
 

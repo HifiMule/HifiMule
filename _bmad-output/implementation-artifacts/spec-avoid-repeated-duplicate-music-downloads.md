@@ -71,9 +71,9 @@ Only the writer should decide that a candidate has been handled: its retained de
 
 ## Verification
 
-- `rtk test node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`
-- `rtk test node scripts/build-daemon.mjs test -p hifimule-daemon prepared_sync_ -- --test-threads=1`
-- `rtk git diff --check`
+- `test node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`
+- `test node scripts/build-daemon.mjs test -p hifimule-daemon prepared_sync_ -- --test-threads=1`
+- `git diff --check`
 
 The existing macOS system-configuration dependency and local HTTP fixtures require sandbox escalation for these regressions. No physical MTP smoke test is available in this environment.
 

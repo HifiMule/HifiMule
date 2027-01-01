@@ -114,12 +114,12 @@ Deep navy surfaces, restrained blue signals, compact controls, and visible state
 **Key Characteristics:**
 
 - Dark navy foundations with translucent panel layers.
-- Signal Cyan for custom actions and state; Shoelace sky-blue and semantic colors for inherited controls.
-- Inter for application text, with native system-font stacks inside Shoelace primitives.
+- Signal Cyan for selection, focus and state; Control Primary and semantic colors for buttons and other controls.
+- Inter for all text, with the system's fonts for scripts it lacks.
 - Dense library browsing beside a persistent, resizable device basket.
 - Brief decelerating motion and explicit keyboard focus treatments.
 
-This refresh describes the current working tree, including uncommitted UI changes. Sources: `hifimule-ui/src/styles.css`, `src/components/MediaCard.ts`, `src/components/BasketSidebar.ts`, `src/components/ServerHub.ts`, `src/login.ts`, `index.html`, and the installed Shoelace dark theme and button styles. Desktop and compact layout fixtures plus the selection fixture were visually inspected. Fixtures contain placeholder content; they are not complete production-screen or accessibility verification.
+Colours, sizes and fonts are in `hifimule-cpui/src/theme.rs`; screens and widgets are in `hifimule-cpui/src/screens` and `hifimule-cpui/src/widgets`. The design was first made for the web interface of HifiMule 0.23.0 and earlier, whose exact style sheet is `hifimule-ui/src/styles.css` at the git tag `v0.23.0`. Lengths in rem and em are kept from there: 1rem is 16 pixels. Where this page and the code differ, the reference images in `hifimule-cpui/tests/snapshots/macos` show what users get.
 
 ## Colors
 
@@ -127,19 +127,19 @@ The palette keeps the established dark-blue atmosphere; semantic color communica
 
 ### Primary
 
-**Signal Cyan** is the custom accent (`--accent`, with raw channels in `--accent-rgb`). Custom focus outlines, selected browse text, tint backgrounds, and capacity segments use it directly.
+**Signal Cyan** is `theme::ACCENT`. Focus outlines, selected browse text, tint backgrounds, and capacity segments use it directly.
 
-**Control Primary** and **Control Primary Hover** record Shoelace's installed dark-theme sky colors. Shoelace controls retain that primary ramp through `.sl-theme-dark`; custom actions and selection treatments use Signal Cyan through `--accent`. The former root-only primary-600 override has been removed so the two roles are explicit and independent. Preserve this distinction when changing either palette.
+**Control Primary** is `theme::PRIMARY`, which the theme gives to CPUI as its accent; its hover and pressed shades are set beside it. Buttons, switches and sliders use it, selection uses Signal Cyan. Keep the two roles apart when changing either.
 
 ### Neutral
 
-**Void** is the page foundation. **Panel** and **Panel Strong** support navy layers; **Surface** backs media cards and dialog panels. **Ink** carries primary text, **Ink Dim** secondary metadata. **Surface Border**, **Surface Border Soft**, **Surface Fill**, and **Surface Fill Hover** are the reused white-alpha surface vocabulary. Control Background and Control Text belong to Shoelace's dark neutral palette.
+**Void** is the page foundation. **Panel** and **Panel Strong** support navy layers; **Surface** backs media cards and dialog panels. **Ink** carries primary text, **Ink Dim** secondary metadata. **Surface Border**, **Surface Border Soft**, **Surface Fill**, and **Surface Fill Hover** are the reused white-alpha surface vocabulary. Control Background and Control Text are for form controls. `theme::HOVER` is the opaque form of Surface Fill Hover, for the controls where CPUI needs one.
 
 The body includes a restrained cyan radial wash over a diagonal dark gradient. These existing atmospheric backgrounds are compatible with the established direction; promotional gradient heroes are not.
 
 ### Semantic states
 
-**Amber Warn** marks interrupted sync, repair, and capacity warnings. Shoelace success and danger tokens mark synced/completed and destructive/error states. These are semantic colors, not extra brand accents.
+**Amber Warn** marks interrupted sync, repair, and capacity warnings. Success and danger colors mark synced/completed and destructive/error states. These are semantic colors, not extra brand accents.
 
 **The One Wire Rule.** Use the blue accent family to communicate interaction or state, not to decorate headings or unrelated surfaces.
 
@@ -147,9 +147,9 @@ The body includes a restrained cyan radial wash over a diagonal dark gradient. T
 
 ## Typography
 
-Application text uses Inter with system fallbacks; Inter is bundled locally as variable WOFF2 subsets from `@fontsource-variable/inter` 5.2.8, with its SIL OFL license included in the app. `src/assets/fonts/inter.css` uses `font-display: swap` and Unicode ranges so only needed subsets load; startup does not depend on Google Fonts. System fallbacks cover unsupported scripts. Shoelace controls use their own `--sl-font-sans` through `--sl-input-font-family` unless a component explicitly inherits the application font.
+All text uses Inter, Regular and SemiBold, built into the program from `hifimule-cpui/assets/fonts`. The system's fonts cover the scripts it lacks.
 
-The frontmatter records observed roles, not a newly imposed scale. Body remains the browser-default medium size (normally 16px); h1 and h2 retain browser-default relative sizes (2em and 1.5em) with weight 600 and zero tracking. The inspected fixture rendered those headings at 32px and 24px. There is no authored universal 1.25rem headline or 1.5 body line-height.
+The frontmatter records observed roles, not a newly imposed scale. Body is 16px; titles are 32px and headings 24px, with weight 600 and zero tracking.
 
 Media titles use the title role; subtitles use label size and clamp to three lines with long-word wrapping. Basket titles and metadata have their own smaller roles. Browse tabs use 0.6875rem text, 1.3 line-height, and wrapping. Short server-group labels use 0.7rem, weight 600, uppercase, and 0.04em tracking. Do not generalize that treatment to titles or prose.
 
@@ -159,29 +159,29 @@ Media titles use the title role; subtitles use label size and clamp to three lin
 
 The viewport-height shell is split between a flexible library and an end-anchored basket. The split divider is 4px with a 12px hit area. Basket bounds are 330–440px, reduced to 300–360px at viewport widths up to 980px. The basket's own minimum follows that bound. Library content and basket items scroll independently; short windows can also scroll the containing panels so controls remain reachable.
 
-The media grid starts with auto-filled columns of at least 190px and a 1.25rem gap. At viewport widths up to 1120px, its minimum becomes 170px and library horizontal padding becomes 1.5rem. The library is an inline-size query container: at 47.5rem or less, its header stacks and the server switcher stretches; at 37.5rem or less, padding and grid gap become 1rem and columns can shrink below 170px to fit the panel. Window widths and library container widths are different conditions.
+The media grid starts with auto-filled columns of at least 190px and a 1.25rem gap. At viewport widths up to 1120px, its minimum becomes 170px and library horizontal padding becomes 1.5rem. The library adapts to its own width: at 47.5rem or less, its header stacks and the server switcher stretches; at 37.5rem or less, padding and grid gap become 1rem and columns can shrink below 170px to fit the panel. Window widths and library container widths are different conditions.
 
-The shared spacing scale maps directly to `--space-2xs` through `--space-lg`; card bodies and other local patterns retain their observed intermediate values. Browse controls wrap in a bounded scroll region (maximum block size `min(30vh, 20rem)`). A 720px maximum-height query reduces vertical padding. Playback controls live in the library layout flow, with additional narrow-screen and container rules; the desktop shell is not a fully separate mobile composition.
+The spacing scale is in the front matter; card bodies and other local patterns retain their observed intermediate values. Browse controls wrap in a bounded scroll region (at most 30% of the window's height and 20rem). Windows up to 720px high have less vertical padding. Playback controls live in the library layout flow, and adapt to narrow windows. The smallest window is 900 × 640.
 
 ## Elevation & Depth
 
-Tonal layers and hairline borders carry most structural separation. Media cards acquire a hover shadow (`0 10px 24px rgba(0, 0, 0, 0.28)`) and move up 2px. The synced badge has a small resting shadow (`0 2px 4px rgba(0, 0, 0, 0.3)`), and playback popovers have stronger shadows. The old blanket ban on resting shadows did not describe these existing exceptions.
+Tonal layers and hairline borders carry most structural separation. Media cards acquire a hover shadow (`0 10px 24px rgba(0, 0, 0, 0.28)`) and move up 2px. The synced badge has a small resting shadow (`0 2px 4px rgba(0, 0, 0, 0.3)`), and playback popovers have stronger shadows. These are the only exceptions.
 
 Blur is local and functional: track-count badges use 4px over artwork; playback controls can use 10px on an isolated background layer. Do not turn those exceptions into a frosted-card visual system.
 
-Motion uses the authored quart and expo deceleration curves, with fast/base durations of 140ms and 200ms. Capacity segments animate their transforms over 300ms. Selection rings reveal over 240ms and reverse over 120ms; newly added basket rows enter from the library side over 200ms, while existing rows stay still on refresh. Capacity segments retain their displayed transform across sidebar rerenders and settle over 300ms; device switches do not interpolate between devices. Reduced motion uses a 120ms row fade and immediate capacity updates. Reduced-motion CSS suppresses general animation and hover movement while retaining a short 120ms opacity alternative for selection feedback. Shadow-DOM component internals require separate verification; a universal light-DOM selector is not proof of full reduced-motion coverage.
+Motion uses the authored quart and expo deceleration curves, with fast/base durations of 140ms and 200ms. Capacity segments animate their transforms over 300ms. Selection rings reveal over 240ms and reverse over 120ms; newly added basket rows enter from the library side over 200ms, while existing rows stay still on refresh. Capacity segments retain their displayed transform across sidebar rerenders and settle over 300ms; device switches do not interpolate between devices. Reduced motion uses a 120ms row fade and immediate capacity updates. CPUI does not read the system's setting: `hifimule-cpui/src/shell/comfort.rs` does.
 
 ## Shapes
 
-Cards and panels share the 8px `--radius`. Shoelace medium control corners are 4px and small corners are 3px in the installed theme. Browse tabs also use 3px. Capacity bars use 4px corners, with 2px swatches. Artwork is square with rounded upper corners; the selected inset ring follows that silhouette. Borders are usually 1px, with dashed borders distinguishing configured Auto-Fill slots.
+Cards and panels have 8px corners, controls 4px and small controls 3px. Browse tabs also use 3px. Capacity bars use 4px corners, with 2px swatches. Artwork is square with rounded upper corners; the selected inset ring follows that silhouette. Borders are usually 1px, with dashed borders distinguishing configured Auto-Fill slots.
 
 ## Components
 
 ### Buttons and inputs
 
-Compact and familiar. Use Shoelace variant APIs for primary, default, danger, loading, and disabled states. Standard primary buttons take primary-600 with neutral-0 text; hover uses primary-500. Default buttons have a dark neutral fill and border, not a universal transparent ghost treatment. Danger is reserved for destructive operations. Medium controls are 2.5rem tall; local small sizes remain valid.
+Compact and familiar. Use CPUI's button variants for primary, default and danger, and its loading and disabled states. Primary buttons have dark text on Control Primary. Default buttons have a dark neutral fill and border, not a universal transparent ghost treatment. Danger is reserved for destructive operations. Medium controls are 2.5rem tall; small ones 30px. In narrow panels use `widgets/long_button.rs`, because CPUI never wraps the words of a button.
 
-Inputs use Shoelace background, border, text, and focus tokens. Preserve component keyboard and loading behavior, and application error copy. Retaining library focus styling is useful but does not by itself establish WCAG compliance. Custom controls use visible 2px blue outlines with offsets appropriate to the surface.
+Inputs take their look from the theme. Preserve keyboard and loading behavior, and application error copy. Retaining library focus styling is useful but does not by itself establish WCAG compliance. Custom controls use visible 2px blue outlines with offsets appropriate to the surface.
 
 ### Navigation and server connection
 
@@ -191,7 +191,7 @@ Browse tabs are small, wrapping controls. The pressed state uses cyan text, a fa
 
 Artwork leads; controls remain compact. The surface has the shared radius and border; content padding is `0.65rem 0.75rem 0.7rem`. Hover lifts and tints the border. The dark selection overlay becomes visible on hover, focus within, or selection. Selected artwork has a 4px inset blue ring; the ring transition reverses cleanly on rapid toggles. A title button carries keyboard focus. Synced cards use 0.7 opacity and a success badge; navigating cards use 0.75 opacity, including when already synced.
 
-Cards use `content-visibility: auto` with an intrinsic size estimate. Radio cards temporarily relax containment and clipping for interactive hints. Preserve these behavioral exceptions when reusing the pattern.
+Only the cards in view are drawn, and only their artwork is fetched. Keep this when changing the grid.
 
 ### Basket rows
 
@@ -207,7 +207,7 @@ The Compact layout keeps manual track/size totals above the bar. Below it, the p
 
 Playback controls persist below library content, with title/source, transport actions, seek progress, and output selection. Guidance and output panels use bounded overlays and visible focus. Empty, disconnected, and unavailable states retain explanatory text rather than relying on color.
 
-The ready-to-sync banner is neutral with a blue signal icon. Active sync exposes progress and current work; terminal states distinguish completion and failure. Modal forms use Shoelace dialogs with local surface and width overrides. Keep dialog-specific sizing and scroll behavior with the component rather than assuming all dialogs share a single size.
+The ready-to-sync banner is neutral with a blue signal icon. Active sync exposes progress and current work; terminal states distinguish completion and failure. Forms open in CPUI dialogs. Each screen sets the width and scrolling of its own; they do not share one size.
 
 ## Do's and Don'ts
 
@@ -215,7 +215,7 @@ The ready-to-sync banner is neutral with a blue signal icon. Active sync exposes
 
 - **Do** preserve the Record Crate's quiet, precise, trustworthy atmosphere.
 - **Do** use shared spacing and white-alpha surface tokens before adding local values.
-- **Do** distinguish custom cyan tokens from inherited Shoelace theme tokens.
+- **Do** distinguish Signal Cyan (selection, focus, state) from Control Primary (controls).
 - **Do** retain selected, focused, disabled, pending, synced, and failed states with meaningful text.
 - **Do** let translated labels wrap and keep controls reachable in compact windows.
 - **Do** preserve reduced-motion alternatives and verify keyboard behavior on custom controls.
@@ -227,5 +227,5 @@ The ready-to-sync banner is neutral with a blue signal icon. Active sync exposes
 - **Don't** add a decorative display font or uppercase body copy.
 - **Don't** convert local blur and shadow exceptions into an ornamental card system.
 - **Don't** erase user-configured Auto-Fill or discovery functions through an aesthetic prohibition.
-- **Don't** assume a root token override replaces a theme class applied on a descendant.
+- **Don't** write a color or a size in a screen; add it to `theme.rs`.
 - **Don't** describe unverified contrast, focus, or responsive behavior as guaranteed compliance.

@@ -249,7 +249,7 @@ this.container.querySelector('.curation-all-artists')?.addEventListener('click',
 
 ### Task 8: [x] Verify build & manual check (AC: all)
 
-- `rtk tsc` (or the project's typecheck) — **zero new errors**. Note a pre-existing `TS5101 baseUrl deprecated` warning exists (per Story 11.8) — that is not new.
+- `tsc` (or the project's typecheck) — **zero new errors**. Note a pre-existing `TS5101 baseUrl deprecated` warning exists (per Story 11.8) — that is not new.
 - **No `cargo` work** — backend untouched. Do not run/modify Rust.
 - Manual smoke (if a dev environment is available): open a server playlist → curation view shows "All artists" selected by default with every track in order and #N badges; select an artist → "All albums" entry shows; ↑/↓ reorder a track and confirm #N updates and persists (re-open playlist); with a read-only provider, ↑/↓ are hidden but #N still shows.
 
@@ -347,7 +347,7 @@ claude-sonnet-4-6
 
 ### Debug Log References
 
-- `rtk tsc` → 1 error (pre-existing TS5101 `baseUrl` deprecation from Story 11.8 — not new)
+- `tsc` → 1 error (pre-existing TS5101 `baseUrl` deprecation from Story 11.8 — not new)
 - `python3 -c "import json; json.load(...)"` → JSON valid
 
 ### Completion Notes List
@@ -359,7 +359,7 @@ claude-sonnet-4-6
 - Task 5: `moveTrack(panelIdx, direction)` mirrors `doRemove` pattern exactly — snapshot, optimistic swap using `indexOf` on panel object references (duplicate-id safe), full-list RPC, rollback on failure, inline `#curation-error` alert. `isReordering` guard prevents concurrent moves (AC4, AC5).
 - Task 6: Added 5 keys (`all_artists`, `all_albums`, `move_up`, `move_down`, `reorder_error`) to all three language blocks (en/fr/es) in `catalog.json`. JSON validated with `python3`.
 - Task 7: "All artists" row (class `curation-all-artists`) prepended above artist list. Highlighted when `selectedArtist === null`. Dedicated click handler sets both `selectedArtist = null` and `selectedAlbum = null` before re-rendering. (AC1)
-- Task 8: `rtk tsc` clean (no new errors). No Rust changes. JSON valid.
+- Task 8: `tsc` clean (no new errors). No Rust changes. JSON valid.
 
 ### File List
 

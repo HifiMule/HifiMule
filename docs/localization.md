@@ -1,13 +1,12 @@
 # Localization Guide
 
-HifiMule uses a shared translation catalog for both the Rust daemon and the Tauri UI.
+HifiMule uses a shared translation catalog for both the daemon and the interface.
 
 ## Files
 
 - `hifimule-i18n/catalog.json` is the single source of truth for user-facing translations.
-- `hifimule-i18n/src/lib.rs` loads the catalog for Rust daemon code.
-- `hifimule-ui/src/i18n.ts` loads the same catalog for TypeScript UI code.
-- `hifimule-ui/tsconfig.json` and `hifimule-ui/vite.config.ts` expose the shared catalog to the UI as `@hifimule/i18n-catalog`.
+- `hifimule-i18n/src/lib.rs` loads the catalog for the daemon and for `hifimule-cpui`.
+- `hifimule-cpui/src/text.rs` chooses the language of the interface and writes dates and plurals.
 
 ## Language Selection
 
@@ -18,10 +17,10 @@ Daemon language selection order:
 3. `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`
 4. English fallback
 
-UI language selection order:
+Interface language selection order:
 
-1. `localStorage.getItem('hifimule.language')`
-2. Browser `navigator.language`
+1. `HIFIMULE_LANG`
+2. The first supported language among those preferred in the system
 3. English fallback
 
 Both sides normalize language tags to the base language. For example, `fr-FR`, `fr_CA`, and `fr` all resolve to `fr`; `es-ES`, `es_MX`, and `es` all resolve to `es`.
@@ -68,7 +67,7 @@ Currently supported languages:
    "basket.sync.file_counter": "{done} de {all} archivos"
    ```
 
-4. Update language normalization in both runtimes.
+4. Update language normalization.
 
    In `hifimule-i18n/src/lib.rs`, add the base language code to `normalize_language()`:
 
@@ -81,46 +80,29 @@ Currently supported languages:
    }
    ```
 
-   In `hifimule-ui/src/i18n.ts`, add the language to the `Language` type and `SUPPORTED_LANGUAGES`:
-
-   ```ts
-   type Language = 'en' | 'fr' | 'es' | 'de' | 'xx';
-   const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'fr', 'es', 'de', 'xx'];
-   ```
-
-   Also update `hifimule-ui/src/i18n-catalog.d.ts` to include the new code.
+   In `hifimule-cpui/src/text.rs`, add the names of months and days and the words of the toolkit; its tests
+   compare every language with English.
 
 5. Test language selection.
 
-   UI quick test in the browser console:
-
-   ```js
-   localStorage.setItem('hifimule.language', 'xx')
-   location.reload()
-   ```
-
-   Daemon quick test:
-
-   ```powershell
-   $env:HIFIMULE_LANG='xx'
-   rtk cargo run -p hifimule-daemon
+   ```bash
+   HIFIMULE_LANG=xx cargo run -p hifimule-cpui
+   HIFIMULE_LANG=xx npm run build:daemon -- run -p hifimule-daemon
    ```
 
 6. Run verification.
 
    ```bash
-   rtk cargo test -p hifimule-i18n
-   rtk cargo check -p hifimule-daemon
-   cd hifimule-ui
-   rtk npm run build
+   cargo test -p hifimule-i18n
+   cargo test -p hifimule-cpui --lib text
+   npm run build:daemon -- check -p hifimule-daemon
    ```
 
 ## Add Or Change A String
 
 1. Add the key to every language object in `hifimule-i18n/catalog.json`.
 2. Use `hifimule_i18n::t("key")` or `hifimule_i18n::tf("key", &[("name", value)])` in Rust.
-3. Use `t('key')` or `t('key', { name: value })` in TypeScript.
-4. Avoid hardcoded user-facing strings in daemon notifications, tray labels, UI labels, buttons, and visible errors.
+3. Avoid hardcoded user-facing strings in daemon notifications, tray labels, UI labels, buttons, and visible errors.
 
 ## Notes
 

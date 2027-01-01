@@ -68,11 +68,11 @@ Fields: name/description; MP3, AAC/M4A, ALAC/M4A, AAC/M4B, FLAC, Vorbis, Opus, W
 
 ## Verification
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon -p hifimule-lifecycle -p hifimule-i18n -- --quiet` — passed: 1,749 tests; 16 existing ignored. The repository requires its verified FFmpeg wrapper; mock-server tests require local socket access.
-- `rtk node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — passed: 598 tests; 1 existing skip. Final focused profile suite: 12 passed, including an additional future-rule preservation regression.
-- `rtk npm run build --prefix hifimule-ui` — passed.
-- `rtk npx --prefix hifimule-ui tsc --noEmit -p hifimule-ui/tsconfig.json` — passed.
-- `rtk cargo check -p hifimule-ui` — passed; keep sequential with daemon CLI tests because Tauri stages sidecars into the same output directory.
+- `npm run build:daemon -- test -p hifimule-daemon -p hifimule-lifecycle -p hifimule-i18n -- --quiet` — passed: 1,749 tests; 16 existing ignored. The repository requires its verified FFmpeg wrapper; mock-server tests require local socket access.
+- `node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — passed: 598 tests; 1 existing skip. Final focused profile suite: 12 passed, including an additional future-rule preservation regression.
+- `npm run build --prefix hifimule-ui` — passed.
+- `npx --prefix hifimule-ui tsc --noEmit -p hifimule-ui/tsconfig.json` — passed.
+- `cargo check -p hifimule-ui` — passed; keep sequential with daemon CLI tests because Tauri stages sidecars into the same output directory.
 - Browser checks cover desktop/compact layouts, system Save hidden/disabled, cloning/saving, parent settings draft preservation and focus restoration with real Shoelace. Evidence: `.impeccable/review/device-profile-manager/desktop.png` and `compact.png`.
 - Fingerprint reconciliation is centralized in device sync snapshots, reusing the existing sync rewrite paths in `sync.rs`. Tests cover same-ID audio edits, metadata-only edits, offline/compact manifests, frozen legacy history and aliases, and existing success-only completion behavior.
 - Three independent workflow reviews completed; all seven deduplicated findings were patched and verified resolved. No intent/spec loopback or deferred issues remained.

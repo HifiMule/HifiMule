@@ -67,9 +67,9 @@ GitHub Actions cannot remove an action-level `env` entry before the action proce
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/release-runtime-contract.test.mjs scripts/tests/linux-audio-runtime.test.mjs scripts/tests/tauri-platform-config.test.mjs` -- focused release and Linux layout contracts pass.
-- `rtk node --test scripts/tests/*.test.mjs` -- full Node regression suite passes.
-- `rtk git diff --check` -- no whitespace errors.
+- `node --test scripts/tests/release-runtime-contract.test.mjs scripts/tests/linux-audio-runtime.test.mjs scripts/tests/tauri-platform-config.test.mjs` -- focused release and Linux layout contracts pass.
+- `node --test scripts/tests/*.test.mjs` -- full Node regression suite passes.
+- `git diff --check` -- no whitespace errors.
 
 ## Suggested Review Order
 

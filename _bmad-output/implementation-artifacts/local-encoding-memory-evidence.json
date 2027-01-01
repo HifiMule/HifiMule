@@ -5,7 +5,7 @@
   "runtime": "Controlled FFmpeg 9.0.2",
   "measurement": "getrusage(RUSAGE_SELF).ru_maxrss; process high-water RSS, not current live allocations",
   "workload": "10-second stereo 48kHz PCM16 WAV and generated MP3 inputs alternating; MP3 192kbps output; two warm-up waves; 256 measured conversions per process",
-  "command_template": "rtk proxy env HIFIMULE_LOCAL_MEMORY_WORKERS=<8|16> target/debug/deps/hifimule_daemon-<hash> --exact transcoding::local::memory_benchmark::repeated_conversion_memory_benchmark --ignored --nocapture",
+  "command_template": "env HIFIMULE_LOCAL_MEMORY_WORKERS=<8|16> target/debug/deps/hifimule_daemon-<hash> --exact transcoding::local::memory_benchmark::repeated_conversion_memory_benchmark --ignored --nocapture",
   "ownership_regression": {
     "before": "failed: input packet retained refcount 2 instead of 1",
     "after": "passed for successful conversion, capacity failure, and MP3 trailing-metadata handling"
@@ -93,7 +93,7 @@
     "contract_passed": 5,
     "unit_ignored": 14,
     "failed": 0,
-    "command": "rtk npm run build:daemon -- test -p hifimule-daemon",
+    "command": "npm run build:daemon -- test -p hifimule-daemon",
     "environment_note": "Local mock-server sockets require unsandboxed execution; sandboxed attempt was invalid due to blocked loopback binds."
   },
   "review": {

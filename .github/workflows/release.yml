@@ -11,12 +11,14 @@ on:
         required: true
         type: string
       candidate_version:
-        description: 'Candidate version (must match Cargo and Tauri)'
+        description: 'Candidate version (must match Cargo.toml)'
         required: true
         type: string
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CARGO_PACKAGER_VERSION: "0.11.8"
+  NFPM_VERSION: "2.49.2"
 
 # Tag releases share one active run; candidate dispatches remain independent.
 concurrency:
@@ -32,7 +34,7 @@ jobs:
       release-id: ${{ steps.draft.outputs.release-id }}
     steps:
       # Keep the job successful for candidates so the matrix is not skipped.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: github.event_name == 'push'
         with:
           submodules: true
@@ -40,7 +42,7 @@ jobs:
       - name: Prepare shared draft release
         if: github.event_name == 'push'
         id: draft
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             const prepareDraftRelease = require('./scripts/prepare-draft-release.cjs');
@@ -57,42 +59,32 @@ jobs:
         include:
           - platform: macos-15-intel
             row: macos-x64
-            args: --target x86_64-apple-darwin
-            rust-targets: x86_64-apple-darwin
           - platform: macos-26
             row: macos-arm64
-            args: --target aarch64-apple-darwin
-            rust-targets: aarch64-apple-darwin
           - platform: ubuntu-22.04
             row: linux-x64
-            args: ''
-            rust-targets: ''
           - platform: windows-latest
             row: windows-x64
-            args: --config src-tauri/tauri.windows-signing.conf.json
-            rust-targets: ''
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 120
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           submodules: true
           ref: ${{ inputs.candidate_ref || github.sha }}
 
       - name: Setup Node.js 26.12.1
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           # Candidate refs created before .nvmrc must remain buildable.
           node-version: "26.12.1"
 
-      - name: Install npm 12.2.1
-        run: npm install --global npm@12.2.1
-
       - name: Install Rust 1.99.1
-        uses: dtolnay/rust-toolchain@1.99.1
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
-          targets: ${{ matrix.rust-targets }}
+          toolchain: 1.99.1
 
       - name: Verify candidate identity
         if: github.event_name == 'workflow_dispatch'
@@ -104,12 +96,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$EXPECTED_REF^{commit}")"
           test "$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)" = "$EXPECTED_VERSION"
-          node -e 'const c=require("./hifimule-ui/src-tauri/tauri.conf.json"); if(c.version!==process.env.EXPECTED_VERSION) process.exit(1)'
 
       - name: Install Windows FFmpeg source-build tools
         if: matrix.platform == 'windows-latest' && hashFiles('hifimule-daemon/audio-runtime-lock.json') == ''
         id: msys2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: UCRT64
           install: >-
@@ -134,23 +125,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libpulse-dev libasound2-dev libdbus-1-dev \
-            build-essential \
-            clang \
-            libclang-dev \
-            libc6-dev \
-            curl \
-            xz-utils \
-            binutils \
-            libarchive-tools rpm \
-            pkgconf \
-            libxdo-dev \
-            libmtp-dev
+            build-essential clang libclang-dev libc6-dev binutils patchelf pkgconf \
+            curl xz-utils libarchive-tools rpm libfuse2 \
+            libgtk-3-dev libappindicator3-dev librsvg2-dev libxdo-dev \
+            libpulse-dev libasound2-dev libdbus-1-dev libmtp-dev \
+            libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0
           pkg-config --libs libmtp
           test -n "$(find /usr/lib -name 'libmtp.so.9' -print -quit)"
 
@@ -165,7 +144,6 @@ jobs:
           LIBMTP_PREFIX="$(brew --prefix libmtp)"
           LIBMTP_PC_DIR="$LIBMTP_PREFIX/lib/pkgconfig"
 
-          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH_aarch64_apple_darwin=$LIBMTP_PC_DIR" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH_x86_64_apple_darwin=$LIBMTP_PC_DIR" >> "$GITHUB_ENV"
           pkg-config --libs libmtp
@@ -177,12 +155,18 @@ jobs:
         if: startsWith(matrix.platform, 'macos') && hashFiles('hifimule-daemon/audio-runtime-lock.json') == ''
         run: brew install nasm gnupg
 
-      - name: Provision controlled macOS audio runtime
-        if: startsWith(matrix.platform, 'macos')
+      - name: Install cargo-packager
         shell: bash
+        run: cargo install cargo-packager --version "$CARGO_PACKAGER_VERSION" --locked
+
+      # The Go module proxy and checksum database verify this download.
+      - name: Install nfpm
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          GOTOOLCHAIN: auto
         run: |
-          TARGET_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-          node scripts/macos-audio-runtime.mjs env "$TARGET_TRIPLE" "$GITHUB_ENV"
+          go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@v$NFPM_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Configure optional Windows Authenticode signing
         if: matrix.platform == 'windows-latest'
@@ -195,7 +179,6 @@ jobs:
           $CredentialValues = @($env:WINDOWS_CERTIFICATE_BASE64, $env:WINDOWS_CERTIFICATE_PASSWORD)
           $ConfiguredCount = @($CredentialValues | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
           if ($ConfiguredCount -eq 0) {
-            Set-Content -Path hifimule-ui/src-tauri/tauri.windows-signing.conf.json -Value '{}' -Encoding utf8
             'enabled=false' >> $env:GITHUB_OUTPUT
             Write-Host 'Windows Authenticode credentials are not configured; building unsigned MSI and NSIS artifacts. Authenticode verification will be skipped.'
             exit 0
@@ -208,8 +191,7 @@ jobs:
           $Password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
           $Certificate = Import-PfxCertificate -FilePath $CertificatePath -CertStoreLocation Cert:\CurrentUser\My -Password $Password
           if (-not $Certificate.Thumbprint) { throw 'Imported certificate has no thumbprint' }
-          $Config = @{ bundle = @{ windows = @{ certificateThumbprint = $Certificate.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } } | ConvertTo-Json -Depth 5
-          Set-Content -Path hifimule-ui/src-tauri/tauri.windows-signing.conf.json -Value $Config -Encoding utf8
+          "thumbprint=$($Certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
           'enabled=true' >> $env:GITHUB_OUTPUT
 
       - name: Configure optional macOS Developer ID signing and notarization
@@ -246,49 +228,9 @@ jobs:
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install frontend dependencies
-        working-directory: hifimule-ui
-        run: npm ci
-
-      - name: Stage daemon sidecar
-        run: node scripts/prepare-sidecar.mjs
-
-      - name: Check macOS minimum system version reminder
-        if: startsWith(matrix.platform, 'macos')
-        run: node scripts/check-macos-minimum-system-version.mjs
-
-      - name: Build immutable candidate
-        if: github.event_name == 'workflow_dispatch' && !startsWith(matrix.platform, 'macos')
-        working-directory: hifimule-ui
-        env:
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
-        run: npm run tauri -- build ${{ matrix.args }}
-
-      - name: Build signed macOS immutable candidate
-        if: github.event_name == 'workflow_dispatch' && startsWith(matrix.platform, 'macos') && steps.macos_signing.outputs.enabled == 'true'
-        working-directory: hifimule-ui
-        env:
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm run tauri -- build ${{ matrix.args }} --config '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
-
-      - name: Build ad-hoc signed macOS immutable candidate
-        if: github.event_name == 'workflow_dispatch' && startsWith(matrix.platform, 'macos') && steps.macos_signing.outputs.enabled == 'false'
-        working-directory: hifimule-ui
-        env:
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
-        run: |
-          unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
-          npm run tauri -- build ${{ matrix.args }}
-
       - name: Revalidate prepared draft before packaging
         if: github.event_name == 'push'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           PREPARED_RELEASE_ID: ${{ needs.prepare-release.outputs.release-id }}
         with:
@@ -296,251 +238,84 @@ jobs:
             const prepareDraftRelease = require('./scripts/prepare-draft-release.cjs');
             await prepareDraftRelease({ github, context, core, releaseId: process.env.PREPARED_RELEASE_ID });
 
-      - name: Build draft release
-        if: github.event_name == 'push' && !startsWith(matrix.platform, 'macos')
-        # action-v0.6.2 (latest reviewed for this hardening pass)
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5
+      - name: Build packages
+        if: steps.macos_signing.outputs.enabled != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
-        with:
-          releaseId: ${{ needs.prepare-release.outputs.release-id }}
-          tagName: ${{ github.ref_name }}
-          releaseName: 'HifiMule ${{ github.ref_name }}'
-          releaseBody: 'See the release notes for details.'
-          releaseDraft: true
-          prerelease: false
-          projectPath: hifimule-ui
-          tauriScript: npm run tauri
-          args: ${{ matrix.args }}
+          HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT: ${{ steps.windows_signing.outputs.thumbprint }}
+        run: node scripts/package-cpui.mjs
 
-      - name: Build signed macOS draft release
-        if: github.event_name == 'push' && startsWith(matrix.platform, 'macos') && steps.macos_signing.outputs.enabled == 'true'
-        # action-v0.6.2 (latest reviewed for this hardening pass)
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5
+      - name: Build signed macOS packages
+        if: steps.macos_signing.outputs.enabled == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        with:
-          releaseId: ${{ needs.prepare-release.outputs.release-id }}
-          tagName: ${{ github.ref_name }}
-          releaseName: 'HifiMule ${{ github.ref_name }}'
-          releaseBody: 'See the release notes for details.'
-          releaseDraft: true
-          prerelease: false
-          projectPath: hifimule-ui
-          tauriScript: npm run tauri
-          args: ${{ matrix.args }} --config '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
+        run: node scripts/package-cpui.mjs
 
-      - name: Build ad-hoc signed macOS draft release
-        if: github.event_name == 'push' && startsWith(matrix.platform, 'macos') && steps.macos_signing.outputs.enabled == 'false'
-        # action-v0.6.2 (latest reviewed for this hardening pass)
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HIFIMULE_SKIP_SIDECAR_PREP: "1"
-        with:
-          releaseId: ${{ needs.prepare-release.outputs.release-id }}
-          tagName: ${{ github.ref_name }}
-          releaseName: 'HifiMule ${{ github.ref_name }}'
-          releaseBody: 'See the release notes for details.'
-          releaseDraft: true
-          prerelease: false
-          projectPath: hifimule-ui
-          tauriScript: npm run tauri
-          args: ${{ matrix.args }}
-
-      - name: Verify Linux AppImage bundles private daemon libraries
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          APPIMAGE="$(find "${TARGET_DIRS[@]}" -path '*/release/bundle/*' -name '*.AppImage' -print -quit)"
-          test -n "$APPIMAGE" || { echo "AppImage artifact not found"; exit 1; }
-          chmod +x "$APPIMAGE"
-          rm -rf squashfs-root
-          "$APPIMAGE" --appimage-extract >/dev/null
-          TARGET_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-          node scripts/linux-audio-runtime.mjs verify-bundle "$TARGET_TRIPLE" squashfs-root
-          rm -rf squashfs-root
-
-      - name: Verify Linux deb bundles a resolvable private daemon closure
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          DEB="$(find "${TARGET_DIRS[@]}" -path '*/release/bundle/*' -name '*.deb' -print -quit)"
-          test -n "$DEB" || { echo "Deb artifact not found"; exit 1; }
-          rm -rf deb-root
-          dpkg-deb -x "$DEB" deb-root
-          TARGET_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-          node scripts/linux-audio-runtime.mjs verify-bundle "$TARGET_TRIPLE" deb-root
-          rm -rf deb-root
-
-      - name: Verify Linux rpm bundles a resolvable private daemon closure
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          RPM="$(find "${TARGET_DIRS[@]}" -path '*/release/bundle/*' -name '*.rpm' -print -quit)"
-          test -n "$RPM" || { echo "RPM artifact not found"; exit 1; }
-          rpm -qp --requires "$RPM"
-          RPM="$(realpath "$RPM")"
-          rm -rf rpm-root
-          mkdir rpm-root
-          # Ubuntu 22.04 rpm2cpio can fail on rpm-rs archive-size metadata after extraction.
-          bsdtar -xf "$RPM" -C rpm-root
-          TARGET_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-          node scripts/linux-audio-runtime.mjs verify-bundle "$TARGET_TRIPLE" rpm-root
-          rm -rf rpm-root
-
-      - name: Verify macOS controlled runtime bundle
-        if: startsWith(matrix.platform, 'macos')
-        run: |
-          set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          APP_DIR="$(find "${TARGET_DIRS[@]}" -path '*.app' -type d -print -quit)"
-          test -n "$APP_DIR" || { echo ".app bundle not found"; exit 1; }
-          TARGET_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-          node scripts/macos-audio-runtime.mjs verify-bundle "$TARGET_TRIPLE" "$APP_DIR"
-
-      - name: Verify macOS bundle signature integrity
-        if: startsWith(matrix.platform, 'macos')
-        run: |
-          set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          APP_DIR="$(find "${TARGET_DIRS[@]}" -path '*.app' -type d -print -quit)"
-          test -n "$APP_DIR" || { echo ".app bundle not found"; exit 1; }
-          codesign --verify --deep --strict --verbose=2 "$APP_DIR"
-          codesign -dv --verbose=2 "$APP_DIR" 2>&1 | grep -q 'Sealed Resources' || {
-            echo "Bundle signature is missing sealed resources"
-            codesign -dv --verbose=2 "$APP_DIR" 2>&1
-            exit 1
-          }
-          # Dylibs in Resources are sealed as data; --deep does not verify their signatures.
-          codesign --verify --strict --verbose=2 "$APP_DIR/Contents/MacOS/hifimule-daemon"
-          codesign --verify --strict --verbose=2 "$APP_DIR/Contents/MacOS/mediacheck"
-          for library in "$APP_DIR"/Contents/Resources/bundled-libs/*.dylib; do
-            codesign --verify --strict --verbose=2 "$library"
-          done
+      - name: Verify packaged programs and private libraries
+        run: node scripts/verify-cpui-packages.mjs
 
       - name: Verify macOS Developer ID and notarization
         if: startsWith(matrix.platform, 'macos') && steps.macos_signing.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          APP_DIR="$(find "${TARGET_DIRS[@]}" -path '*.app' -type d -print -quit)"
-          test -n "$APP_DIR" || { echo ".app bundle not found"; exit 1; }
-          codesign -dv --verbose=4 "$APP_DIR" 2>&1 | grep -q 'Authority=Developer ID Application:'
-          spctl --assess --type execute --verbose=4 "$APP_DIR"
-          DMG="$(find "${TARGET_DIRS[@]}" -path '*/release/bundle/*' -name '*.dmg' -print -quit)"
+          OUT="$(echo target/cpui-package/*/out)"
+          APP="$OUT/HifiMule.app"
+          DMG="$(find "$OUT" -maxdepth 1 -name '*.dmg' -print -quit)"
           test -n "$DMG" || { echo 'DMG artifact not found'; exit 1; }
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep 'Authority=Developer ID Application:'
+          spctl --assess --type execute --verbose=4 "$APP"
+          xcrun stapler validate "$APP"
           xcrun stapler validate "$DMG"
-
-      - name: Verify Windows installed audio bundle
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
-        run: |
-          $Msi = Get-ChildItem target,hifimule-ui/src-tauri/target -Filter *.msi -Recurse | Select-Object -First 1
-          if (-not $Msi) { throw 'MSI artifact not found' }
-          $Extracted = Join-Path $env:RUNNER_TEMP 'hifimule-msi'
-          New-Item -ItemType Directory -Force $Extracted | Out-Null
-          $Process = Start-Process msiexec.exe -ArgumentList "/a `"$($Msi.FullName)`" /qn TARGETDIR=`"$Extracted`"" -Wait -PassThru
-          if ($Process.ExitCode -ne 0) { throw "MSI administrative extraction failed: $($Process.ExitCode)" }
-          node scripts/windows-audio-runtime.mjs verify-bundle x86_64-pc-windows-msvc $Extracted
-          if ($LASTEXITCODE -ne 0) { throw 'Installed audio bundle verification failed' }
-          $MediaCheck = (Get-ChildItem $Extracted -Filter mediacheck.exe -Recurse | Select-Object -First 1).FullName
-          ./scripts/smoke-tests/check-mediacheck-windows-shares.ps1 -MediaCheck $MediaCheck
 
       - name: Verify Windows Authenticode signatures
         if: matrix.platform == 'windows-latest' && steps.windows_signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $Artifacts = Get-ChildItem target,hifimule-ui/src-tauri/target -Recurse -File | Where-Object { $_.Extension -in '.msi', '.exe' -and $_.FullName -match '[\\/]bundle[\\/]' }
-          if (($Artifacts | Measure-Object).Count -lt 2) { throw 'Both MSI and NSIS artifacts are required' }
-          foreach ($Artifact in $Artifacts) {
-            $Signature = Get-AuthenticodeSignature $Artifact.FullName
-            if ($Signature.Status -ne 'Valid' -or -not $Signature.SignerCertificate) { throw "Invalid Authenticode signature: $($Artifact.FullName) ($($Signature.Status))" }
+          # With a wildcard in the path, only a last segment gives the files inside.
+          $Installers = @(Get-ChildItem target/cpui-package/*/out/*.msi) + @(Get-ChildItem target/cpui-package/*/out/*-setup.exe)
+          if ($Installers.Count -ne 2) { throw 'Both MSI and NSIS artifacts are required' }
+          $Programs = @(Get-ChildItem target/cpui-package/*/stage/bin/*.exe, target/cpui-package/*/stage/sidecars/*.exe)
+          if ($Programs.Count -ne 3) { throw "Expected the interface, the daemon and MediaCheck, found $($Programs.Count) programs" }
+          foreach ($File in $Installers + $Programs) {
+            $Signature = Get-AuthenticodeSignature $File.FullName
+            if ($Signature.Status -ne 'Valid' -or -not $Signature.SignerCertificate) { throw "Invalid Authenticode signature: $($File.FullName) ($($Signature.Status))" }
           }
 
-      - name: Write immutable candidate checksums
-        if: github.event_name == 'workflow_dispatch'
+      - name: Collect installers and checksums
         shell: bash
-        env:
-          CANDIDATE_ROW: ${{ matrix.row }}
-          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
         run: |
           set -euo pipefail
-          TARGET_DIRS=()
-          for dir in target hifimule-ui/src-tauri/target; do
-            if [[ -d "$dir" ]]; then
-              TARGET_DIRS+=("$dir")
-            fi
-          done
-          test "${#TARGET_DIRS[@]}" -gt 0 || { echo "No Tauri target directory found"; exit 1; }
-          mkdir -p candidate-metadata
-          ARTIFACT_LIST="$(mktemp)"
-          trap 'rm -f "$ARTIFACT_LIST"' EXIT
-          find "${TARGET_DIRS[@]}" -path '*/release/bundle/*' -type f -print0 \
-            | sort -z > "$ARTIFACT_LIST"
-          test -s "$ARTIFACT_LIST" || { echo "Candidate bundle artifacts not found"; exit 1; }
-          xargs -0 shasum -a 256 < "$ARTIFACT_LIST" > "candidate-metadata/${CANDIDATE_ROW}-${CANDIDATE_VERSION}.sha256"
-          test -s "candidate-metadata/${CANDIDATE_ROW}-${CANDIDATE_VERSION}.sha256"
-          git rev-parse HEAD > "candidate-metadata/${CANDIDATE_ROW}-${CANDIDATE_VERSION}.source-revision"
+          mkdir -p candidate
+          find target/cpui-package/*/out -maxdepth 1 -type f \
+            \( -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+            -exec cp {} candidate/ \;
+          cd candidate
+          shasum -a 256 HifiMule* > SHA256SUMS
+          git rev-parse HEAD > source-revision
+          cat SHA256SUMS
 
       - name: Upload immutable candidate
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: hifimule-candidate-${{ inputs.candidate_version }}-${{ matrix.row }}
-          path: |
-            target/**/release/bundle/**/*
-            hifimule-ui/src-tauri/target/**/release/bundle/**/*
-            candidate-metadata/*
+          path: candidate/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload installers to the draft release
+        if: github.event_name == 'push'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          PREPARED_RELEASE_ID: ${{ needs.prepare-release.outputs.release-id }}
+        with:
+          script: |
+            const uploadReleaseAssets = require('./scripts/upload-release-assets.cjs');
+            await uploadReleaseAssets({ github, context, core, releaseId: process.env.PREPARED_RELEASE_ID, directory: 'candidate' });
 
   smoke-release:
     if: github.event_name == 'push'

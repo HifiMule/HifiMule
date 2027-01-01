@@ -69,10 +69,10 @@ The existing Audiobookshelf provider maps series and collections to read only pl
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon audiobookshelf` -- provider group and author cases pass through the required verified audio runtime.
-- `rtk npm run build:daemon -- test -p hifimule-daemon rpc` -- author selection resolves fully and safely.
-- `rtk node --test hifimule-ui/tests/audiobookshelfBrowse.test.mjs` -- UI behavior tests pass.
-- `rtk npm run build --prefix hifimule-ui` -- TypeScript and frontend build pass.
+- `npm run build:daemon -- test -p hifimule-daemon audiobookshelf` -- provider group and author cases pass through the required verified audio runtime.
+- `npm run build:daemon -- test -p hifimule-daemon rpc` -- author selection resolves fully and safely.
+- `node --test hifimule-ui/tests/audiobookshelfBrowse.test.mjs` -- UI behavior tests pass.
+- `npm run build --prefix hifimule-ui` -- TypeScript and frontend build pass.
 
 ## Suggested Review Order
 

@@ -533,3 +533,29 @@ async fn sync_runtime_isolation_dropped_forwarder_releases_unfinished_preparatio
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn web_pages_are_not_given_access_to_the_daemon() {
+    let _credentials = credential_test_lock();
+    let (_dir, state) = sync_plan_test_state().await;
+    let core = TestCoreRuntime::new();
+    let server = TestRpcServer::new(state, core.handle.clone()).await;
+    for origin in [
+        "http://localhost:1420",
+        "tauri://localhost",
+        "https://example.test",
+    ] {
+        let response = server
+            .request("daemon.health", json!({}))
+            .header("Origin", origin)
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            !response
+                .headers()
+                .contains_key("access-control-allow-origin"),
+            "{origin}"
+        );
+    }
+}

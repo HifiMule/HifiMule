@@ -155,4 +155,4 @@ Success criteria:
 - Albums quick-nav behaves consistently for Jellyfin and Subsonic/Navidrome.
 - Required MP3 sync produces actual MP3 content or skips incompatible tracks with visible warnings; it never writes FLAC content with an `.mp3` extension and never copies incompatible direct-play files to the device.
 - Missing managed files on USB deletion no longer fail sync with OS error 2.
-- Verification includes `rtk cargo test -p hifimule-daemon`, `rtk tsc` from `hifimule-ui`, and manual smoke tests against a Navidrome server and a USB MSC device.
+- Verification includes `cargo test -p hifimule-daemon`, `tsc` from `hifimule-ui`, and manual smoke tests against a Navidrome server and a USB MSC device.

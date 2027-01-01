@@ -56,6 +56,21 @@ pub trait DeviceIO: Send + Sync + std::fmt::Debug {
         anyhow::ensure!(self.read_file(path).await? == data, "Artwork verification failed");
         Ok(())
     }
+    /// Replaces an image that is ours. Puts the old one back if the new one cannot be written.
+    async fn replace_artwork(&self, path: &str, old: &[u8], new: &[u8]) -> Result<()> {
+        self.delete_file(path).await?;
+        let Err(error) = self.publish_artwork(path, new).await else {
+            return Ok(());
+        };
+        // Whatever is there now is what we could not finish.
+        if let Ok(Some(_)) = self.file_length(path).await {
+            let _ = self.delete_file(path).await;
+        }
+        if let Err(error) = self.publish_artwork(path, old).await {
+            crate::daemon_log!("[Artwork] {path}: the former image was not restored: {error:#}");
+        }
+        Err(error)
+    }
     async fn read_file(&self, path: &str) -> Result<Vec<u8>>;
     async fn write_file(&self, path: &str, data: &[u8]) -> Result<()>;
     async fn write_with_verify(&self, path: &str, data: &[u8]) -> Result<()>;
@@ -128,6 +143,10 @@ pub trait DeviceIO: Send + Sync + std::fmt::Debug {
     }
     async fn ensure_dir(&self, path: &str) -> Result<()>;
     async fn cleanup_empty_subdirs(&self, path: &str) -> Result<()>;
+    /// Remove one directory if it is empty; a non-empty or missing one is left alone.
+    async fn remove_empty_dir(&self, _path: &str) -> Result<()> {
+        Ok(())
+    }
     async fn take_warnings(&self) -> Vec<String> {
         Vec::new()
     }
@@ -333,6 +352,22 @@ impl DeviceIO for MscBackend {
             let folder = crate::folder_icons::safe_folder(&root, parent)?;
             crate::folder_icons::publish_new(&folder.join(Path::new(&path).file_name().context("Artwork filename missing")?), &data)
         }).await?
+    }
+
+    /// In one step: the device is never without the image, even if it is unplugged.
+    async fn replace_artwork(&self, path: &str, _old: &[u8], new: &[u8]) -> Result<()> {
+        use std::io::Write;
+
+        check_relative(path)?;
+        let (root, path, new) = (self.root.clone(), PathBuf::from(path), new.to_vec());
+        let (staged, full) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let folder = crate::folder_icons::safe_folder(&root, path.parent().context("Artwork parent missing")?)?;
+            let mut staged = tempfile::NamedTempFile::new_in(&folder)?;
+            staged.write_all(&new)?;
+            staged.as_file().sync_all()?;
+            Ok((staged.into_temp_path(), folder.join(path.file_name().context("Artwork filename missing")?)))
+        }).await??;
+        Ok(replace_verified_file(staged.as_ref(), &full).await?)
     }
 
     async fn metadata_path(&self, path: &str) -> Result<Option<PathBuf>> {
@@ -716,6 +751,21 @@ impl DeviceIO for MscBackend {
             self.root.join(path)
         };
         msc_cleanup_empty_dirs(&base).await
+    }
+
+    async fn remove_empty_dir(&self, path: &str) -> Result<()> {
+        check_relative(path)?;
+        anyhow::ensure!(!path.is_empty(), "Device root cannot be removed");
+        let dir = self.root.join(path);
+        let is_empty = match tokio::fs::read_dir(&dir).await {
+            Ok(mut entries) => entries.next_entry().await?.is_none(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        if is_empty {
+            tokio::fs::remove_dir(&dir).await?;
+        }
+        Ok(())
     }
 }
 

@@ -242,6 +242,6 @@ this.container.querySelectorAll<HTMLElement>('.curation-remove-track').forEach(b
 - Clicking × on a track removes it; stats update; artist/album disappear from their panels if they have no remaining tracks
 - Artist/album × removal continues to work correctly; track panel reflects the changes
 - `selectedAlbum` resets when the focused album is removed via Remove-album
-- TypeScript compiles with zero errors (`rtk tsc`)
+- TypeScript compiles with zero errors (`tsc`)
 
 **Handoff to:** Developer agent — implement Tasks 7–9 in `PlaylistCurationView.ts` + i18n + artifact doc updates.

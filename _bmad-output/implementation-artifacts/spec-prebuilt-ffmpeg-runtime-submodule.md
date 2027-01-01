@@ -72,8 +72,8 @@ Submodule source and release assets have separate pins: checksums cannot live in
 
 ## Verification
 
-- `rtk node --test scripts/tests/*.test.mjs` — existing packaging regressions and new consumer cases pass.
-- `rtk node --test dependencies/ffmpeg-runtime/tests/*.test.mjs` — standalone producer checks pass.
+- `node --test scripts/tests/*.test.mjs` — existing packaging regressions and new consumer cases pass.
+- `node --test dependencies/ffmpeg-runtime/tests/*.test.mjs` — standalone producer checks pass.
 - Dependency CI: validate all four relocated assets and retain logs/metadata.
 - Candidate CI: build/verify all four packages using real assets. Distinguish CI evidence from local checks.
 

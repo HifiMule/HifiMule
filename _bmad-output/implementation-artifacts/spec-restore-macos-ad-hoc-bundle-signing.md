@@ -80,7 +80,7 @@ Commit `38de51d` introduced `signingIdentity: "-"` and common signature verifica
 
 **Implementation checks:**
 - Run focused release-runtime and platform-configuration Node tests, then the repository's packaging script tests.
-- Run `rtk git diff --check`.
+- Run `git diff --check`.
 - Validate a rebuilt macOS app and the app inside its DMG with strict signature verification when build prerequisites are available. Record any inability to complete a full build; do not claim it ran.
 - Retain Developer ID and notarization checks in CI; local certificate-free validation cannot prove Apple trust.
 

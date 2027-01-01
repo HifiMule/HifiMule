@@ -1,0 +1,45 @@
+[package]
+name = "hifimule-cpui"
+version.workspace = true
+description = "HifiMule UI on CPUI"
+authors = ["HifiMule"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "hifimule_cpui"
+
+[[bin]]
+name = "hifimule-cpui"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.45"
+# Pre-1.0 and young: minor versions may break the API, so upgrade on purpose.
+cpui = "=0.4.3"
+hifimule-i18n = { path = "../hifimule-i18n" }
+hifimule-lifecycle = { path = "../hifimule-lifecycle" }
+image = { workspace = true, features = ["webp"] }
+reqwest = { workspace = true, features = ["blocking"] }
+serde.workspace = true
+serde_json.workspace = true
+uuid = { version = "1.29.0", features = ["v4"] }
+
+# In the tree already, through CPUI.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+cpui-test = "=0.4.3"
+flate2 = "1"
+tempfile = "3.27.0"

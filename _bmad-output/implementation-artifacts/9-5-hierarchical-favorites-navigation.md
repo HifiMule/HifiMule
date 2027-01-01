@@ -62,8 +62,8 @@ so that I can sync favorite artists, favorite albums, and favorite tracks withou
   - [x] Ensure `loadMore()` is a no-op for Favorites because Favorites hierarchy levels are not paginated in the UI.
 
 - [x] Task 6: Tests and verification (AC: 1-8)
-  - [x] Run `rtk tsc` from `hifimule-ui/`.
-  - [x] Run `rtk cargo test -p hifimule-daemon` from the workspace root.
+  - [x] Run `tsc` from `hifimule-ui/`.
+  - [x] Run `cargo test -p hifimule-daemon` from the workspace root.
   - [x] Add or update Rust provider tests proving `list_favorite_items` includes artist, album, and song favorites where provider fixtures support them.
   - [x] Manually smoke test Favorites root -> artist -> album -> tracks with: directly favorite artist, directly favorite album, and isolated favorite track.
 
@@ -141,17 +141,17 @@ GPT-5 Codex
 ### Debug Log References
 
 - 2026-05-23: Started implementation; sprint/story status set to in-progress.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon provider_list_favorite_items_maps` passed (2 tests).
-- 2026-05-23: `rtk tsc` could not spawn global `npx`; equivalent local TypeScript check passed via bundled Node: `rtk C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc`.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon -- --test-threads=1` passed (321 tests).
-- 2026-05-23: `rtk cargo test -p hifimule-daemon` passed (321 tests) after one earlier parallel run exited with Windows `STATUS_ACCESS_VIOLATION`.
+- 2026-05-23: `cargo test -p hifimule-daemon provider_list_favorite_items_maps` passed (2 tests).
+- 2026-05-23: `tsc` could not spawn global `npx`; equivalent local TypeScript check passed via bundled Node: `C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc`.
+- 2026-05-23: `cargo test -p hifimule-daemon -- --test-threads=1` passed (321 tests).
+- 2026-05-23: `cargo test -p hifimule-daemon` passed (321 tests) after one earlier parallel run exited with Windows `STATUS_ACCESS_VIOLATION`.
 - 2026-05-23: Local Vite server returned HTTP 200, but in-app browser smoke was blocked for both `http://127.0.0.1:5173` and `http://localhost:5173` with `ERR_BLOCKED_BY_CLIENT`; live provider-backed manual smoke remains open.
 - 2026-05-23: Added scoped Favorites basket items for inferred favorite artists/albums so sync expands only favorite descendants instead of full non-favorite containers.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon test_sync_calculate_delta_favorite_album_syncs_only_favorite_tracks` passed.
-- 2026-05-23: `rtk C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc` passed.
-- 2026-05-23: `rtk cargo test -p hifimule-daemon` passed (322 tests).
+- 2026-05-23: `cargo test -p hifimule-daemon test_sync_calculate_delta_favorite_album_syncs_only_favorite_tracks` passed.
+- 2026-05-23: `C:\Users\alexi\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe node_modules/typescript/bin/tsc` passed.
+- 2026-05-23: `cargo test -p hifimule-daemon` passed (322 tests).
 - 2026-05-23: Manual smoke test confirmed by Alexis.
-- 2026-05-23: Code review patches applied; TypeScript check passed via bundled Node, targeted favorite-album delta test passed, and `rtk cargo test -p hifimule-daemon` passed (322 tests).
+- 2026-05-23: Code review patches applied; TypeScript check passed via bundled Node, targeted favorite-album delta test passed, and `cargo test -p hifimule-daemon` passed (322 tests).
 
 ### Implementation Plan
 

@@ -76,19 +76,19 @@ Metadata already reaches the shared builder; no API calls, schema changes, or de
 ## Verification
 
 **Commands:**
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon construct_desired_file_path` -- filename, fallback, extension, and path-limit cases pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon disc` -- disc conversion and propagation cases pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon scrobbler` -- new and legacy title parsing passes.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon device_music_scan` -- import/reconciliation preserves old/new paths and disc separation.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon` -- daemon suite passes, including sync, playlists, and other media. Report audio-runtime blockers accurately.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon construct_desired_file_path` -- filename, fallback, extension, and path-limit cases pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon disc` -- disc conversion and propagation cases pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon scrobbler` -- new and legacy title parsing passes.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon device_music_scan` -- import/reconciliation preserves old/new paths and disc separation.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon` -- daemon suite passes, including sync, playlists, and other media. Report audio-runtime blockers accurately.
 
 **Execution evidence (2026-10-23):**
 - Before production edits, the filename regression failed with `01 - Intro.flac` versus `1-01 Intro.flac`; the playback parser regression failed with `01 Intro` versus `Intro`.
 - After implementation, the `disc` filter passed 45 tests, including filename defaults, metadata mapping, Rockbox parsing, distinct provider writes and playlist references.
-- Final `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --quiet`: **1672 passed, 0 failed, 12 ignored**; integration contract tests: **5 passed**. Includes tagged-audio reconciliation for legacy/new filenames and disc disambiguation, read-only adoption, retained files, source-backed force refresh, and other media.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon construct_desired_file_path -- --quiet`: **7 passed**. `rtk git diff --check` passed.
+- Final `node scripts/build-daemon.mjs test -p hifimule-daemon -- --quiet`: **1672 passed, 0 failed, 12 ignored**; integration contract tests: **5 passed**. Includes tagged-audio reconciliation for legacy/new filenames and disc disambiguation, read-only adoption, retained files, source-backed force refresh, and other media.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon construct_desired_file_path -- --quiet`: **7 passed**. `git diff --check` passed.
 - Bundled audio-runtime capabilities verified; subprocess sandbox restrictions were resolved using approved elevated test execution. No outstanding verification blocker.
-- After review patches: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon scrobbler -- --quiet` **14 passed**; `rtk node scripts/build-daemon.mjs test -p hifimule-daemon multi_disc_same_title -- --quiet` **1 passed**. Final full daemon rerun: **1672 passed, 0 failed, 12 ignored** (21.82s); integration contracts **5 passed**.
+- After review patches: `node scripts/build-daemon.mjs test -p hifimule-daemon scrobbler -- --quiet` **14 passed**; `node scripts/build-daemon.mjs test -p hifimule-daemon multi_disc_same_title -- --quiet` **1 passed**. Final full daemon rerun: **1672 passed, 0 failed, 12 ignored** (21.82s); integration contracts **5 passed**.
 
 ## Review Notes
 

@@ -44,7 +44,7 @@ Mutating methods acquire a `MutationGuard` from `SyncOperationManager` (shutdown
 
 ## Playback
 
-`playback/` (~30 modules) owns the session, queue/history, persistence, direct HTTP source, FFmpeg decoding, CPAL/Pulse/WASAPI output routing, native media controls (Souvlaki), and seek qualification. UI actions go through `playback.*` RPC methods; the WebView is never an audio engine. Book playback uses ordered audio-file parts with `book_progress.rs`. Supported formats include MP3, FLAC, AAC/ALAC (M4A/MP4), Opus, Vorbis, WAV, and AC3. See [Playback Guide](./playback.md).
+`playback/` (~30 modules) owns the session, queue/history, persistence, direct HTTP source, FFmpeg decoding, CPAL/Pulse/WASAPI output routing, native media controls (Souvlaki), and seek qualification. UI actions go through `playback.*` RPC methods; the interface is never an audio engine. Book playback uses ordered audio-file parts with `book_progress.rs`. Supported formats include MP3, FLAC, AAC/ALAC (M4A/MP4), Opus, Vorbis, WAV, and AC3. See [Playback Guide](./playback.md).
 
 ## Device and sync
 
@@ -52,7 +52,34 @@ Mutating methods acquire a `MutationGuard` from `SyncOperationManager` (shutdown
 
 `folder_icons.rs` publishes album artwork as folder icons/thumbnails on mounted devices (KDE `.directory`, Windows `desktop.ini`, macOS `.VolumeIcon.icns`) with symlink-safe path validation and atomic staging.
 
-`sync.rs` (~14,000 lines) expands basket selections, computes deltas, stages and transfers media, generates paths/playlists, and records results. `sync/artwork.rs` automates folder artwork during sync. `sync/protection.rs` implements the playback/sync coexistence policy. `auto_fill/` separates provider-bound candidate fetching from a pure pipeline engine. `transcoding.rs` + `transcoding/local.rs` manage device profiles and FFmpeg-based local transcoding.
+`sync.rs` (~14,000 lines) expands basket selections, computes deltas, stages and transfers media, generates paths/playlists, and records results. `sync/artwork.rs` automates folder artwork during sync. `sync/covers.rs` finds the server's cover once per album and reduces the covers inside audio files. `sync/protection.rs` implements the playback/sync coexistence policy. `auto_fill/` separates provider-bound candidate fetching from a pure pipeline engine. `transcoding.rs` + `transcoding/local.rs` manage device profiles and FFmpeg-based local transcoding.
+
+### Covers inside audio files
+
+`covers/` holds what has to do with pictures. `picture.rs` reads any picture within 32 MiB and 50 million pixels and makes
+a JPEG no larger than asked; smaller pictures are not enlarged. `embedded.rs` rewrites the covers of MP3, MP4, FLAC, Opus
+and Ogg Vorbis files with `lofty`, except that `id3v2.rs` writes MP3 tags: it copies every frame but the pictures as it
+is, because `lofty` refuses some that are common, such as comments without a valid language. `verify.rs` then compares the result with the original: if anything but the covers
+changed, tags or audio, or if a picture was lost, the original is sent instead. Cancelling the sync stops a rewrite
+between two of its steps.
+
+With a maximum size in the profile, each track passes here in its staging folder on the computer, before it is sent:
+
+- covers larger than the size are reduced, smaller ones are kept byte for byte;
+- a converted track without a cover gets the album's from the server, or the track's own if the album has none;
+- a copied track without a cover stays without one.
+
+A cover never fails a track: it is sent as it was, and `daemon.log` says why. Only a server that fails to give a
+cover leads to a warning at the end of the sync, one per album. A changed size reaches the tracks already on
+a device when they are updated, or all at once with a full sync. WAV files have no covers to reduce, and MP4 and Ogg files
+over 512 MiB are left as they are. So are MP3 files with an ID3v2.2 tag.
+
+### Changing the size of `folder.jpg`
+
+`sync/artwork.rs` replaces an image made for another size. On a mounted device the new file takes the place of the old one
+in one step. MTP cannot do that: the old file is deleted first, and written again if the new one fails. If the server
+answers that it does not have the image any more, the old one is kept and recorded with the new size, so that it is not
+asked for again. If the server is not connected, the old one is kept and tried again at the next sync.
 
 ## Database
 

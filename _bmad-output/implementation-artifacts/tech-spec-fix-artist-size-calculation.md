@@ -100,7 +100,7 @@ Add `"MusicArtist"` to the `CONTAINER_TYPES` constant in `hifimule-daemon/src/ap
 
 ### Testing Strategy
 
-- **Unit tests (automated):** Add `test_get_item_sizes_artist_container` in `api.rs` using the existing `mockito` pattern. Run with `rtk cargo test`.
+- **Unit tests (automated):** Add `test_get_item_sizes_artist_container` in `api.rs` using the existing `mockito` pattern. Run with `cargo test`.
 - **Regression guard:** Existing tests `test_get_item_sizes_album_container` and `test_get_item_sizes_individual_track` cover the unchanged paths and will catch any unintended breakage.
 - **Manual verification:** Add an artist to the basket in the UI; confirm the size field shows a non-zero byte count matching the expected sum of the artist's tracks.
 

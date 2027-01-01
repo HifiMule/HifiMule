@@ -1,4 +1,4 @@
-Command: rtk node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon sync:: -- --test-threads=1
+Command: node scripts/build-daemon.mjs test -p hifimule-daemon --bin hifimule-daemon sync:: -- --test-threads=1
 Captured tool output after compilation began (trailing whitespace trimmed):
 warning: `hifimule-daemon` (bin "hifimule-daemon" test) generated 11 warnings (run `cargo fix --bin "hifimule-daemon" -p hifimule-daemon --tests` to apply 1 suggestion)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 52.84s

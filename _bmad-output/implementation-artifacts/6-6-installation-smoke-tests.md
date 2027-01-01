@@ -373,11 +373,11 @@ Claude Sonnet 4.6
 
 ### Debug Log References
 
-- 2026-05-03: Confirmed exact MTP scope note was absent before T4 change via `rtk grep`.
-- 2026-05-03: Confirmed exact MTP scope note is present in `.github/workflows/smoke-test.yml` and `scripts/smoke-tests/smoke-common.sh` via `rtk grep`.
-- 2026-05-03: Ran `rtk cargo test` — 184 tests passed.
-- 2026-05-03: Ran `rtk cargo clippy` — passed with 32 existing warnings.
-- 2026-05-03: Ran `rtk cargo clippy --all-targets --all-features -- -D warnings` — failed on pre-existing unrelated warnings in Rust files such as `device/tests.rs`, `api.rs`, `auto_fill.rs`, `device/mtp.rs`, `main.rs`, `rpc.rs`, `sync.rs`, and `device/mod.rs`; no T4 code was changed.
+- 2026-05-03: Confirmed exact MTP scope note was absent before T4 change via `grep`.
+- 2026-05-03: Confirmed exact MTP scope note is present in `.github/workflows/smoke-test.yml` and `scripts/smoke-tests/smoke-common.sh` via `grep`.
+- 2026-05-03: Ran `cargo test` — 184 tests passed.
+- 2026-05-03: Ran `cargo clippy` — passed with 32 existing warnings.
+- 2026-05-03: Ran `cargo clippy --all-targets --all-features -- -D warnings` — failed on pre-existing unrelated warnings in Rust files such as `device/tests.rs`, `api.rs`, `auto_fill.rs`, `device/mtp.rs`, `main.rs`, `rpc.rs`, `sync.rs`, and `device/mod.rs`; no T4 code was changed.
 
 ### Completion Notes List
 

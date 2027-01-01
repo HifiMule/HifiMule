@@ -72,10 +72,10 @@ Recommended Compact layout keeps the current total above the bar, adding two sho
 ## Verification
 
 **Commands:**
-- `rtk node --test hifimule-ui/tests/syncCapacity.test.mjs` — display and accounting regression cases pass.
-- `rtk node hifimule-ui/node_modules/typescript/bin/tsc -p hifimule-ui/tsconfig.json` — no type errors.
-- From `hifimule-ui`: `rtk node node_modules/vite/bin/vite.js build` — successful build.
-- `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` — no whitespace errors.
+- `node --test hifimule-ui/tests/syncCapacity.test.mjs` — display and accounting regression cases pass.
+- `node hifimule-ui/node_modules/typescript/bin/tsc -p hifimule-ui/tsconfig.json` — no type errors.
+- From `hifimule-ui`: `node node_modules/vite/bin/vite.js build` — successful build.
+- `git -c safe.directory=C:/Workspaces/HifiMule diff --check` — no whitespace errors.
 
 **Manual checks:** Compare the chosen layout with the design preview, switch devices, refresh after sync, and inspect normal/amber/red/no-device states at narrow sidebar widths.
 

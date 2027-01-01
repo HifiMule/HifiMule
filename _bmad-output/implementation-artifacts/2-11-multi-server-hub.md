@@ -75,7 +75,7 @@ This story delivers **complete, end-to-end multi-server support** — infrastruc
 ### J. Regression / non-functional
 - **AC21:** **Existing single-server users see zero behavior change after upgrade** — credentials auto-migrate, the single server auto-selects, library/basket/sync/playlists work exactly as before. *(proposal §Success Criteria)*
 - **AC22:** Basket items persisted with the **old composite `serverId`** (`"type|url|username"`) are reconciled to the migrated server's UUID so they are **not silently wiped** by the basket store's server-mismatch logic. *(basket.ts:50–114)*
-- **AC23:** `cargo build` + `cargo test` clean (no regressions); `rtk tsc` + `rtk lint` clean for `hifimule-ui`; new unit tests cover DB migration, vault migration, `ServerManager` select/remove/lazy-connect, sync server-grouping, and playlist cross-server validation.
+- **AC23:** `cargo build` + `cargo test` clean (no regressions); `tsc` + `lint` clean for `hifimule-ui`; new unit tests cover DB migration, vault migration, `ServerManager` select/remove/lazy-connect, sync server-grouping, and playlist cross-server validation.
 - **AC24:** All new user-facing strings added to `hifimule-i18n/catalog.json` for en/fr/es (+de if present) and consumed via `t('...')` — no hardcoded English. *(i18n.ts; catalog.json)*
 
 ### K. Mixed-server basket & multi-provider sync routing (folds in Story 3.2)
@@ -176,7 +176,7 @@ This story delivers **complete, end-to-end multi-server support** — infrastruc
 - [x] **T16: i18n** (AC24) — new keys (serverHub.*, library.selectServerEmpty, basket.other_server, basket.locked_hint, basket.playlist.cross_server_notice, basket.playlist.item_count, error.cross_server_playlist, login.reauth_title/hint, error.unauthorized) added to `catalog.json` for en/fr/es/de with full key parity (255 keys/lang). *(Code-review 2026-06-09: `basket.mixedServerNote` removed with the status-zone note; `basket.playlist.item_count` added for AC34.)*
 - [x] **T17: Tests & checks** (AC23, AC29)
   - [x] T17.1: Unit tests — DB migration (INTEGER→UUID, idempotent, empty), vault migration (legacy→map jellyfin/subsonic/already-new + end-to-end), `ServerManager` load/select/lazy-connect+cache/reselect, multi-server `server.list/select/remove` RPC, sync `server_id` propagation + grouping helpers (`parse_item_specs`, `sync_spans_multiple_servers`), provider auth→`ERR_UNAUTHORIZED` mapping (AC11).
-  - [x] T17.2: `rtk cargo test` (438 passing) + `rtk cargo build` clean (no new warnings); Tauri shell `cargo check` clean; UI `tsc` clean (the pre-existing tsconfig `baseUrl` deprecation aside). No UI lint script exists in the project.
+  - [x] T17.2: `cargo test` (438 passing) + `cargo build` clean (no new warnings); Tauri shell `cargo check` clean; UI `tsc` clean (the pre-existing tsconfig `baseUrl` deprecation aside). No UI lint script exists in the project.
   - [x] T17.3: Manual two-server verification (AC29) — PASSED 2026-06-09: mixed-basket sync from Jellyfin + Navidrome confirmed end-to-end (server 1 copies, server 2 downloads via `?api_key=` auth fix); incremental change-detection stale-token fallback verified; progress bar no-flash confirmed.
 
 ### Review Findings (code review 2026-06-09)
@@ -198,7 +198,7 @@ Adversarial review (Blind Hunter + Edge Case Hunter + Acceptance Auditor, all on
 - [x] [Review][Defer] load_vault masks decryptable-but-unparseable vault as empty [hifimule-daemon/src/api.rs (`load_vault`)] — deferred, low impact. `serde_json::from_str(&json).unwrap_or_default()` turns a corrupted-but-decryptable vault into an empty map (previously errored). Worst case the user re-authenticates. The legacy-migration path reads the raw blob separately, so this doesn't break migration.
 - [x] [Review][Defer] `handle_server_connect` with `ServerType::Unknown` caches a provider but saves no credential [hifimule-daemon/src/rpc.rs (`handle_server_connect`)] — deferred, narrow. The Unknown arm stores no vault entry yet still inserts the provider into the cache; a later lazy reconnect fails with "No credential found" → `ERR_UNAUTHORIZED`, leaving a broken row the user must remove. Only reachable for an unrecognized server type.
 
-**Dismissed as noise / by-design / false-positive (8):** `check_server_connection_cached` returning `selected.is_some()` without a network check (by design — AC14 lazy connect + AC11 re-auth handles 401); AC32 single-server Jellyfin auto-fill using the global client (functionally covered — a foreign `autoFill.serverId` forces the multi-provider path); `migrate_vault_from_legacy` using `servers.first()` (benign — DB migration yields exactly one row on the real path); missing-credential mapped to `ERR_UNAUTHORIZED` (minor UX; re-auth still recovers); `set_test_provider` slug fallback to "jellyfin" (test-only); `rpc_proxy`/`rpcCall` discarding the structured code for non-unauthorized errors (message conveys `ERR_CROSS_SERVER_CONFLICT`; only the unauthorized code is currently consumed); `handle_get_daemon_state` two-lock snapshot race (narrow; self-corrects on the next ~2s poll); AC23 `rtk lint` not run (no UI lint script exists in the project).
+**Dismissed as noise / by-design / false-positive (8):** `check_server_connection_cached` returning `selected.is_some()` without a network check (by design — AC14 lazy connect + AC11 re-auth handles 401); AC32 single-server Jellyfin auto-fill using the global client (functionally covered — a foreign `autoFill.serverId` forces the multi-provider path); `migrate_vault_from_legacy` using `servers.first()` (benign — DB migration yields exactly one row on the real path); missing-credential mapped to `ERR_UNAUTHORIZED` (minor UX; re-auth still recovers); `set_test_provider` slug fallback to "jellyfin" (test-only); `rpc_proxy`/`rpcCall` discarding the structured code for non-unauthorized errors (message conveys `ERR_CROSS_SERVER_CONFLICT`; only the unauthorized code is currently consumed); `handle_get_daemon_state` two-lock snapshot race (narrow; self-corrects on the next ~2s poll); AC23 `lint` not run (no UI lint script exists in the project).
 
 ## Dev Notes
 
@@ -238,8 +238,8 @@ The basket store **currently deletes** items whose `serverId !== activeServerId`
 - Evict the provider cache entry on `server.remove` before returning `{ ok: true }`.
 
 ### Testing standards
-- Rust: colocated `#[cfg(test)]`, run via `rtk cargo test`. Preserve the vault test seam (`TEST_SECRETS`, `credential_test_lock`; Story 7.5 AC7).
-- UI: `rtk tsc` (types), `rtk lint`. Lit components.
+- Rust: colocated `#[cfg(test)]`, run via `cargo test`. Preserve the vault test seam (`TEST_SECRETS`, `credential_test_lock`; Story 7.5 AC7).
+- UI: `tsc` (types), `lint`. Lit components.
 - Highest-risk units to test explicitly: the two migrations (idempotency + single→multi upgrade, AC21), sync server-grouping/routing (AC28–AC29), and playlist cross-server rejection (AC33).
 
 ### Project Structure Notes
@@ -273,7 +273,7 @@ claude-opus-4-8 (dev-story implementation)
 
 ### Debug Log References
 
-- Vault-migration write_config panic: subsonic connect now writes config.json; `write_config` failed on missing parent dir (stale test path), panicking while holding the credential test mutex → poison cascade. Fixed by having `write_config` create parent dirs. (`rtk cargo test`, 434 passing.)
+- Vault-migration write_config panic: subsonic connect now writes config.json; `write_config` failed on missing parent dir (stale test path), panicking while holding the credential test mutex → poison cascade. Fixed by having `write_config` create parent dirs. (`cargo test`, 434 passing.)
 - Server Hub / logout / live basket not visible at runtime: `index.html` ships a static `.split-panel` placeholder, and `renderMainLayout`'s rebuild-guard checked for `.split-panel` → bailed on first render, so the real layout (`#server-hub-container` + mounted BasketSidebar) was never built (the static basket placeholder showed instead). Fixed by guarding on `#server-hub-container` (unique to the real layout). tsc + vite build clean.
 
 ### Completion Notes List

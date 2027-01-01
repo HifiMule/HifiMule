@@ -71,11 +71,11 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon` -- all daemon and Audiobookshelf contract tests pass.
-- `rtk proxy node --test hifimule-ui/tests/audiobookshelfSetup.test.mjs` -- focused UI routing and redaction tests pass.
-- `rtk npm run build --prefix hifimule-ui` -- TypeScript and production Vite build pass.
-- `rtk proxy rustfmt --edition 2024 --check <touched Rust files>` -- touched Rust files are formatted.
-- `rtk git diff --check` -- no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon` -- all daemon and Audiobookshelf contract tests pass.
+- `node --test hifimule-ui/tests/audiobookshelfSetup.test.mjs` -- focused UI routing and redaction tests pass.
+- `npm run build --prefix hifimule-ui` -- TypeScript and production Vite build pass.
+- `rustfmt --edition 2024 --check <touched Rust files>` -- touched Rust files are formatted.
+- `git diff --check` -- no whitespace errors.
 
 **Results:** 1,059 daemon unit tests passed (6 ignored), 5 Audiobookshelf contract tests passed, 5 focused UI tests passed, and the production UI build completed successfully. The initial sandboxed daemon run could not bind local mock-server ports; the same suite passed outside that restriction.
 

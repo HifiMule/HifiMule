@@ -69,11 +69,11 @@ Use step outputs such as `enabled=true|false` as the single source of truth for 
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/release-runtime-contract.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/tauri-platform-config.test.mjs` -- focused release contracts pass.
-- `rtk python -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'` -- signed, unsigned, and invalid evidence states pass their expectations.
-- `rtk node --test scripts/tests/*.test.mjs` -- full Node regression suite passes.
-- `rtk npx prettier --check .github/workflows/release.yml scripts/tests/release-runtime-contract.test.mjs docs/release-guide.md` -- changed workflow/code/docs formatting passes.
-- `rtk git diff --check` -- no whitespace errors.
+- `node --test scripts/tests/release-runtime-contract.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/tauri-platform-config.test.mjs` -- focused release contracts pass.
+- `python -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'` -- signed, unsigned, and invalid evidence states pass their expectations.
+- `node --test scripts/tests/*.test.mjs` -- full Node regression suite passes.
+- `npx prettier --check .github/workflows/release.yml scripts/tests/release-runtime-contract.test.mjs docs/release-guide.md` -- changed workflow/code/docs formatting passes.
+- `git diff --check` -- no whitespace errors.
 
 ## Suggested Review Order
 

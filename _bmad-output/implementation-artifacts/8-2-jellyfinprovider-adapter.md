@@ -17,7 +17,7 @@ so that no existing functionality regresses and all callers can move toward the 
 3. Given `provider.changes_since(token)` is called on `JellyfinProvider`, when the token is a previous sync timestamp, then Jellyfin is queried with `/Items?minDateLastSaved={ISO}` and returned items become `ChangeEvent` values without leaking Jellyfin DTOs to callers.
 4. Given the existing UI, sync engine, auto-fill, and scrobble bridge rely on Jellyfin today, when this story is complete, then those paths still pass their existing tests and no user-visible Jellyfin behavior regresses.
 5. Given Story 8.4 will own runtime server detection and full provider lifecycle, when this story is complete, then provider construction is available and testable without prematurely replacing the whole app state with `Arc<dyn MediaProvider>`.
-6. Given the daemon crate is tested, when `rtk cargo test -p hifimule-daemon` runs, then the Jellyfin adapter and DTO-to-domain conversion tests pass.
+6. Given the daemon crate is tested, when `cargo test -p hifimule-daemon` runs, then the Jellyfin adapter and DTO-to-domain conversion tests pass.
 
 ## Tasks / Subtasks
 
@@ -59,7 +59,7 @@ so that no existing functionality regresses and all callers can move toward the 
   - [x] Add unit tests for every Jellyfin DTO-to-domain conversion, including ticks-to-seconds, bps-to-kbps, UUID string passthrough, missing optional fields, and cover art ID preservation.
   - [x] Add mockito-backed adapter tests for list libraries, list albums/get album tracks, search, cover art URL, scrobble/report played, and `minDateLastSaved`.
   - [x] Keep or update existing `api.rs` tests so current HTTP request shapes are still covered.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
+  - [x] Run `cargo test -p hifimule-daemon`.
 
 ### Review Findings
 
@@ -133,7 +133,7 @@ so that no existing functionality regresses and all callers can move toward the 
 - Use existing `mockito` dev dependency for HTTP behavior; do not add `wiremock` just for this story unless there is a clear benefit.
 - Test `minDateLastSaved` by asserting the query parameter is sent and returned DTOs become `ChangeEvent` entries.
 - Test failure mapping: 401/403 should become auth-ish `ProviderError`; 404 should become `NotFound` where item identity is known; malformed JSON should become `Deserialization`.
-- Run `rtk cargo test -p hifimule-daemon` before moving the story to review.
+- Run `cargo test -p hifimule-daemon` before moving the story to review.
 
 ### References
 
@@ -157,9 +157,9 @@ GPT-5 Codex
 
 - 2026-05-09: Started Story 8.2 implementation; sprint status moved to in-progress.
 - 2026-05-09: Added failing Jellyfin adapter/conversion tests, then implemented adapter against existing `JellyfinClient`.
-- 2026-05-09: Ran `rtk cargo test -p hifimule-daemon providers::jellyfin` after adapter implementation; provider-focused tests passed.
-- 2026-05-09: Ran `rtk cargo fmt -p hifimule-daemon`.
-- 2026-05-09: Ran `rtk cargo test -p hifimule-daemon`; 223 tests passed.
+- 2026-05-09: Ran `cargo test -p hifimule-daemon providers::jellyfin` after adapter implementation; provider-focused tests passed.
+- 2026-05-09: Ran `cargo fmt -p hifimule-daemon`.
+- 2026-05-09: Ran `cargo test -p hifimule-daemon`; 223 tests passed.
 
 ### Completion Notes List
 

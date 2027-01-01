@@ -1891,7 +1891,7 @@ impl AudiobookshelfProvider {
             .await
             .map_err(transport_error)?;
         check_auth_status(&response)?;
-        let login: LoginResponse = response.json().await.map_err(deserialization_error)?;
+        let login: LoginResponse = bounded_json(response, "login").await?;
         if login.user.access_token.trim().is_empty() {
             return Err(ProviderError::Deserialization(
                 "Audiobookshelf login omitted access token".into(),
@@ -1963,7 +1963,7 @@ impl AudiobookshelfProvider {
                 .map_err(transport_error)?;
         }
         check_status(&response)?;
-        let envelope: LibrariesEnvelope = response.json().await.map_err(deserialization_error)?;
+        let envelope: LibrariesEnvelope = bounded_json(response, "library list").await?;
         Ok(envelope
             .libraries
             .into_iter()
@@ -2001,10 +2001,6 @@ fn transport_error(error: reqwest::Error) -> ProviderError {
     }
 }
 
-fn deserialization_error(_error: reqwest::Error) -> ProviderError {
-    ProviderError::Deserialization("invalid Audiobookshelf response".into())
-}
-
 async fn refresh_auth(
     client: &Client,
     base_url: &str,
@@ -2021,7 +2017,7 @@ async fn refresh_auth(
         .await
         .map_err(transport_error)?;
     check_auth_status(&response)?;
-    let tokens: RefreshResponse = response.json().await.map_err(deserialization_error)?;
+    let tokens: RefreshResponse = bounded_json(response, "token refresh").await?;
     if tokens.user.access_token.trim().is_empty() {
         return Err(ProviderError::Deserialization(
             "Audiobookshelf refresh omitted access token".into(),
@@ -3725,6 +3721,13 @@ impl MediaProvider for AudiobookshelfProvider {
         &self,
         cover_art_id: &str,
     ) -> Result<reqwest::Response, ProviderError> {
+        self.fetch_cover_art_sized(cover_art_id, 500).await
+    }
+    async fn fetch_cover_art_sized(
+        &self,
+        cover_art_id: &str,
+        at_least: u32,
+    ) -> Result<reqwest::Response, ProviderError> {
         if cover_art_id.starts_with("abs-author-cover-") {
             let library = self.audiobook_library_id()?;
             let (encoded_library, author_id, kind) = parse_opaque_id("author-cover", cover_art_id)?;
@@ -3740,7 +3743,7 @@ impl MediaProvider for AudiobookshelfProvider {
                 .push(&author_id).push("image");
             url.query_pairs_mut()
                 .append_pair("format", "jpeg")
-                .append_pair("width", "500");
+                .append_pair("width", &at_least.to_string());
             let response = self.protected_get(url.as_str()).await?;
             check_status(&response)?;
             return Ok(response);
@@ -3778,7 +3781,7 @@ impl MediaProvider for AudiobookshelfProvider {
             }
         }
         let item = item_endpoint(&self.base_url, &item_id)?;
-        let endpoint = format!("{item}/cover?format=jpeg&width=500");
+        let endpoint = format!("{item}/cover?format=jpeg&width={at_least}");
         let response = self.protected_get(&endpoint).await?;
         if response.status() == StatusCode::NOT_FOUND {
             return Err(ProviderError::NotFound {
@@ -4959,6 +4962,14 @@ mod tests {
         let response = provider.fetch_cover_art(&cover).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.bytes().await.unwrap().as_ref(), &[1, 2, 3]);
+        let large = server
+            .mock("GET", "/api/items/book-1/cover")
+            .match_query("format=jpeg&width=1024")
+            .expect(1)
+            .create_async()
+            .await;
+        provider.fetch_cover_art_sized(&cover, 1024).await.unwrap();
+        large.assert_async().await;
     }
 
     #[tokio::test]

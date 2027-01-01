@@ -198,15 +198,15 @@ Album evidence must identify session/generation/occurrence, portable source pseu
 Suggested implementation checks (not executed during story preparation):
 
 ```sh
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1
-rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon rpc -- --test-threads=1
-rtk proxy node --test scripts/tests/playback-ui.test.mjs
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'
-rtk cargo test -p hifimule-i18n
-rtk npm --prefix hifimule-ui run build
-rtk cargo fmt --all -- --check
-rtk git diff --check
+node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1
+node scripts/build-daemon.mjs test -p hifimule-daemon rpc -- --test-threads=1
+node --test scripts/tests/playback-ui.test.mjs
+python3 -m unittest discover -s scripts/tests -p 'test_playback*evidence.py'
+cargo test -p hifimule-i18n
+npm --prefix hifimule-ui run build
+cargo fmt --all -- --check
+git diff --check
 ```
 
 Run additional browse tests and lifecycle checks for changed entry points; compile applicable Windows/Linux/macOS target paths and record required installed evidence. Known unrelated repository formatting drift must be reported separately from formatting of touched files, not silently “fixed” across the repository. Do not reuse old test counts as evidence for this implementation.

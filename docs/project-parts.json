@@ -1,8 +1,8 @@
 {
   "repository_type": "monorepo",
   "workspace_type": "cargo",
-  "last_updated": "2026-11-05",
-  "version": "0.21.0",
+  "last_updated": "2027-01-01",
+  "version": "0.23.0",
   "parts": [
     {
       "part_id": "hifimule-daemon",
@@ -18,17 +18,17 @@
       "description": "Authenticated local JSON-RPC daemon with media providers (Jellyfin, Subsonic/OpenSubsonic, Audiobookshelf), FFmpeg/CPAL playback, SQLite, Rockbox tagcache sync, auto-fill, and MSC/MTP device sync"
     },
     {
-      "part_id": "hifimule-ui",
-      "display_name": "HifiMule UI",
+      "part_id": "hifimule-cpui",
+      "display_name": "HifiMule interface",
       "project_type_id": "desktop",
-      "root_path": "hifimule-ui/",
-      "primary_language": "TypeScript and Rust",
-      "primary_framework": "Tauri 2",
+      "root_path": "hifimule-cpui/",
+      "primary_language": "Rust",
+      "primary_framework": "CPUI 0.4",
       "entry_points": [
-        "src/main.ts",
-        "src-tauri/src/main.rs"
+        "src/main.rs",
+        "src/lib.rs"
       ],
-      "description": "Desktop shell and WebView for provider-neutral music, Books, Podcasts, playback, device profiles, and device sync"
+      "description": "Native desktop interface for music, Books, Podcasts, playback, device profiles and device sync"
     },
     {
       "part_id": "hifimule-i18n",
@@ -57,22 +57,22 @@
   ],
   "integration_points": [
     {
-      "from": "hifimule-ui",
+      "from": "hifimule-cpui",
       "to": "hifimule-daemon",
       "type": "Bearer-authenticated JSON-RPC 2.0 over loopback HTTP",
       "endpoint": "http://127.0.0.1:<owner descriptor port>/",
       "method_count": 130,
-      "details": "Tauri rpc_proxy verifies lifecycle owner and forwards server, browse, playback, device, device_profiles, sync, manifest, auto-fill and playlist methods"
+      "details": "Worker threads verify the lifecycle owner and call server, browse, playback, device, device_profiles, sync, manifest, auto-fill and playlist methods"
     },
     {
-      "from": "hifimule-ui",
+      "from": "hifimule-cpui",
       "to": "hifimule-daemon",
-      "type": "Authenticated HTTP GET via image_proxy",
+      "type": "Authenticated HTTP GET",
       "endpoint": "http://127.0.0.1:<owner descriptor port>/jellyfin/image/{id}",
-      "details": "Native Tauri shell fetches active-provider cover art"
+      "details": "Worker threads fetch active-provider cover art"
     },
     {
-      "from": "hifimule-ui",
+      "from": "hifimule-cpui",
       "to": "hifimule-lifecycle",
       "type": "Rust crate dependency",
       "details": "UI lock, activation mailbox, launch tickets and owner validation"
@@ -90,10 +90,10 @@
       "details": "Shared user-facing translations (daemon-side tray and error strings)"
     },
     {
-      "from": "hifimule-ui",
+      "from": "hifimule-cpui",
       "to": "hifimule-i18n",
-      "type": "Shared catalog import",
-      "details": "TypeScript imports catalog.json through Vite alias"
+      "type": "Rust crate dependency",
+      "details": "Words of the interface"
     },
     {
       "from": "hifimule-daemon",

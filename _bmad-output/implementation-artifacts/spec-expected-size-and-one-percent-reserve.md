@@ -76,10 +76,10 @@ The primary summary uses expected bytes; muted secondary text says “Safety res
 
 ## Verification
 
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon --offline` — normal parallel daemon and contract suite.
-- `rtk node --test hifimule-ui/tests/*.test.mjs` — UI regressions and data-flow tests.
-- `rtk npm run build --prefix hifimule-ui` — typecheck and production bundle.
-- `rtk git diff --check` — clean patch whitespace.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon --offline` — normal parallel daemon and contract suite.
+- `node --test hifimule-ui/tests/*.test.mjs` — UI regressions and data-flow tests.
+- `npm run build --prefix hifimule-ui` — typecheck and production bundle.
+- `git diff --check` — clean patch whitespace.
 - Inspect the production basket fixture at normal desktop and 300px width, including translated reserve text, measured/no-reserve and legacy responses.
 
 ## Validation Results

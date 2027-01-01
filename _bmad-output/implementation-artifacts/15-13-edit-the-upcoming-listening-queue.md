@@ -233,13 +233,13 @@ A focused new `TrackQueueButton.ts` can mirror `TrackPreviewButton.ts`; an extra
 Run focused tests first, then appropriate shared regressions:
 
 ```sh
-rtk npm run build:daemon -- test -p hifimule-daemon playback::
-rtk npm run build:daemon -- test -p hifimule-daemon rpc::
-rtk proxy node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
-rtk npm --prefix hifimule-ui run build
-rtk npm run build:daemon -- test -p hifimule-daemon
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
-rtk git diff --check
+npm run build:daemon -- test -p hifimule-daemon playback::
+npm run build:daemon -- test -p hifimule-daemon rpc::
+node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
+npm --prefix hifimule-ui run build
+npm run build:daemon -- test -p hifimule-daemon
+python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
+git diff --check
 ```
 
 Use the controlled daemon build wrapper for native FFmpeg. Do not claim platform certification from compilation or mocks. Story preparation itself runs no implementation/runtime acceptance tests.

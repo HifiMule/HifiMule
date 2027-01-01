@@ -7,10 +7,9 @@
 ## DeviceManifest
 
 Stored at `<device-root>/.hifimule.json.zst`; MTP uses the authoritative local
-`manifests/<device_id>.json.zst` cache and a best-effort device mirror. Legacy
-`.hifimule.json` / `<device_id>.json` are read only when the compressed file is
-absent and are removed after successful verified migration. Corrupt compressed
-storage never falls back to stale legacy data.
+`manifests/<device_id>.json.zst` cache and a best-effort device mirror. Devices with only an uncompressed
+`.hifimule.json` must be upgraded in HifiMule 0.23.0 by saving their device
+settings. HifiMule preserves any old uncompressed copy on disk.
 
 Storage version 1 is one standard Zstd frame with a checksum, compressed at level 9.
 Its UTF-8 JSON wrapper has exactly `format: "hifimule-column-json"`,
@@ -54,8 +53,15 @@ pub struct DeviceManifest {
     pub playlists: Vec<PlaylistManifestEntry>,
     pub storage_id: Option<String>,                // MTP storage object ID cache
     pub folder_ids: HashMap<String, u32>,          // libmtp folder object ID cache
+    pub folder_artwork: FolderArtwork,             // { enabled }
+    pub folder_artwork_records: BTreeMap<String, FolderArtworkRecord>, // what HifiMule made in each folder
+    pub folder_artwork_max_size: Option<u32>,      // longest side of folder.jpg; absent = 512
 }
 ```
+
+`folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
+no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the
+server did not have it any more; absent counts as 512.
 
 **Valid icon values:** `"usb-drive"`, `"phone-fill"`, `"watch"`, `"sd-card"`, `"headphones"`, `"music-note-list"`
 
@@ -432,8 +438,13 @@ pub struct DeviceProfileEntry {
     pub name: String,
     pub description: String,
     pub device_profile: Option<serde_json::Value>, // null = passthrough
+    pub default_folder_artwork_max_size: Option<u32>, // 128, 256, 512 or 1024; absent = 512
+    pub embedded_cover_max_size: Option<u32>,      // 0, 128, 256, 512 or 1024; absent = 128 if it converts, else 0
 }
 ```
+
+Both sizes are outside `device_profile`, which identifies how audio was converted: changing them does not convert tracks
+again. `cover_limit()` gives the size that applies.
 
 The `"passthrough"` entry (id `"passthrough"`) means no transcoding — stream the original file directly.
 
@@ -493,7 +504,9 @@ Credentials are split across two locations:
 |------|----------|
 | Legacy Jellyfin URL + User ID | `<AppData>/HifiMule/config.json` as `{ "url": "...", "user_id": "..." }` |
 | Current server metadata | SQLite `server_config` table |
-| Access token / provider secret | OS keyring, service name `"hifimule.github.io"`, username `"secrets"` |
+| Access token / provider secret | `<AppData>/HifiMule/secrets.enc`, encrypted with a key derived from the machine identifier and an application salt |
+
+Full-disk copies that include the machine identifier require protection at the OS or backup level.
 
 ---
 

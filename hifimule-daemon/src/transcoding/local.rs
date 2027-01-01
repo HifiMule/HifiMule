@@ -97,7 +97,10 @@ pub fn numeric_constraints() -> serde_json::Value {
         "MaxAudioSampleRate":{"min":1,"max":768000},
         "MaxStreamingBitrate":{"min":1,"max":100000000},
         "MusicStreamingTranscodingBitrate":{"min":1,"max":100000000}
-    }, "codecs":codecs})
+    }, "codecs":codecs, "covers":{
+        "sizes":crate::covers::SIZES, "converting":crate::covers::DEFAULT_WHEN_CONVERTING,
+        "originals":0, "thumbnail":crate::covers::DEFAULT_THUMBNAIL
+    }})
 }
 
 pub fn resolve(profile: &TranscodeProfile) -> Result<Target> {
@@ -513,9 +516,76 @@ fn drained(error: ff::Error) -> Result<()> {
     }
 }
 
-fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3::Tag> {
+/// The pictures taken from a source into its converted file.
+struct CoverCopy {
+    max: Option<u32>,
+    bytes: usize,
+    problems: u32,
+    /// What became of each picture. None: it could not be read.
+    made: std::collections::HashMap<blake3::Hash, Option<Option<Vec<u8>>>>,
+}
+
+enum Cover {
+    Unchanged,
+    Reduced(Vec<u8>),
+    /// It cannot be made smaller, and is too heavy to be kept.
+    Dropped,
+}
+
+impl CoverCopy {
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+    fn new(max: Option<u32>) -> Self {
+        Self {
+            max,
+            bytes: 0,
+            problems: 0,
+            made: Default::default(),
+        }
+    }
+
+    /// The parts of a split book after the first must not fail for their covers: room was made
+    /// for 16 MiB of them in all, whatever the number of parts.
+    fn take(&mut self, bytes: &[u8], first_part: bool) -> Result<Cover> {
+        let (reduced, unreadable) = match self.max {
+            Some(max) => {
+                // Every part has the same pictures.
+                let made = self.made.entry(blake3::hash(bytes));
+                let made = made.or_insert_with(|| crate::covers::picture::reduce(bytes, max).ok());
+                (made.clone().flatten(), made.is_none())
+            }
+            None => (None, false),
+        };
+        let size = reduced.as_ref().map_or(bytes.len(), Vec::len);
+        let fits = self.bytes.saturating_add(size) <= Self::MAX_BYTES;
+        ensure!(
+            fits || self.max.is_some() || !first_part,
+            "Attached artwork exceeds 16 MiB bound"
+        );
+        if first_part && (unreadable || !fits) {
+            self.problems += 1;
+        }
+        if !fits {
+            return Ok(Cover::Dropped);
+        }
+        self.bytes += size;
+        Ok(reduced.map_or(Cover::Unchanged, Cover::Reduced))
+    }
+}
+
+fn prefixed_wave_tags(
+    input: &Path,
+    prefix_bytes: u64,
+    covers: &mut CoverCopy,
+) -> Result<id3::Tag> {
     use id3::TagLike;
-    let mut tags = crate::sync_tags::prefixed_wave_tags(input, prefix_bytes)?;
+    let mut tags = if covers.max.is_some() {
+        // Covers are reduced below: what remains is measured when it is written.
+        let limit = 4 * CoverCopy::MAX_BYTES as u64;
+        crate::sync_tags::prefixed_wave_tags_within(input, prefix_bytes, limit)?
+    } else {
+        crate::sync_tags::prefixed_wave_tags(input, prefix_bytes)?
+    };
     ensure!(
         tags.chapters()
             .all(|chapter| chapter.start_offset == u32::MAX && chapter.end_offset == u32::MAX),
@@ -524,6 +594,21 @@ fn prefixed_wave_tags(input: &Path, prefix_bytes: u64) -> Result<id3::Tag> {
     // These indexes refer to the original compressed bytes, which encoding replaces.
     for id in ["MLLT", "SEEK", "ASPI", "RBUF"] {
         tags.remove(id);
+    }
+    if covers.max.is_some() {
+        let pictures: Vec<_> = tags.pictures().cloned().collect();
+        tags.remove_all_pictures();
+        for mut picture in pictures {
+            match covers.take(&picture.data, true)? {
+                Cover::Unchanged => {}
+                Cover::Reduced(small) => {
+                    picture.mime_type = "image/jpeg".into();
+                    picture.data = small;
+                }
+                Cover::Dropped => continue,
+            }
+            tags.add_frame(picture);
+        }
     }
     Ok(tags)
 }
@@ -568,6 +653,8 @@ pub struct EncodeReport {
     pub output_bytes: u64,
     pub recovery: RecoveryReport,
     pub chapters: Vec<EncodedChapter>,
+    /// Pictures that could not be made smaller, kept or left out.
+    pub cover_problems: u32,
 }
 
 #[derive(Debug)]
@@ -587,7 +674,7 @@ pub fn encode(
     cancelled: &AtomicBool,
     max_output: u64,
 ) -> Result<u64> {
-    encode_part(input, output, profile, cancelled, max_output, false)
+    encode_part(input, output, profile, cancelled, max_output, false, None)
         .map(|report| report.output_bytes)
 }
 
@@ -599,7 +686,7 @@ fn encode_with_report(
     cancelled: &AtomicBool,
     max_output: u64,
 ) -> Result<EncodeReport> {
-    encode_part(input, output, profile, cancelled, max_output, false)
+    encode_part(input, output, profile, cancelled, max_output, false, None)
 }
 
 pub fn encode_part(
@@ -609,6 +696,7 @@ pub fn encode_part(
     cancelled: &AtomicBool,
     max_output: u64,
     split_chapters: bool,
+    max_cover: Option<u32>,
 ) -> Result<EncodeReport> {
     let result = encode_inner(
         input,
@@ -617,6 +705,7 @@ pub fn encode_part(
         cancelled,
         max_output,
         split_chapters,
+        max_cover,
     );
     if result.is_err() {
         let _ = std::fs::remove_file(output);
@@ -672,6 +761,7 @@ fn encode_inner(
     cancelled: &AtomicBool,
     max_output: u64,
     split_chapters: bool,
+    max_cover: Option<u32>,
 ) -> Result<EncodeReport> {
     let target = resolve(profile)?;
     #[cfg(test)]
@@ -685,10 +775,11 @@ fn encode_inner(
     };
     check()?;
     let mut source = SourceDecoder::open(input)?;
+    let mut covers = CoverCopy::new(max_cover);
     let prefixed_tags = if target.muxer == "mp3" {
         source
             .skipped_id3_bytes()
-            .map(|offset| prefixed_wave_tags(input, offset))
+            .map(|offset| prefixed_wave_tags(input, offset, &mut covers))
             .transpose()
             .context("Cannot preserve original ID3 metadata")?
     } else {
@@ -817,6 +908,7 @@ fn encode_inner(
         sample,
         depth,
         profile,
+        covers: std::cell::RefCell::new(covers),
     };
     let chapter_starts = if split_chapters {
         source.chapter_starts()
@@ -958,6 +1050,7 @@ fn encode_inner(
         output_bytes,
         recovery: source_report.recovery,
         chapters,
+        cover_problems: settings.covers.borrow().problems,
     })
 }
 
@@ -998,6 +1091,7 @@ struct EncoderSettings<'a> {
     sample: ff::format::Sample,
     depth: u32,
     profile: &'a TranscodeProfile,
+    covers: std::cell::RefCell<CoverCopy>,
 }
 
 impl EncoderSettings<'_> {
@@ -1008,7 +1102,7 @@ impl EncoderSettings<'_> {
         ictx: &format::context::Input,
         input_index: usize,
         title: Option<&str>,
-        include_artwork: bool,
+        first_part: bool,
     ) -> Result<PieceEncoder<'_>> {
         let Self {
             target,
@@ -1018,17 +1112,12 @@ impl EncoderSettings<'_> {
             sample,
             depth,
             profile,
+            covers,
         } = self;
         let (encoder_codec, rate, layout, sample, depth) =
             (*encoder_codec, *rate, *layout, *sample, *depth);
-        let copy_tag =
-            |key: &str| include_artwork || !key.eq_ignore_ascii_case("METADATA_BLOCK_PICTURE");
         let stream = ictx.stream(input_index).unwrap();
-        let input_metadata: ff::Dictionary<'_> = stream
-            .metadata()
-            .iter()
-            .filter(|(key, _)| copy_tag(key))
-            .collect();
+        let input_metadata: ff::Dictionary<'_> = stream.metadata().iter().collect();
         let file = std::fs::File::create(output)?;
         let io = format::context::StreamIo::from_write_seek(CappedFile {
             file,
@@ -1074,23 +1163,16 @@ impl EncoderSettings<'_> {
             stream.set_metadata(input_metadata.clone());
         }
         let mut artwork = Vec::new();
-        let mut artwork_bytes = 0usize;
-        let mut metadata: ff::Dictionary<'_> = ictx
-            .metadata()
-            .iter()
-            .filter(|(key, _)| copy_tag(key))
-            .collect();
+        let mut metadata: ff::Dictionary<'_> = ictx.metadata().iter().collect();
         for (key, value) in input_metadata.iter() {
             if metadata.get(key).is_none() {
                 metadata.set(key, value);
             }
         }
-        if include_artwork
-            && matches!(
-                target.muxer,
-                "mp3" | "flac" | "ipod" | "mp4" | "ogg" | "opus"
-            )
-        {
+        if matches!(
+            target.muxer,
+            "mp3" | "flac" | "ipod" | "mp4" | "ogg" | "opus"
+        ) {
             for stream in ictx.streams() {
                 if !stream
                     .disposition()
@@ -1103,12 +1185,19 @@ impl EncoderSettings<'_> {
                     ff::ffi::av_packet_ref(packet.as_mut_ptr(), &(*stream.as_ptr()).attached_pic)
                 };
                 ensure!(copied >= 0, "Cannot copy attached artwork");
+                let mut reduced = false;
                 if let Some(bytes) = packet.data() {
-                    artwork_bytes = artwork_bytes.saturating_add(bytes.len());
-                    ensure!(
-                        artwork_bytes <= 16 * 1024 * 1024,
-                        "Attached artwork exceeds 16 MiB bound"
-                    );
+                    match covers.borrow_mut().take(bytes, first_part)? {
+                        Cover::Unchanged => {}
+                        Cover::Reduced(small) => {
+                            packet = ff::Packet::copy(&small);
+                            packet.set_flags(codec::packet::Flags::KEY);
+                            reduced = true;
+                        }
+                        Cover::Dropped => continue,
+                    }
+                }
+                if let Some(bytes) = packet.data() {
                     if matches!(target.muxer, "ogg" | "opus") {
                         let description = stream.metadata().get("title").unwrap_or("").to_string();
                         let comment = picture_comment(bytes, &description)?;
@@ -1135,6 +1224,9 @@ impl EncoderSettings<'_> {
                 unsafe {
                     (*out.as_mut_ptr()).disposition = ff::ffi::AV_DISPOSITION_ATTACHED_PIC;
                     (*out.parameters().as_mut_ptr()).codec_tag = 0;
+                    if reduced {
+                        (*out.parameters().as_mut_ptr()).codec_id = codec::Id::MJPEG.into();
+                    }
                 }
                 if let Some((width, height)) = packet.data().and_then(picture_dimensions) {
                     unsafe {
@@ -1348,6 +1440,10 @@ pub(crate) mod tests {
         assert_eq!(metadata["fields"]["MaxAudioChannels"]["max"], 32);
         assert_eq!(metadata["codecs"]["opus"]["sampleRateMin"], 48000);
         assert_eq!(metadata["codecs"]["flac"]["bitDepthMin"], 16);
+        assert_eq!(
+            metadata["covers"],
+            serde_json::json!({"sizes":[128,256,512,1024],"converting":128,"originals":0,"thumbnail":512})
+        );
         let floor = metadata["codecs"]["aac"]["sampleRateMin"].as_u64().unwrap();
         assert!(floor > 48 && floor <= 48000);
         for (field, maximum) in [
@@ -1449,7 +1545,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let cancelled = AtomicBool::new(false);
-        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true).unwrap();
+        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true, None).unwrap();
         assert_eq!(report.chapters.len(), 2);
         let covers = |path: &Path| {
             format::input(path)
@@ -1463,7 +1559,7 @@ pub(crate) mod tests {
                 .count()
         };
         assert_eq!(covers(&report.chapters[0].path), 1);
-        assert_eq!(covers(&report.chapters[1].path), 0);
+        assert_eq!(covers(&report.chapters[1].path), 1);
 
         let cap = report
             .chapters
@@ -1471,7 +1567,7 @@ pub(crate) mod tests {
             .map(|chapter| chapter.size)
             .max()
             .unwrap();
-        assert!(encode_part(&input, &output, &profile, &cancelled, cap, true).is_err());
+        assert!(encode_part(&input, &output, &profile, &cancelled, cap, true, None).is_err());
         drop(report);
         assert_eq!(
             std::fs::read_dir(dir.path()).unwrap().count(),
@@ -1489,7 +1585,7 @@ pub(crate) mod tests {
                 .chapter_starts()
                 .is_empty()
         );
-        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true).unwrap();
+        let report = encode_part(&input, &output, &profile, &cancelled, 1_000_000, true, None).unwrap();
         assert!(report.chapters.is_empty());
         assert_eq!(covers(&output), 1);
         let duration = |path| {
@@ -2398,6 +2494,160 @@ pub(crate) mod tests {
             })
             .is_err()
         );
+    }
+
+    fn encode_covers(
+        input: &Path,
+        (container, codec): (&str, &str),
+        max_cover: Option<u32>,
+    ) -> Result<(u32, Option<String>, Vec<Vec<u8>>)> {
+        let output = input.with_extension("out");
+        let profile = TranscodeProfile {
+            container: Some(container.into()),
+            audio_codec: Some(codec.into()),
+            max_bitrate_kbps: Some(128),
+            ..Default::default()
+        };
+        let report = encode_part(
+            input,
+            &output,
+            &profile,
+            &AtomicBool::new(false),
+            64 * 1024 * 1024,
+            false,
+            max_cover,
+        )?;
+        let context = format::input(&output)?;
+        let audio = context.streams().best(media::Type::Audio).unwrap();
+        let title = context
+            .metadata()
+            .get("title")
+            .map(str::to_string)
+            .or_else(|| audio.metadata().get("title").map(str::to_string));
+        let mut covers = Vec::new();
+        for stream in context.streams() {
+            let attached = format::stream::Disposition::ATTACHED_PIC;
+            if stream.disposition().contains(attached) {
+                let bytes = unsafe {
+                    let packet = &(*stream.as_ptr()).attached_pic;
+                    std::slice::from_raw_parts(packet.data, packet.size as usize)
+                };
+                covers.push(bytes.to_vec());
+            }
+        }
+        Ok((report.cover_problems, title, covers))
+    }
+
+    fn tagged_mp3(dir: &Path, cover: &[u8]) -> std::path::PathBuf {
+        crate::covers::embedded::tests::tagged(dir, "mp3-v24", cover)
+    }
+
+    const OUTPUTS: [(&str, &str); 6] = [
+        ("mp3", "mp3"),
+        ("flac", "flac"),
+        ("m4a", "aac"),
+        ("m4a", "alac"),
+        ("ogg", "vorbis"),
+        ("opus", "opus"),
+    ];
+
+    #[test]
+    fn encoding_reduces_covers() {
+        use crate::covers::embedded::tests::{image, tagged};
+        let dir = tempfile::tempdir().unwrap();
+        let cover = image(600, 600, image::ImageFormat::Png);
+        // An MP3 tag before a WAV file: its tags take another way to the output.
+        let wave = dir.path().join("wave");
+        wav(&wave, 1);
+        let prefixed = dir.path().join("prefixed");
+        let tag = std::fs::read(tagged_mp3(dir.path(), &cover)).unwrap();
+        let length = id3::Tag::skip(&mut std::io::Cursor::new(&tag)).map(|_| {
+            let size = tag[6..10].iter().fold(0, |n, b| (n << 7) | usize::from(*b));
+            size + 10
+        });
+        let wave = std::fs::read(wave).unwrap();
+        std::fs::write(&prefixed, [&tag[..length.unwrap()], &wave].concat()).unwrap();
+        let sources = [
+            tagged_mp3(dir.path(), &cover),
+            tagged(dir.path(), "vorbis", &cover),
+            tagged(dir.path(), "flac", &cover),
+        ];
+        let cases = sources
+            .iter()
+            .flat_map(|source| OUTPUTS.map(|output| (source, output)))
+            .chain([(&prefixed, OUTPUTS[0])]);
+        for (source, output) in cases {
+            let (problems, title, covers) = encode_covers(source, output, Some(128))
+                .unwrap_or_else(|error| panic!("{source:?} {output:?}: {error:#}"));
+            assert_eq!(problems, 0);
+            assert_eq!(title.as_deref(), Some("Été"), "{source:?} {output:?}");
+            assert_eq!(covers.len(), 1, "{source:?} {output:?}");
+            assert!(covers[0].starts_with(&[0xff, 0xd8]), "{source:?} {output:?}");
+            let small = image::load_from_memory(&covers[0]).unwrap();
+            assert_eq!((small.width(), small.height()), (128, 128));
+            let (_, _, covers) = encode_covers(source, output, None).unwrap();
+            assert!(covers[0] == cover, "{source:?} {output:?}");
+        }
+    }
+
+    #[test]
+    fn encoding_survives_covers_over_16_mib() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cover = crate::covers::embedded::tests::image(300, 300, image::ImageFormat::Png);
+        cover.resize(17 * 1024 * 1024, 0);
+        let source = tagged_mp3(dir.path(), &cover);
+        let (problems, _, covers) = encode_covers(&source, OUTPUTS[0], Some(128)).unwrap();
+        assert_eq!((problems, covers.len()), (0, 1));
+        assert!(covers[0].len() < 100_000);
+        let error = format!("{:#}", encode_covers(&source, OUTPUTS[0], None).unwrap_err());
+        assert!(error.contains("16 MiB"), "{error}");
+    }
+
+    #[test]
+    fn covers_of_a_split_book_stay_within_their_bound() {
+        use crate::covers::embedded::tests::{image, tagged};
+        let dir = tempfile::tempdir().unwrap();
+        // Two of them exceed 16 MiB, for which room was made on the computer.
+        let mut cover = image(600, 600, image::ImageFormat::Png);
+        cover.resize(9 * 1024 * 1024, 0);
+        let input = tagged(dir.path(), "m4b-chapters", &cover);
+        let profile = TranscodeProfile {
+            container: Some("mp3".into()),
+            audio_codec: Some("mp3".into()),
+            ..Default::default()
+        };
+        for (max, expected) in [(None, [1, 0]), (Some(128), [1, 1])] {
+            let report = encode_part(
+                &input,
+                &dir.path().join("out"),
+                &profile,
+                &AtomicBool::new(false),
+                24 * 1024 * 1024,
+                true,
+                max,
+            )
+            .unwrap();
+            let found: Vec<_> = (report.chapters.iter())
+                .map(|part| id3::Tag::read_from_path(&part.path).unwrap().pictures().count())
+                .collect();
+            assert_eq!(found, expected, "{max:?}");
+            assert_eq!(report.cover_problems, 0);
+        }
+    }
+
+    #[test]
+    fn encoding_drops_only_what_cannot_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut broken = crate::covers::embedded::tests::image(600, 600, image::ImageFormat::Png);
+        broken.truncate(1024);
+        let source = tagged_mp3(dir.path(), &broken);
+        let (problems, _, covers) = encode_covers(&source, OUTPUTS[0], Some(128)).unwrap();
+        assert_eq!(problems, 1);
+        assert!(covers == [broken.clone()]);
+        broken.resize(17 * 1024 * 1024, 0);
+        let source = tagged_mp3(dir.path(), &broken);
+        let (problems, _, covers) = encode_covers(&source, OUTPUTS[0], Some(128)).unwrap();
+        assert_eq!((problems, covers.len()), (1, 0));
     }
 
     #[test]

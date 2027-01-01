@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn compressed_manifest_migrates_legacy_only_after_verified_write() {
+async fn compressed_manifest_rejects_legacy_only_and_preserves_existing_file() {
     let dir = tempdir().unwrap();
     let mut manifest = make_manifest("compressed-migration", "Été 🎵");
     manifest.dirty = true;
@@ -11,11 +11,12 @@ async fn compressed_manifest_migrates_legacy_only_after_verified_write() {
         serde_json::to_vec_pretty(&manifest).unwrap(),
     )
     .unwrap();
+    assert!(DeviceProber::probe(dir.path()).await.unwrap_err().is::<LegacyManifestUnsupported>());
     write_manifest(msc(dir.path()), &manifest).await.unwrap();
     let bytes = std::fs::read(dir.path().join(".hifimule.json.zst"))
         .expect("compressed manifest must be written");
     assert_eq!(&bytes[..4], &[0x28, 0xb5, 0x2f, 0xfd]);
-    assert!(!dir.path().join(".hifimule.json").exists());
+    assert!(dir.path().join(".hifimule.json").exists());
     let loaded = DeviceProber::probe(dir.path()).await.unwrap().unwrap();
     assert_eq!(
         serde_json::to_value(loaded).unwrap(),
@@ -43,102 +44,50 @@ async fn compressed_manifest_corruption_never_falls_back_to_legacy() {
 }
 
 #[tokio::test]
-async fn compressed_mtp_cache_authority_handles_both_physical_and_portable_identities() {
-    for identity in ["physical", "portable"] {
-        for compressed_cache in [false, true] {
-            let dir = tempdir().unwrap();
-            let cache_dir = tempdir().unwrap();
-            let mirror = make_manifest("portable", "Clean mirror");
-            write_manifest(msc(dir.path()), &mirror).await.unwrap();
-            let mut authoritative = mirror.clone();
-            authoritative.dirty = true;
-            authoritative.pending_item_ids = vec!["recovery".into()];
-            let path = cache_dir.path().join(format!("{identity}.json.zst"));
-            let actual_path = if compressed_cache {
-                path.clone()
-            } else {
-                path.with_extension("")
-            };
-            let data = if compressed_cache {
-                manifest_codec::encode(&authoritative).unwrap()
-            } else {
-                serde_json::to_vec(&authoritative).unwrap()
-            };
-            std::fs::write(&actual_path, data).unwrap();
-            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-            assert!(
-                emit_mtp_probe_event_with_cache_path(
-                    &tx,
-                    1,
-                    PathBuf::from("mtp://physical"),
-                    "physical",
-                    dummy_mtp_device_info("physical"),
-                    "MTP".into(),
-                    msc(dir.path()),
-                    |id| Ok(cache_dir.path().join(format!("{id}.json.zst")))
-                )
-                .await
-            );
-            let DeviceEvent::Detected { manifest, .. } = rx.recv().await.unwrap() else {
-                panic!("expected detected device")
-            };
-            assert!(manifest.dirty);
-            assert_eq!(manifest.pending_item_ids, ["recovery"]);
-            // A corrupt authoritative compressed copy blocks both the mirror and
-            // the valid legacy copy, regardless of which identity maps to it.
-            std::fs::write(&path, b"corrupt").unwrap();
-            std::fs::write(
-                path.with_extension(""),
-                serde_json::to_vec(&mirror).unwrap(),
+async fn mtp_rejects_legacy_only_storage_or_cache() {
+    for legacy_on_device in [false, true] {
+        let device = tempdir().unwrap();
+        let cache = tempdir().unwrap();
+        let legacy = if legacy_on_device {
+            device.path().join(LEGACY_MANIFEST_NAME)
+        } else {
+            cache.path().join("physical.json")
+        };
+        fs::write(&legacy, b"{}").unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        assert!(
+            !emit_mtp_probe_event_with_cache_path(
+                &tx,
+                1,
+                PathBuf::from("mtp://physical"),
+                "physical",
+                dummy_mtp_device_info("physical"),
+                "MTP".into(),
+                msc(device.path()),
+                |id| Ok(cache.path().join(format!("{id}.json.zst"))),
             )
-            .unwrap();
-            assert!(
-                !emit_mtp_probe_event_with_cache_path(
-                    &tx,
-                    2,
-                    PathBuf::from("mtp://physical"),
-                    "physical",
-                    dummy_mtp_device_info("physical"),
-                    "MTP".into(),
-                    msc(dir.path()),
-                    |id| Ok(cache_dir.path().join(format!("{id}.json.zst")))
-                )
-                .await
-            );
-            assert!(matches!(
-                rx.recv().await.unwrap(),
-                DeviceEvent::DiscoveryFailed {
-                    code: "DEVICE_READ_FAILED",
-                    ..
-                }
-            ));
-        }
+            .await
+        );
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            DeviceEvent::DiscoveryFailed { code: LEGACY_MANIFEST_UNSUPPORTED, .. }
+        ));
+        assert_eq!(fs::read(&legacy).unwrap(), b"{}");
     }
 }
 
 #[tokio::test]
-async fn compressed_mtp_portable_cache_overrides_physical_identity_cache_and_fails_closed() {
-    for physical_compressed in [false, true] {
+async fn compressed_mtp_cache_authority_handles_both_physical_and_portable_identities() {
+    for identity in ["physical", "portable"] {
         let dir = tempdir().unwrap();
         let cache_dir = tempdir().unwrap();
-        let physical = cache_dir.path().join("physical.json.zst");
-        let portable = cache_dir.path().join("portable.json.zst");
-        let old = make_manifest("portable", "Old physical identity cache");
-        let path = if physical_compressed {
-            physical.clone()
-        } else {
-            physical.with_extension("")
-        };
-        let bytes = if physical_compressed {
-            manifest_codec::encode(&old).unwrap()
-        } else {
-            serde_json::to_vec(&old).unwrap()
-        };
-        std::fs::write(path, bytes).unwrap();
-        let mut latest = old.clone();
-        latest.dirty = true;
-        latest.pending_item_ids = vec!["unfinished".into()];
-        std::fs::write(&portable, manifest_codec::encode(&latest).unwrap()).unwrap();
+        let mirror = make_manifest("portable", "Clean mirror");
+        write_manifest(msc(dir.path()), &mirror).await.unwrap();
+        let mut authoritative = mirror.clone();
+        authoritative.dirty = true;
+        authoritative.pending_item_ids = vec!["recovery".into()];
+        let path = cache_dir.path().join(format!("{identity}.json.zst"));
+        std::fs::write(&path, manifest_codec::encode(&authoritative).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         assert!(
             emit_mtp_probe_event_with_cache_path(
@@ -154,17 +103,16 @@ async fn compressed_mtp_portable_cache_overrides_physical_identity_cache_and_fai
             .await
         );
         let DeviceEvent::Detected { manifest, .. } = rx.recv().await.unwrap() else {
-            panic!("expected detected")
+            panic!("expected detected device")
         };
-        assert!(
-            manifest.dirty,
-            "portable identity is the cache used by all manifest updates"
-        );
-        assert_eq!(manifest.pending_item_ids, ["unfinished"]);
-        std::fs::write(&portable, b"corrupt authoritative portable cache").unwrap();
+        assert!(manifest.dirty);
+        assert_eq!(manifest.pending_item_ids, ["recovery"]);
+        // A corrupt authoritative compressed copy blocks both the mirror and
+        // the valid legacy copy, regardless of which identity maps to it.
+        std::fs::write(&path, b"corrupt").unwrap();
         std::fs::write(
-            portable.with_extension(""),
-            serde_json::to_vec(&old).unwrap(),
+            path.with_extension(""),
+            serde_json::to_vec(&mirror).unwrap(),
         )
         .unwrap();
         assert!(
@@ -188,6 +136,68 @@ async fn compressed_mtp_portable_cache_overrides_physical_identity_cache_and_fai
             }
         ));
     }
+}
+
+#[tokio::test]
+async fn compressed_mtp_portable_cache_overrides_physical_identity_cache_and_fails_closed() {
+    let dir = tempdir().unwrap();
+    let cache_dir = tempdir().unwrap();
+    let physical = cache_dir.path().join("physical.json.zst");
+    let portable = cache_dir.path().join("portable.json.zst");
+    let old = make_manifest("portable", "Old physical identity cache");
+    std::fs::write(&physical, manifest_codec::encode(&old).unwrap()).unwrap();
+    let mut latest = old.clone();
+    latest.dirty = true;
+    latest.pending_item_ids = vec!["unfinished".into()];
+    std::fs::write(&portable, manifest_codec::encode(&latest).unwrap()).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    assert!(
+        emit_mtp_probe_event_with_cache_path(
+            &tx,
+            1,
+            PathBuf::from("mtp://physical"),
+            "physical",
+            dummy_mtp_device_info("physical"),
+            "MTP".into(),
+            msc(dir.path()),
+            |id| Ok(cache_dir.path().join(format!("{id}.json.zst")))
+        )
+        .await
+    );
+    let DeviceEvent::Detected { manifest, .. } = rx.recv().await.unwrap() else {
+        panic!("expected detected")
+    };
+    assert!(
+        manifest.dirty,
+        "portable identity is the cache used by all manifest updates"
+    );
+    assert_eq!(manifest.pending_item_ids, ["unfinished"]);
+    std::fs::write(&portable, b"corrupt authoritative portable cache").unwrap();
+    std::fs::write(
+        portable.with_extension(""),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        !emit_mtp_probe_event_with_cache_path(
+            &tx,
+            2,
+            PathBuf::from("mtp://physical"),
+            "physical",
+            dummy_mtp_device_info("physical"),
+            "MTP".into(),
+            msc(dir.path()),
+            |id| Ok(cache_dir.path().join(format!("{id}.json.zst")))
+        )
+        .await
+    );
+    assert!(matches!(
+        rx.recv().await.unwrap(),
+        DeviceEvent::DiscoveryFailed {
+            code: "DEVICE_READ_FAILED",
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
@@ -260,34 +270,7 @@ fn manifest_cache_identity_validation_preserves_platform_names_and_rejects_trave
 }
 
 #[tokio::test]
-async fn compressed_manifest_failed_write_preserves_legacy_and_reports_cleanup_failure() {
-    let dir = tempdir().unwrap();
-    let legacy = dir.path().join(".hifimule.json");
-    let manifest = make_manifest("migration-failure", "Recovery");
-    let before = serde_json::to_vec(&manifest).unwrap();
-    std::fs::write(&legacy, &before).unwrap();
-    std::fs::create_dir(dir.path().join(".hifimule.json.zst")).unwrap();
-    assert!(write_manifest(msc(dir.path()), &manifest).await.is_err());
-    assert_eq!(std::fs::read(&legacy).unwrap(), before);
-    std::fs::remove_dir(dir.path().join(".hifimule.json.zst")).unwrap();
-    std::fs::remove_file(&legacy).unwrap();
-    std::fs::create_dir(&legacy).unwrap();
-    assert!(
-        write_manifest(msc(dir.path()), &manifest).await.is_err(),
-        "cleanup failures must be surfaced"
-    );
-    assert_eq!(
-        DeviceProber::probe(dir.path())
-            .await
-            .unwrap()
-            .unwrap()
-            .device_id,
-        manifest.device_id
-    );
-}
-
-#[tokio::test]
-async fn compressed_local_cache_migration_verifies_and_keeps_legacy_on_failed_commit() {
+async fn compressed_local_cache_preserves_old_file_on_success_and_failure() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("cache.json.zst");
     let legacy = path.with_extension("");
@@ -305,74 +288,11 @@ async fn compressed_local_cache_migration_verifies_and_keeps_legacy_on_failed_co
     persist_local_manifest_atomic(&path, &manifest)
         .await
         .unwrap();
-    assert!(!legacy.exists());
+    assert_eq!(std::fs::read(&legacy).unwrap(), before);
     assert_eq!(
         read_local_manifest(&path).await.unwrap().unwrap().device_id,
         manifest.device_id
     );
-}
-
-#[tokio::test]
-async fn compressed_cleanup_failure_keeps_clean_settings_and_basket_updates_clean() {
-    for basket in [false, true] {
-        let dir = tempdir().unwrap();
-        let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
-        let manifest = make_manifest("cleanup-clean", "MSC");
-        write_manifest(msc(dir.path()), &manifest).await.unwrap();
-        manager
-            .handle_device_detected(dir.path().to_path_buf(), manifest, msc(dir.path()))
-            .await
-            .unwrap();
-        std::fs::create_dir(dir.path().join(".hifimule.json")).unwrap();
-        assert!(manager.update_manifest_for_device("cleanup-clean", |m| {
-            if basket {
-                m.basket_items = serde_json::from_str(r#"[{"id":"album","name":"Album","type":"MusicAlbum","childCount":1,"sizeTicks":0,"sizeBytes":1}]"#).unwrap();
-            } else {
-                m.icon = Some("headphones".into());
-            }
-        }).await.is_err());
-        let memory = manager.get_current_device().await.unwrap();
-        let durable = DeviceProber::probe(dir.path()).await.unwrap().unwrap();
-        assert!(
-            !memory.dirty,
-            "ordinary clean updates must not invent recovery state"
-        );
-        assert!(
-            !durable.dirty,
-            "rediscovery must remain clean after cleanup failure"
-        );
-        assert!(memory.pending_item_ids.is_empty() && durable.pending_item_ids.is_empty());
-    }
-}
-
-#[tokio::test]
-async fn compressed_cleanup_failure_preserves_durable_dirty_recovery_after_clean_mutation() {
-    let dir = tempdir().unwrap();
-    let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
-    let mut manifest = make_manifest("cleanup-recovery", "MSC");
-    manifest.dirty = true;
-    manifest.pending_item_ids = vec!["unfinished".into()];
-    write_manifest(msc(dir.path()), &manifest).await.unwrap();
-    manager
-        .handle_device_detected(dir.path().to_path_buf(), manifest, msc(dir.path()))
-        .await
-        .unwrap();
-    std::fs::create_dir(dir.path().join(".hifimule.json")).unwrap();
-    assert!(
-        manager
-            .update_manifest_for_device("cleanup-recovery", |m| {
-                m.dirty = false;
-                m.pending_item_ids.clear();
-            })
-            .await
-            .is_err()
-    );
-    let durable = DeviceProber::probe(dir.path()).await.unwrap().unwrap();
-    assert!(
-        durable.dirty,
-        "post-commit cleanup failure must retain recovery evidence on authoritative storage"
-    );
-    assert_eq!(durable.pending_item_ids, ["unfinished"]);
 }
 
 #[derive(Debug)]
@@ -440,7 +360,7 @@ impl crate::device_io::DeviceIO for ManifestPublicationFaultIo {
 }
 
 #[tokio::test]
-async fn compressed_publication_verifies_bytes_and_durability_before_retiring_legacy() {
+async fn compressed_publication_checks_bytes_and_durability() {
     for corrupt in [true, false] {
         let dir = tempdir().unwrap();
         let manifest = make_manifest("verify-publication", "MSC");
@@ -455,7 +375,7 @@ async fn compressed_publication_verifies_bytes_and_durability_before_retiring_le
         });
         let error = write_manifest(io.clone(), &manifest)
             .await
-            .expect_err("reported write success must be verified before deleting legacy");
+            .expect_err("reported write success must be verified");
         assert_eq!(
             std::fs::read(dir.path().join(".hifimule.json")).unwrap(),
             legacy
@@ -470,21 +390,17 @@ async fn compressed_publication_verifies_bytes_and_durability_before_retiring_le
 
 #[tokio::test]
 async fn compressed_publication_uncertainty_preserves_dirty_recovery() {
-    for failure_call in [0, 1] {
+    for corrupt in [true, false] {
         let dir = tempdir().unwrap();
         let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
         let mut manifest = make_manifest("durability-recovery", "MSC");
         manifest.dirty = true;
         manifest.pending_item_ids = vec!["unfinished".into()];
-        std::fs::write(
-            dir.path().join(".hifimule.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        write_manifest(msc(dir.path()), &manifest).await.unwrap();
         let io: Arc<dyn crate::device_io::DeviceIO> = Arc::new(ManifestPublicationFaultIo {
             inner: msc(dir.path()),
-            corrupt_next_write: false.into(),
-            fail_sync_call: Some(failure_call),
+            corrupt_next_write: corrupt.into(),
+            fail_sync_call: (!corrupt).then_some(0),
             sync_calls: 0.into(),
             fail_listing: false,
         });
@@ -505,9 +421,6 @@ async fn compressed_publication_uncertainty_preserves_dirty_recovery() {
         let durable = DeviceProber::probe(dir.path()).await.unwrap().unwrap();
         assert!(memory.dirty && durable.dirty);
         assert_eq!(durable.pending_item_ids, ["unfinished"]);
-        if failure_call == 0 {
-            assert!(dir.path().join(".hifimule.json").exists());
-        }
     }
 }
 
@@ -548,7 +461,7 @@ fn compressed_codec_roundtrip_preserves_full_fields_order_duplicates_precision_a
     for manifest in [DeviceManifest::default(), full_field_codec_manifest()] {
         let bytes = manifest_codec::encode(&manifest).unwrap();
         assert!(bytes[4] & 4 != 0, "standard frame must carry checksum");
-        let decoded = manifest_codec::decode(&bytes, true).unwrap();
+        let decoded = manifest_codec::decode(&bytes).unwrap();
         assert_eq!(
             serde_json::to_value(decoded).unwrap(),
             serde_json::to_value(manifest).unwrap()
@@ -591,21 +504,21 @@ fn compressed_codec_rejects_bad_version_count_types_checksum_truncation_and_extr
         encoder.finish().unwrap()
     };
     wrapper["storageVersion"] = 2.into();
-    assert!(manifest_codec::decode(&frame(&wrapper), true).is_err());
+    assert!(manifest_codec::decode(&frame(&wrapper)).is_err());
     wrapper["storageVersion"] = 1.into();
     wrapper["syncedItems"]["count"] = 3.into();
-    assert!(manifest_codec::decode(&frame(&wrapper), true).is_err());
+    assert!(manifest_codec::decode(&frame(&wrapper)).is_err());
     wrapper["syncedItems"]["count"] = 2.into();
     wrapper["syncedItems"]["columns"]["sizeBytes"][0] = "invalid".into();
-    assert!(manifest_codec::decode(&frame(&wrapper), true).is_err());
+    assert!(manifest_codec::decode(&frame(&wrapper)).is_err());
     let mut corrupt = bytes.clone();
     let last = corrupt.len() - 1;
     corrupt[last] ^= 1;
-    assert!(manifest_codec::decode(&corrupt, true).is_err());
-    assert!(manifest_codec::decode(&bytes[..bytes.len() - 1], true).is_err());
-    assert!(manifest_codec::decode(&[bytes.clone(), bytes].concat(), true).is_err());
+    assert!(manifest_codec::decode(&corrupt).is_err());
+    assert!(manifest_codec::decode(&bytes[..bytes.len() - 1]).is_err());
+    assert!(manifest_codec::decode(&[bytes.clone(), bytes].concat()).is_err());
     let unchecked = zstd::stream::encode_all(raw.as_slice(), 9).unwrap();
-    assert!(manifest_codec::decode(&unchecked, true).is_err());
+    assert!(manifest_codec::decode(&unchecked).is_err());
 }
 
 #[test]
@@ -613,7 +526,7 @@ fn device_mode_defaults_when_absent_in_codec_roundtrip() {
     let mut manifest = make_manifest("mode-default", "Default Mode");
     manifest.mode = DeviceMode::Default;
     let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    let decoded = manifest_codec::decode(&bytes).unwrap();
     assert_eq!(decoded.mode, DeviceMode::Default);
 }
 
@@ -642,25 +555,11 @@ fn device_mode_legacy_rockbox_migration_in_compressed_codec() {
         })).unwrap();
         encoder.finish().unwrap()
     };
-    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    let decoded = manifest_codec::decode(&bytes).unwrap();
     assert_eq!(decoded.mode, DeviceMode::Rockbox);
     assert!(decoded.rockbox.enabled);
     assert_eq!(decoded.rockbox.format, "4.0");
     assert_eq!(decoded.rockbox.path_prefix, "/Music");
-}
-
-#[test]
-fn device_mode_legacy_rockbox_migration_in_uncompressed_codec() {
-    let legacy_json = serde_json::json!({
-        "device_id": "legacy-rb-plain",
-        "version": "1.0",
-        "rockbox": { "enabled": true, "importRatings": false, "format": "3.15", "pathPrefix": "/" }
-    });
-    let bytes = serde_json::to_vec(&legacy_json).unwrap();
-    let decoded = manifest_codec::decode(&bytes, false).unwrap();
-    assert_eq!(decoded.mode, DeviceMode::Rockbox);
-    assert!(decoded.rockbox.enabled);
-    assert_eq!(decoded.rockbox.format, "3.15");
 }
 
 #[test]
@@ -670,7 +569,7 @@ fn device_mode_explicit_mode_not_overridden_by_legacy_rockbox() {
     manifest.mode = DeviceMode::Apple;
     manifest.rockbox.enabled = true;
     let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    let decoded = manifest_codec::decode(&bytes).unwrap();
     assert_eq!(decoded.mode, DeviceMode::Apple);
 }
 
@@ -680,7 +579,7 @@ fn device_mode_roundtrips_all_variants_through_compressed_codec() {
         let mut manifest = make_manifest("mode-rt", "Roundtrip");
         manifest.mode = mode;
         let bytes = manifest_codec::encode(&manifest).unwrap();
-        let decoded = manifest_codec::decode(&bytes, true).unwrap();
+        let decoded = manifest_codec::decode(&bytes).unwrap();
         assert_eq!(decoded.mode, mode, "mode {mode:?} must round-trip");
     }
 }
@@ -692,7 +591,7 @@ fn device_mode_apple_rejection_path_stub() {
     let mut manifest = make_manifest("apple-stub", "Apple Stub");
     manifest.mode = DeviceMode::Apple;
     let bytes = manifest_codec::encode(&manifest).unwrap();
-    let decoded = manifest_codec::decode(&bytes, true).unwrap();
+    let decoded = manifest_codec::decode(&bytes).unwrap();
     assert_eq!(decoded.mode, DeviceMode::Apple);
 }
 
@@ -759,7 +658,7 @@ fn manifest_codec_benchmark_and_rust_fixtures() {
     let compressed = manifest_codec::encode(&manifest).unwrap();
     let compressed_encode_ms = start.elapsed().as_secs_f64() * 1000.0;
     let start = std::time::Instant::now();
-    let decoded = manifest_codec::decode(&compressed, true).unwrap();
+    let decoded = manifest_codec::decode(&compressed).unwrap();
     let compressed_decode_ms = start.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(
         serde_json::to_value(decoded).unwrap(),
@@ -1875,6 +1774,7 @@ async fn test_dirty_manifest_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2000,9 +1900,8 @@ async fn test_probe_no_manifest() {
 #[tokio::test]
 async fn test_probe_with_manifest() {
     let dir = tempdir().unwrap();
-    let manifest_path = dir.path().join(".hifimule.json");
     let manifest_json = r#"{"device_id": "test-device-123", "name": "My iPod", "version": "1.0"}"#;
-    fs::write(manifest_path, manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
 
     let res = DeviceProber::probe(dir.path()).await.unwrap();
     assert!(res.is_some());
@@ -2016,9 +1915,8 @@ async fn test_probe_with_manifest() {
 #[tokio::test]
 async fn test_probe_with_managed_paths() {
     let dir = tempdir().unwrap();
-    let manifest_path = dir.path().join(".hifimule.json");
     let manifest_json = r#"{"device_id": "test-device-123", "name": "My iPod", "version": "1.0", "managed_paths": ["Music", "Podcasts"]}"#;
-    fs::write(manifest_path, manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
 
     let res = DeviceProber::probe(dir.path()).await.unwrap();
     assert!(res.is_some());
@@ -2032,7 +1930,7 @@ async fn test_probe_with_managed_paths() {
 #[tokio::test]
 async fn test_probe_invalid_manifest() {
     let dir = tempdir().unwrap();
-    let manifest_path = dir.path().join(".hifimule.json");
+    let manifest_path = dir.path().join(".hifimule.json.zst");
     let manifest_json = r#"{"id": "test-device-123", "invalid": true"#; // Missing closing brace
     fs::write(manifest_path, manifest_json).unwrap();
 
@@ -2054,9 +1952,8 @@ async fn test_list_root_folders_mixed() {
     fs::write(root.join("file.txt"), "not a dir").unwrap();
 
     // Create manifest
-    let manifest_path = root.join(".hifimule.json");
     let manifest_json = r#"{"device_id": "test-id", "name": "Test Device", "version": "1.0", "managed_paths": ["Music"]}"#;
-    fs::write(manifest_path, manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
 
     let db = Arc::new(crate::db::Database::memory().unwrap());
     let manager = DeviceManager::new(db);
@@ -2091,9 +1988,8 @@ async fn test_list_root_folders_empty_device() {
     let root = dir.path();
 
     // Create manifest but no folders (only hidden/system entries)
-    let manifest_path = root.join(".hifimule.json");
     let manifest_json = r#"{"device_id": "empty-id", "name": "Empty Device", "version": "1.0"}"#;
-    fs::write(manifest_path, manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
 
     // Add a hidden folder and a file (should be skipped)
     fs::create_dir(root.join(".hidden")).unwrap();
@@ -2210,6 +2106,7 @@ async fn test_write_manifest_creates_files() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2263,6 +2160,7 @@ async fn test_write_manifest_overwrites_existing() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2307,6 +2205,7 @@ async fn test_write_manifest_overwrites_existing() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2368,6 +2267,7 @@ async fn test_get_discrepancies_missing_file() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2420,6 +2320,7 @@ async fn test_get_discrepancies_orphaned_file() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2450,6 +2351,37 @@ async fn test_get_discrepancies_orphaned_file() {
         discrepancies.orphaned[0].local_path,
         "Music/Rogue/Album/track.flac"
     );
+}
+
+#[tokio::test]
+async fn discrepancies_with_empty_music_folder_inspect_the_whole_device() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("Artist/Album")).unwrap();
+    fs::create_dir_all(root.join("DCIM")).unwrap();
+    fs::create_dir_all(root.join(".Trashes")).unwrap();
+    fs::create_dir_all(root.join(".38 Special")).unwrap();
+    fs::write(root.join(".38 Special/dotted.flac"), b"audio").unwrap();
+    fs::write(root.join("Artist/Album/kept.flac"), b"audio").unwrap();
+    fs::write(root.join("Artist/Album/moved.flac"), b"audio").unwrap();
+    fs::write(root.join("DCIM/photo.jpg"), b"photo").unwrap();
+    fs::write(root.join(".Trashes/trash.flac"), b"audio").unwrap();
+    let mut manifest = make_manifest("whole-device", "MSC");
+    manifest.managed_paths.clear();
+    manifest.synced_items = serde_json::from_str(r#"[
+        {"providerItemId":"kept","name":"Kept","localPath":"Artist/Album/kept.flac","sizeBytes":5,"syncedAt":"before"},
+        {"providerItemId":"dotted","name":"Dotted","localPath":".38 Special/dotted.flac","sizeBytes":5,"syncedAt":"before"},
+        {"providerItemId":"gone","name":"Gone","localPath":"Artist/Album/gone.flac","sizeBytes":5,"syncedAt":"before"}
+    ]"#).unwrap();
+    write_manifest(msc(root), &manifest).await.unwrap();
+    let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
+    manager.handle_device_detected(root.to_path_buf(), manifest, msc(root)).await.unwrap();
+
+    let found = manager.get_discrepancies().await.unwrap().unwrap();
+    let paths = |items: &[DiscrepancyItem]| items.iter().map(|i| i.local_path.clone()).collect::<Vec<_>>();
+    assert_eq!(paths(&found.missing), ["Artist/Album/gone.flac"]);
+    // Only music can be relinked; the user's other files are not HifiMule's concern.
+    assert_eq!(paths(&found.orphaned), ["Artist/Album/moved.flac"]);
 }
 
 #[tokio::test]
@@ -2493,6 +2425,7 @@ async fn test_get_discrepancies_no_issues() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2576,6 +2509,7 @@ async fn test_prune_items() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2645,6 +2579,7 @@ async fn test_relink_item() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2698,6 +2633,7 @@ async fn test_relink_item_path_traversal() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2739,6 +2675,7 @@ async fn test_clear_dirty_flag() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2791,6 +2728,7 @@ async fn test_clear_dirty_flag_with_orphaned_files() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2869,9 +2807,8 @@ async fn test_handle_device_removed_clears_unrecognized_path() {
 #[tokio::test]
 async fn test_handle_device_detected_clears_unrecognized_path() {
     let dir = tempdir().unwrap();
-    let manifest_path = dir.path().join(".hifimule.json");
     let manifest_json = r#"{"device_id": "dev-1", "name": "My Device", "version": "1.0"}"#;
-    fs::write(&manifest_path, manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
     let manifest: DeviceManifest = serde_json::from_str(manifest_json).unwrap();
 
     let db = Arc::new(crate::db::Database::memory().unwrap());
@@ -3293,7 +3230,7 @@ async fn test_handle_device_unrecognized_preserves_recognized_device() {
     // Other recognized devices may still be connected; only unrecognized_device_path is updated.
     let dir = tempdir().unwrap();
     let manifest_json = r#"{"device_id": "dev-1", "name": "My Device", "version": "1.0"}"#;
-    fs::write(dir.path().join(".hifimule.json"), manifest_json).unwrap();
+    write_manifest(msc(dir.path()), &serde_json::from_str(manifest_json).unwrap()).await.unwrap();
     let manifest: DeviceManifest = serde_json::from_str(manifest_json).unwrap();
 
     let db = Arc::new(crate::db::Database::memory().unwrap());
@@ -3696,6 +3633,7 @@ async fn test_save_basket_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3742,7 +3680,7 @@ async fn test_save_basket_roundtrip() {
 // ===== Story 2.3b Tests: Auto-Sync on Connect =====
 
 #[tokio::test]
-async fn test_handle_device_detected_syncs_auto_sync_manifest_to_db() {
+async fn test_handle_device_detected_preserves_local_auto_sync_setting() {
     let dir = tempdir().unwrap();
     let db = Arc::new(crate::db::Database::memory().unwrap());
     let device_id = "dev-auto-sync-detect";
@@ -3768,6 +3706,7 @@ async fn test_handle_device_detected_syncs_auto_sync_manifest_to_db() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3787,8 +3726,8 @@ async fn test_handle_device_detected_syncs_auto_sync_manifest_to_db() {
 
     let mapping = db.get_device_mapping(device_id).unwrap().unwrap();
     assert!(
-        mapping.auto_sync_on_connect,
-        "device detection must copy manifest auto_sync_on_connect into SQLite so UI state and auto-sync gating agree"
+        !mapping.auto_sync_on_connect,
+        "device detection must preserve the local auto-sync choice"
     );
 }
 
@@ -3819,6 +3758,7 @@ async fn test_auto_sync_on_connect_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3872,6 +3812,7 @@ fn make_manifest(device_id: &str, name: &str) -> DeviceManifest {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -4286,7 +4227,7 @@ async fn test_mtp_probe_read_failure_does_not_mark_known() {
 #[tokio::test]
 async fn test_mtp_probe_parse_failure_emits_retryable_issue() {
     let dir = tempdir().unwrap();
-    fs::write(dir.path().join(".hifimule.json"), b"not-json").unwrap();
+    fs::write(dir.path().join(".hifimule.json.zst"), b"not-zstd").unwrap();
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     let backend = msc(dir.path());
 
@@ -4531,6 +4472,7 @@ fn test_synced_item_provider_metadata_serializes_camel_case_and_builds_context()
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -5315,7 +5257,7 @@ async fn removed_sync_target_cannot_admit_new_operations() {
 
 #[tokio::test]
 async fn manifest_migration_regression_detection_persists_only_proven_alias_repair() {
-    for (history, dirty, pending, current, legacy) in [
+    for (history, dirty, pending, current) in [
         (Some("passthrough"), false, false),
         (Some("passthrough"), true, false),
         (Some("passthrough"), false, true),
@@ -5326,10 +5268,8 @@ async fn manifest_migration_regression_detection_persists_only_proven_alias_repa
     .into_iter()
     .flat_map(|(h, dirty, pending)| {
         [
-            (h, dirty, pending, None, false),
-            (h, dirty, pending, None, true),
-            (h, dirty, pending, Some("passthrough"), false),
-            (h, dirty, pending, Some("passthrough"), true),
+            (h, dirty, pending, None),
+            (h, dirty, pending, Some("passthrough")),
         ]
     }) {
         let dir = tempdir().unwrap();
@@ -5346,15 +5286,7 @@ async fn manifest_migration_regression_detection_persists_only_proven_alias_repa
                 "sizeBytes":1234,"syncedAt":"2026-10-11T00:00:00Z"}]"#,
         )
         .unwrap();
-        if legacy {
-            std::fs::write(
-                dir.path().join(".hifimule.json"),
-                serde_json::to_vec(&manifest).unwrap(),
-            )
-            .unwrap();
-        } else {
-            write_manifest(msc(dir.path()), &manifest).await.unwrap();
-        }
+        write_manifest(msc(dir.path()), &manifest).await.unwrap();
         let probed = DeviceProber::probe(dir.path()).await.unwrap().unwrap();
         let manager = DeviceManager::new(Arc::new(crate::db::Database::memory().unwrap()));
         manager
@@ -5676,7 +5608,7 @@ fn folder_artwork_legacy_defaults_and_compressed_ownership_roundtrip() {
     manifest.folder_artwork.enabled=true;
     manifest.folder_artwork_records.insert("Music/Artist/Album".into(), FolderArtworkRecord {
         source:Some(FolderArtworkSource {server_id:Some("source".into()),entity_id:"album".into(),artist:false,cover_id:Some("cover".into())}),
-        jpeg_hash:Some("hash".into()),native:std::collections::BTreeMap::from([("kde".into(),"token".into())]),
+        jpeg_hash:Some("hash".into()),native:std::collections::BTreeMap::from([("kde".into(),"token".into())]), max_size: None,
     });
     let decoded: DeviceManifest=manifest_codec::decode_test_manifest(&manifest_codec::encode(&manifest).unwrap()).unwrap();
     assert_eq!(decoded.folder_artwork,manifest.folder_artwork);
@@ -5724,7 +5656,7 @@ async fn shared_profile_audio_fingerprint_survives_offline_edits_and_compact_sto
         custom.device_profile.as_mut().unwrap()["MusicStreamingTranscodingBitrate"]=serde_json::json!(192000);
         custom=crate::transcoding::save_profile(&path,custom.clone(),Some(custom.revision),None).unwrap();
         let encoded=manifest_codec::encode(&manifest).unwrap();
-        let offline=manifest_codec::decode(&encoded, true).unwrap();
+        let offline=manifest_codec::decode(&encoded).unwrap();
         assert_eq!(offline.last_synced_audio_fingerprint,Some(original.clone()));
         assert!(offline.profile_snapshot_at(&path).needs_transcoding_profile_rewrite());
         // A failure/cancellation never calls completion: the last successful fingerprint remains authoritative.
@@ -5770,5 +5702,27 @@ fn rockbox_settings_survive_compressed_manifest_storage() {
     let mut manifest=super::DeviceManifest::default();
     manifest.rockbox=crate::rockbox::Settings{enabled:true,import_ratings:true,format:"3.15".into(),path_prefix:"/<HDD0>".into()};
     let bytes=super::manifest_codec::encode(&manifest).unwrap();
-    assert_eq!(super::manifest_codec::decode(&bytes,true).unwrap().rockbox,manifest.rockbox);
+    assert_eq!(super::manifest_codec::decode(&bytes).unwrap().rockbox,manifest.rockbox);
+}
+
+#[test]
+fn thumbnail_size_is_kept_outside_folder_artwork() {
+    let mut manifest = DeviceManifest {
+        device_id: "artwork".into(),
+        version: "1.0".into(),
+        folder_artwork: FolderArtwork { enabled: true },
+        ..Default::default()
+    };
+    assert_eq!(manifest.thumbnail_size(), 512);
+    let stored = serde_json::to_value(&manifest).unwrap();
+    assert!(stored.get("folderArtworkMaxSize").is_none());
+    manifest.folder_artwork_max_size = Some(128);
+    let stored = serde_json::to_value(&manifest).unwrap();
+    // An earlier version refuses a manifest with anything else in there.
+    assert_eq!(stored["folderArtwork"], serde_json::json!({"enabled": true}));
+    assert_eq!(stored["folderArtworkMaxSize"], 128);
+    let encoded = manifest_codec::encode(&manifest).unwrap();
+    let decoded: DeviceManifest = manifest_codec::decode_test_manifest(&encoded).unwrap();
+    assert_eq!(decoded.thumbnail_size(), 128);
+    assert_eq!(decoded.polling_metadata().thumbnail_size(), 128);
 }

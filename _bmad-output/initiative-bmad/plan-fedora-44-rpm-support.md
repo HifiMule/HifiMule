@@ -92,15 +92,15 @@ Quick review: 2 findings; 2 medium, 0 high, 0 low, 0 false, 0 maybe-false.
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/tauri-platform-config.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/run-tauri.test.mjs scripts/tests/linux-audio-runtime.test.mjs` — packaging and runtime regressions pass.
-- `rtk npm run build --prefix hifimule-ui` — TypeScript and frontend build pass.
-- `rtk npm run tauri --prefix hifimule-ui -- build --bundles rpm` — native RPM build succeeds when toolchain and dependencies are available.
+- `node --test scripts/tests/tauri-platform-config.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/run-tauri.test.mjs scripts/tests/linux-audio-runtime.test.mjs` — packaging and runtime regressions pass.
+- `npm run build --prefix hifimule-ui` — TypeScript and frontend build pass.
+- `npm run tauri --prefix hifimule-ui -- build --bundles rpm` — native RPM build succeeds when toolchain and dependencies are available.
 
 **Native checks:** Launch and menu reproduction on Fedora 44; extract RPM, inspect metadata and run the existing installed native closure verifier. Record environmental blockers explicitly.
 
 **2026-10-03 implementation evidence:**
 - Final packaging/runtime/menu suite: 68/68 pass. The standard command needs normal child-process access on this host; sandbox-only execution reports `EPERM` for Node/cc/pkg-config child processes.
-- `rtk node --test --test-isolation=none scripts/tests/context-menu-ui.test.mjs`: 3/3 pass for viewport/reveal/action, keyboard behavior, dismissal and replacement.
+- `node --test --test-isolation=none scripts/tests/context-menu-ui.test.mjs`: 3/3 pass for viewport/reveal/action, keyboard behavior, dismissal and replacement.
 - Frontend production build passes (existing Vite chunk warnings).
 - Native RPM build passes on Fedora 44 x86_64: `target/release/bundle/rpm/HifiMule-0.16.1-1.x86_64.rpm`, SHA-256 `f44707a7925f31bea2bff16ea26f47bf34a08be84c474ed895103a0279a07022`.
 - `rpm -qp --requires` confirms Fedora dependencies. `rpm -qpl` confirms UI/daemon, desktop launcher, icons, private libraries, manifest and notices. Extraction to `/tmp/hifimule-fedora-rpm-root` and the installed closure verifier pass with 25 libraries at `usr/lib/HifiMule/bundled-libs`.

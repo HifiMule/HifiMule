@@ -44,7 +44,7 @@ fn main() {
     }
     if target_os == "windows" {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../hifimule-ui/src-tauri/icons/icon.ico");
+        res.set_icon("../assets/icons/icon.ico");
         res.compile().expect("Failed to compile Windows resources");
     }
     if std::env::var("CARGO_CFG_UNIX").is_ok() {

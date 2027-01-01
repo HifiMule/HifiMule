@@ -196,14 +196,14 @@ No expected edits: playback audio engine, provider adapters/trait, physical mani
 Run focused tests first, then shared regressions:
 
 ```sh
-rtk npm run build:daemon -- test -p hifimule-daemon device::
-rtk npm run build:daemon -- test -p hifimule-daemon rpc::
-rtk npm run build:daemon -- test -p hifimule-daemon playback::
-rtk npm run build:daemon -- test -p hifimule-daemon
-rtk proxy node --test scripts/tests/playback-ui.test.mjs
-rtk npm --prefix hifimule-ui run build
-rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
-rtk git diff --check
+npm run build:daemon -- test -p hifimule-daemon device::
+npm run build:daemon -- test -p hifimule-daemon rpc::
+npm run build:daemon -- test -p hifimule-daemon playback::
+npm run build:daemon -- test -p hifimule-daemon
+node --test scripts/tests/playback-ui.test.mjs
+npm --prefix hifimule-ui run build
+python3 -m unittest discover -s scripts/tests -p 'test_playback_installed_evidence.py'
+git diff --check
 ```
 
 Use the controlled daemon build wrapper. A story-preparation document does not prove runtime or installed-platform acceptance; keep unrun rows unchecked.

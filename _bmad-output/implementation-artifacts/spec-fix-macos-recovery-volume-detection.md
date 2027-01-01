@@ -68,15 +68,15 @@ Respecting `nobrowse` intentionally also excludes user-created mounts explicitly
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon device::tests` — existing and new device tests pass on macOS.
-- `rtk cargo fmt --all -- --check` — no new formatting violations.
-- `rtk git diff --check` — no whitespace errors.
+- `cargo test -p hifimule-daemon device::tests` — existing and new device tests pass on macOS.
+- `cargo fmt --all -- --check` — no new formatting violations.
+- `git diff --check` — no whitespace errors.
 
 Record any environment or pre-existing build blockers separately. Live verification must only read mount metadata and enumerate candidate paths; it must not invoke initialization or run a daemon that could automatically synchronize attached devices.
 
 **Implementation results (2026-09-17):**
-- The raw Cargo test command is blocked by the repository build guard requiring controlled FFmpeg verification. The supported equivalent, `rtk npm run build:daemon -- test -p hifimule-daemon device::tests`, passed all 93 device tests on macOS, including four new mount-discovery regressions and existing boot-volume tests.
-- `rtk cargo fmt --all -- --check` and `rtk git diff --check` passed.
+- The raw Cargo test command is blocked by the repository build guard requiring controlled FFmpeg verification. The supported equivalent, `npm run build:daemon -- test -p hifimule-daemon device::tests`, passed all 93 device tests on macOS, including four new mount-discovery regressions and existing boot-volume tests.
+- `cargo fmt --all -- --check` and `git diff --check` passed.
 - Read-only `/sbin/mount` output still reports `/Volumes/Recovery` as APFS with `nobrowse`; the conditional live discovery regression passed. No initialization or daemon synchronization was invoked.
 - Existing unrelated dead-code warnings in API/vault code and a future-incompatibility warning for `block v0.1.6` remain.
 

@@ -172,7 +172,7 @@ pub async fn run_auto_fill(
             exclude_count,
         );
 
-        let page_text = {
+        let page: JellyfinItemsResponse = {
             let mut attempt = 0usize;
             loop {
                 let response = match client
@@ -203,7 +203,7 @@ pub async fn run_auto_fill(
                 };
                 let status = response.status();
                 if !status.is_success() {
-                    let body = response.text().await?;
+                    let body = crate::api::bounded_jellyfin_error(response).await.unwrap_or_default();
                     if status.is_server_error()
                         && let Some(&delay_ms) = PAGE_RETRY_DELAYS_MS.get(attempt)
                     {
@@ -229,10 +229,9 @@ pub async fn run_auto_fill(
                         body
                     ));
                 }
-                break response.text().await?;
+                break crate::api::bounded_jellyfin_json(response).await?;
             }
         };
-        let page: JellyfinItemsResponse = serde_json::from_str(&page_text)?;
 
         let fetched = page.items.len() as u32;
         let total = *total_record_count.get_or_insert(page.total_record_count);

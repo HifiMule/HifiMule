@@ -1,71 +1,42 @@
-# Debugging the HifiMule Daemon
+# Debugging HifiMule
 
-This guide provides several methods for debugging the `-daemon`.
+Commands to build and start everything are in the [Development Guide](docs/development-guide.md). To leave
+your own data alone, set `HIFIMULE_APP_DATA_DIR` to an absolute temporary folder in every terminal.
 
-## 1. VS Code Integrated Debugging (Recommended)
+## Daemon
 
-The project includes pre-configured launch targets in `.vscode/launch.json`. To use them:
-1. Open the **Run and Debug** view in VS Code (`Ctrl+Shift+D`).
-2. Select **Debug executable '-daemon'** from the dropdown.
-3. Press `F5` to start debugging.
-4. You can set breakpoints, inspect variables, and step through the code.
-
-> [!NOTE]
-> This uses `lldb` under the hood. Ensure you have the **C/C++** or **CodeLLDB** extension installed.
-
-## 2. Command Line Debugging
-
-You can run the daemon directly from your terminal to see logs and output.
-
-```powershell
-cargo run -p -daemon
+```bash
+npm run build:daemon -- run -p hifimule-daemon
 ```
 
-- **Logging**: The daemon currently uses `println!` and `eprintln!` for logging. These will appear directly in your terminal.
-- **Backtraces**: For detailed crash reports, run with:
-  ```powershell
-  $env:RUST_BACKTRACE=1; cargo run -p -daemon
-  ```
+Always go through `npm run build:daemon`: it prepares the audio libraries a plain `cargo run` would not find.
+Messages appear in the terminal. For the path of a crash, set `RUST_BACKTRACE=1`.
 
-## 3. Debugging via JSON-RPC
+To use a debugger, build with `npm run build:daemon -- build -p hifimule-daemon`, then attach it to the
+running `target/debug/hifimule-daemon`.
 
-The daemon runs a JSON-RPC server on `127.0.0.1:19140`. You can interact with it using `curl` or any HTTP client (like Postman or Thunder Client).
+Installed versions write `daemon.log` in the [data folder](docs/development-guide.md#configuration-files).
 
-### Example: Test Connection
-```powershell
-curl -X POST http://127.0.0.1:19140/ `
-  -H "Content-Type: application/json" `
-  -d '{
-    "jsonrpc": "2.0",
-    "method": "test_connection",
-    "params": {
-      "url": "http://your-jellyfin-url",
-      "token": "your-api-token"
-    },
-    "id": 1
-  }'
+## Interface
+
+```bash
+cargo run -p hifimule-cpui
 ```
 
-### Available RPC Methods:
-- `test_connection`: Validate Jellyfin server URL and API key.
-- `save_credentials`: Save credentials to local storage (`..json`).
-- `get_credentials`: Retrieve currently stored credentials.
+It needs a running daemon, or `hifimule-daemon` beside it in `target/debug`. To look at a screen without
+servers or devices, use the [made-up library](docs/development-guide.md#with-a-made-up-library). Its log is
+`ui.log`, on Windows and macOS.
 
-## 4. Running Tests
+Rust tests can drive any screen without a window, which is often the quickest way to reproduce a fault:
+see [Test the interface](docs/development-guide.md#test-the-interface).
 
-To run the unit tests for the daemon:
+## Calling the daemon by hand
 
-```powershell
-cargo test -p -daemon
+The daemon listens on a port of its own choice and wants a token. Both are in `runtime/owner.json` in the
+data folder. Treat the token as a secret.
+
+```bash
+curl -X POST http://127.0.0.1:<port>/ -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"daemon.health","params":{},"id":1}'
 ```
 
-Alternatively, use the VS Code target: **Debug unit tests in executable '-daemon'**.
-
-## 5. System Tray Icon
-
-In debug mode, the daemon still shows a system tray icon.
-- **Right-click** the icon to see options like **Open UI** and **Quit**.
-- **Hover** over the icon to see the current status (Idle, Syncing, Scanning, etc.).
-
-> [!TIP]
-> If you need more granular logging (e.g., DEBUG/TRACE levels), consider adding the `tracing` or `log` crate in a future PR.
+The methods are in [API Contracts](docs/api-contracts-hifimule-daemon.md).

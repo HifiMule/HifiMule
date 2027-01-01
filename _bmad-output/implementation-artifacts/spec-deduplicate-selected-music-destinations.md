@@ -59,7 +59,7 @@ context: []
 
 ## Verification
 
-Use `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`, relevant `rpc::tests`, and `rtk git diff --check`. Local mock HTTP/macOS tests may require the previously established sandbox escalation.
+Use `node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`, relevant `rpc::tests`, and `git diff --check`. Local mock HTTP/macOS tests may require the previously established sandbox escalation.
 
 ## Implementation Evidence
 
@@ -67,10 +67,10 @@ Use `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --
 - Resident roles are included in the ephemeral plan projection with a serde default. No persistent manifest or catalog schema changed. File inspection is deferred until an addition collides, avoiding an extra full-library metadata scan.
 - Skipped aliases resolve to the retained owner's path for playlist generation and do not become extra manifest owners or transferred bytes. Duplicate ownership is removed during successful checkpointing; scheduled alias deletion preserves retained music files. Removing all selections still deletes the single owned output normally.
 - Execution scenarios cover fresh duplicates plus a subsequent track, existing first owner with only the second ID added, Force alias-before-owner ordering, missing resident recovery, obsolete-alias deletion, only-alias selection, and final removal of all selections. Prepared-plan regressions cover normal, custom-folder and Force execution. Distinct downloaded bytes and different source duration deliberately test filename policy without assuming identical content.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`: 121 passed, 1 ignored.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon rpc::tests -- --test-threads=1`: 170 passed, 1 ignored.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon sync_plan::tests -- --test-threads=1`: 8 passed after adding the resident-role compatibility default.
-- `rtk git diff --check`: clean. Local HTTP/macOS tests ran with the established sandbox escalation.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon sync::tests -- --test-threads=1`: 121 passed, 1 ignored.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon rpc::tests -- --test-threads=1`: 170 passed, 1 ignored.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon sync_plan::tests -- --test-threads=1`: 8 passed after adding the resident-role compatibility default.
+- `git diff --check`: clean. Local HTTP/macOS tests ran with the established sandbox escalation.
 
 ## Confirmed Limits
 

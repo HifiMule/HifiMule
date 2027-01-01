@@ -71,8 +71,8 @@ The user approved the concrete four-part proposal before this specification was 
 ## Verification
 
 **Commands:**
-- `rtk proxy node --test scripts/tests/prepare-draft-release.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs` — all behavioral and workflow contract checks pass.
-- `rtk git diff --check` — no whitespace errors.
+- `node --test scripts/tests/prepare-draft-release.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs` — all behavioral and workflow contract checks pass.
+- `git diff --check` — no whitespace errors.
 - Validate YAML and embedded workflow expressions with available actionlint tooling; record any unavailable checks explicitly.
 
 Live cross-platform packaging remains a CI verification step after the change is pushed; local tests cannot reproduce GitHub token authorization.

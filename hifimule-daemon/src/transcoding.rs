@@ -1,5 +1,5 @@
 pub mod local;
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -28,10 +28,52 @@ pub struct DeviceProfileEntry {
     pub default_podcast_folder: Option<String>,
     #[serde(rename = "defaultFolderArtwork", default)]
     pub default_folder_artwork: bool,
+    /// Absent: `covers::DEFAULT_THUMBNAIL`.
+    #[serde(
+        rename = "defaultFolderArtworkMaxSize",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_folder_artwork_max_size: Option<u32>,
+    /// 0: covers are left alone. Absent: it depends on whether the profile converts.
+    /// Outside `deviceProfile`, so that it never asks for converted files to be made again.
+    #[serde(
+        rename = "embeddedCoverMaxSize",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub embedded_cover_max_size: Option<u32>,
     #[serde(rename = "deviceProfile")]
     pub device_profile: Option<Value>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+impl DeviceProfileEntry {
+    /// The largest side of a cover in audio files. None: covers are left alone.
+    pub fn cover_limit(&self) -> Option<u32> {
+        let converts = self
+            .device_profile
+            .as_ref()
+            .and_then(|profile| profile["TranscodingProfiles"].as_array())
+            .is_some_and(|targets| !targets.is_empty());
+        self.embedded_cover_max_size
+            .or(converts.then_some(crate::covers::DEFAULT_WHEN_CONVERTING))
+            .filter(|size| *size > 0)
+    }
+
+    fn validate_cover_sizes(&self) -> Result<()> {
+        let offered = |size: u32| crate::covers::SIZES.contains(&size);
+        ensure!(
+            self.embedded_cover_max_size
+                .is_none_or(|size| size == 0 || offered(size)),
+            "Maximum cover size must be 0, 128, 256, 512 or 1024"
+        );
+        ensure!(
+            self.default_folder_artwork_max_size.is_none_or(offered),
+            "Maximum thumbnail size must be 128, 256, 512 or 1024"
+        );
+        Ok(())
+    }
 }
 fn read_document(path: &Path) -> Result<Value> {
     let doc: Value = serde_json::from_slice(&std::fs::read(path)?).map_err(|e| {
@@ -63,6 +105,13 @@ fn read_document(path: &Path) -> Result<Value> {
     let mut ids = std::collections::HashSet::new();
     for profile in profiles {
         let entry: DeviceProfileEntry = serde_json::from_value(profile.clone())?;
+        entry
+            .default_rockbox
+            .validate()
+            .with_context(|| format!("Invalid Rockbox settings in profile {}", entry.id))?;
+        entry
+            .validate_cover_sizes()
+            .with_context(|| format!("Invalid cover size in profile {}", entry.id))?;
         ensure!(
             !entry.id.is_empty() && ids.insert(entry.id),
             "Duplicate or empty profile identity"
@@ -280,6 +329,7 @@ pub fn validate_entry(
         "Description is too long"
     );
     entry.default_rockbox.validate()?;
+    entry.validate_cover_sizes()?;
     for folder in [
         &entry.default_music_folder,
         &entry.default_playlist_folder,
@@ -444,6 +494,18 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
     #[test]
+    fn rejects_imported_profile_with_unknown_rockbox_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device-profiles.json");
+        let profiles = json!({"profiles":[{
+            "id": "imported", "name": "Imported", "description": "",
+            "defaultRockbox": { "format": "unsupported" }
+        }]});
+        std::fs::write(&path, profiles.to_string()).unwrap();
+        assert!(load_profiles(&path).is_err());
+        assert!(resolve_profile(&path, "imported").is_err());
+    }
+    #[test]
     fn revisions_immutability_clone_and_failed_validation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("profiles.json");
@@ -494,7 +556,73 @@ mod tests {
             assert_eq!(resolved.default_folder_artwork, explicit.is_none());
             let system = resolve_profile(&path, "system:rockbox-mp3-320").unwrap();
             assert!(system.default_folder_artwork);
+            assert!(!DEFAULTS.windows(7).any(|part| part == b"MaxSize"));
+            assert!(!std::fs::read_to_string(&path).unwrap().contains("ArtworkMaxSize"));
         }
+    }
+    #[test]
+    fn cover_limit_follows_conversion_unless_set() {
+        let defaults: Value = serde_json::from_slice(DEFAULTS).unwrap();
+        let entries: Vec<DeviceProfileEntry> =
+            serde_json::from_value(defaults["profiles"].clone()).unwrap();
+        for mut entry in entries {
+            let converts = entry.id != "passthrough";
+            assert_eq!(entry.cover_limit(), converts.then_some(128), "{}", entry.id);
+            entry.embedded_cover_max_size = Some(0);
+            assert_eq!(entry.cover_limit(), None, "{}", entry.id);
+            entry.embedded_cover_max_size = Some(512);
+            assert_eq!(entry.cover_limit(), Some(512), "{}", entry.id);
+        }
+    }
+    #[test]
+    fn cover_sizes_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        ensure_profiles_file_exists(&path, DEFAULTS).unwrap();
+        let system = resolve_profile(&path, "system:rockbox-mp3-320").unwrap();
+        for (field, value, valid) in [
+            ("embeddedCoverMaxSize", 200, false),
+            ("embeddedCoverMaxSize", 0, true),
+            ("embeddedCoverMaxSize", 1024, true),
+            ("defaultFolderArtworkMaxSize", 200, false),
+            ("defaultFolderArtworkMaxSize", 0, false),
+            ("defaultFolderArtworkMaxSize", 128, true),
+        ] {
+            let mut entry = serde_json::to_value(&system).unwrap();
+            entry[field] = json!(value);
+            let entry: DeviceProfileEntry = serde_json::from_value(entry).unwrap();
+            let saved = save_profile(&path, entry, None, Some(&system.id));
+            assert_eq!(saved.is_ok(), valid, "save {field} {value}");
+            let file = dir.path().join("read.json");
+            let profile = json!({"id":"mine","name":"Mine","description":"",field:value});
+            std::fs::write(&file, json!({"profiles":[profile]}).to_string()).unwrap();
+            assert_eq!(load_profiles(&file).is_ok(), valid, "read {field} {value}");
+        }
+    }
+    #[test]
+    fn cover_size_leaves_the_audio_fingerprint_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        ensure_profiles_file_exists(&path, DEFAULTS).unwrap();
+        let system = resolve_profile(&path, "system:rockbox-mp3-320").unwrap();
+        let mut entry = system.clone();
+        entry.embedded_cover_max_size = Some(256);
+        entry.default_folder_artwork_max_size = Some(1024);
+        let cloned = save_profile(&path, entry, None, Some(&system.id)).unwrap();
+        let mut renamed = cloned.clone();
+        renamed.name = "Renamed".into();
+        let saved = save_profile(&path, renamed, Some(cloned.revision), None).unwrap();
+        let mut read = resolve_profile(&path, &saved.id).unwrap();
+        assert_eq!(read.embedded_cover_max_size, Some(256));
+        assert_eq!(read.default_folder_artwork_max_size, Some(1024));
+        assert_eq!(
+            audio_fingerprint(read.device_profile.as_ref()),
+            audio_fingerprint(system.device_profile.as_ref())
+        );
+        read.embedded_cover_max_size = None;
+        let saved = save_profile(&path, read.clone(), Some(read.revision), None).unwrap();
+        assert_eq!(saved.cover_limit(), Some(128));
+        assert!(serde_json::to_value(&saved).unwrap().get("embeddedCoverMaxSize").is_none());
     }
     #[test]
     fn artwork_defaults_persist_clone_and_refresh_without_audio_changes() {

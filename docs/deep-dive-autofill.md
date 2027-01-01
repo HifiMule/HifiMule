@@ -1,7 +1,7 @@
 # Auto-Fill — Deep Dive Documentation
 
 **Generated:** 2026-06-15
-**Scope:** `hifimule-daemon/src/auto_fill/` + `hifimule-ui/src/{state/autoFill.ts, components/AutoFillPanel.ts}` (+ manifest / RPC / DB wiring)
+**Scope:** `hifimule-daemon/src/auto_fill/` + `hifimule-cpui/src/{state,screens,app}/autofill.rs` (+ manifest / RPC / DB wiring)
 **Workflow Mode:** Exhaustive Deep-Dive (configuration model, engine, discovery stages, quality/promotion modifiers, and builder UI)
 
 ---
@@ -37,14 +37,15 @@ The system has a strict architectural split that everything else hangs off of:
 | [device/mod.rs](../hifimule-daemon/src/device/mod.rs) | — | Manifest persistence: `AutoFillConfig`, `AutoFillPrefs`, resolver helpers |
 | [rpc.rs](../hifimule-daemon/src/rpc.rs) | — | RPC methods, sync-time budget resolution, slot expansion, clock/DB-counter threading |
 | [db.rs](../hifimule-daemon/src/db.rs) | — | `autofill_history`, `autofill_rotation`, `autofill_pity` tables + accessors |
-| [hifimule-ui/src/state/autoFill.ts](../hifimule-ui/src/state/autoFill.ts) | ~352 | TypeScript mirror of the serde contract; normalize/serialize |
-| [hifimule-ui/src/components/AutoFillPanel.ts](../hifimule-ui/src/components/AutoFillPanel.ts) | ~1,267 | Pipeline-builder modal UI |
+| [hifimule-cpui/src/state/autofill.rs](../hifimule-cpui/src/state/autofill.rs) | ~1,220 | The dialog's form: reads a stored pipeline, judges what is typed, writes it back |
+| [hifimule-cpui/src/screens/autofill.rs](../hifimule-cpui/src/screens/autofill.rs) | ~770 | Draws the dialog |
+| [hifimule-cpui/src/app/autofill.rs](../hifimule-cpui/src/app/autofill.rs) | ~190 | Opens, previews and saves it |
 
 ---
 
 ## 1. Where config lives & how it's keyed
 
-Config is stored in the device manifest (`.hifimule.json`, on the device), in
+Config is stored in the device manifest (`.hifimule.json.zst`, on the device), in
 [device/mod.rs:191](../hifimule-daemon/src/device/mod.rs#L191):
 
 - `AutoFillConfig.pipelines: HashMap<String, AutoFillPipeline>` — **one pipeline per portable
@@ -70,8 +71,8 @@ fallback when only one server is configured.
 ## 2. The pipeline model (`AutoFillPipeline`)
 
 Defined canonically in [pipeline.rs:54](../hifimule-daemon/src/auto_fill/pipeline.rs#L54) and
-mirrored **byte-for-byte** in TypeScript at
-[autoFill.ts:136](../hifimule-ui/src/state/autoFill.ts#L136). Every field carries
+read and written by the
+interface as JSON in [state/autofill.rs](../hifimule-cpui/src/state/autofill.rs). Every field carries
 `#[serde(default)]`, so a partial/empty pipeline deserializes cleanly.
 
 | Stage | Field | Controls |
@@ -95,8 +96,7 @@ mirrored **byte-for-byte** in TypeScript at
 `Playlist`→`get_playlist`.
 
 **The default-legacy pipeline** (`default_legacy`,
-[pipeline.rs:622](../hifimule-daemon/src/auto_fill/pipeline.rs#L622); mirror at
-[autoFill.ts:170](../hifimule-ui/src/state/autoFill.ts#L170)): one bare `library` source,
+[pipeline.rs:622](../hifimule-daemon/src/auto_fill/pipeline.rs#L622)): one bare `library` source,
 `unit: track`, ordering `[favorite, playCount, dateCreated]`, a bare `maxBytes` budget, everything
 else off. This reproduces the original pre-Epic-12 behavior exactly (favorites → most-played → newest).
 
@@ -118,8 +118,8 @@ decides per pipeline:
   ([fetch.rs:211](../hifimule-daemon/src/auto_fill/fetch.rs#L211)) materializes source pools from
   the provider, then runs the pure `run_pipeline` engine.
 
-**Omit-when-default serialization** — `serializePipeline`
-([autoFill.ts:224](../hifimule-ui/src/state/autoFill.ts#L224)) strips every default/empty optional
+**Omit-when-default serialization** — the interface
+([state/autofill.rs](../hifimule-cpui/src/state/autofill.rs)) strips every default/empty optional
 (`ref`/`share`, zero budgets, disabled stages emit `{}`). A "Default" config therefore round-trips
 **byte-identically** and stays on the fast path; a stale inert field would needlessly force the
 slower engine path. (E.g. `spotlightShare` is emitted only when `spotlight` is on, because the
@@ -279,29 +279,28 @@ are centralized in `Selector::fill`; coherence touches none of it (pure permutat
 
 ---
 
-## 7. The builder UI — `AutoFillPanel.ts`
+## 7. The dialog
 
-A **modal dialog** scoped to one server ([AutoFillPanel.ts:1-8](../hifimule-ui/src/components/AutoFillPanel.ts#L1)).
-It is a plain TS class (NOT a custom element, [AutoFillPanel.ts:113](../hifimule-ui/src/components/AutoFillPanel.ts#L113))
-that builds a Shoelace `<sl-dialog>` imperatively and renders by assigning `innerHTML`.
+A dialog for one server, opened from the basket. Three files share the work:
 
-- **Instantiation** — `BasketSidebar.openAutoFillPanel()` ([BasketSidebar.ts:430-471](../hifimule-ui/src/components/BasketSidebar.ts#L430)) resolves the existing pipeline (or a disabled `defaultLegacyPipeline()`), computes `availableBytes`, and constructs the panel with an `onSave` callback delegating to `persistPipeline`.
-- **Hydration** — constructor calls `normalizePipeline(opts.pipeline)` ([AutoFillPanel.ts:144](../hifimule-ui/src/components/AutoFillPanel.ts#L144)); capability flags `genresSupported`/`playlistsSupported` come from `modes`. Numeric/byte fields are buffered as strings with `initial*` snapshots.
-- **Per-stage editors** — the simple path is enable + size budget + exclude-genres; everything else is behind an "Advanced" disclosure. Each stage has a dedicated `render*Stage` (filter, sources+share, unit, reorderable ordering, memory incl. rotation-tiers editor, budget, fallback, quality incl. version-preference editor, rarity, pity, context rule editor with window kinds, promotion).
-- **Serialization & persistence** — `buildPipeline()` ([AutoFillPanel.ts:1121](../hifimule-ui/src/components/AutoFillPanel.ts#L1121)) is shared by Save and Preview; it folds string buffers into the model and calls `serializePipeline` **once**. Save → `onSave` → `BasketSidebar.persistPipeline` → `rpcCall('autoFill.setPipeline', { serverId, pipeline })`. Preview uses a *different* method (`basket.autoFill`) and never persists; only the preview is debounced (≥300 ms).
+- **[state/autofill.rs](../hifimule-cpui/src/state/autofill.rs)** holds the form. `Filler` is the dialog and `Draft` the pipeline being changed. `Draft::read` fills the form from what is stored, `Draft::build` makes the JSON to keep.
+- **[screens/autofill.rs](../hifimule-cpui/src/screens/autofill.rs)** draws it. The switch, the size and the excluded genres come first; the other stages are under "Advanced", each in a section that folds.
+- **[app/autofill.rs](../hifimule-cpui/src/app/autofill.rs)** makes the requests. Before opening, it asks which genres, playlists and podcast shows the server has (`offers`). What the server cannot tell is not offered.
 
-### UI gotchas a contributor must know
-- **innerHTML re-render model, not reactive.** Every structural edit calls `renderBody()`, which blows away the DOM and re-binds events.
-- **`captureInputs()` before every re-render.** Buffered text/number fields are not written on each keystroke; any handler that triggers a re-render MUST call `captureInputs()` first or in-progress edits are lost. (Stage editors that re-render on sibling changes instead write straight into the model on every input — two strategies coexist intentionally.)
-- **Byte/duration round-trip preservation.** `bytesFromGbInput`/`secondsFromHoursInput` return the *original* byte value when the input string is unchanged from its `initial*` snapshot, avoiding `bytes→GB→bytes` float drift.
-- **Hidden/preserved fields.** The UI exposes only `filter.excludeGenres` (not include/tags). Untouched fields are carried through verbatim by normalize/serialize, so editing in the UI won't clobber externally-authored config.
-- **Live-preview generation guard.** A `previewGeneration` counter discards stale resolving previews; `renderBody()` bumps it and clears preview state.
+Save sends `autoFill.setPipeline`. Preview sends `basket.autoFill`, when its button is pressed, and keeps nothing. Both use the same `build()`.
+
+### What a contributor must know
+- **Numbers are kept as typed.** A `Field` holds the text and judges it. Mistakes are shown once the field was changed or left. Save and Preview check every field, unfold the section of the first mistake and move the keyboard there.
+- **Untouched numbers go back unchanged.** A `Field` remembers the stored value and returns it if the text is the same, so bytes do not drift by being shown in gigabytes.
+- **Filters without a field are kept.** Only `filter.excludeGenres` can be edited. `includeGenres`, `includeTags` and `excludeTags` are carried through as they were.
+- **A late preview is dropped.** `changed()` advances a counter at every edit, and `previewed()` refuses an answer asked for before it.
+- **The device can change meanwhile.** Requests carry the device the dialog was opened for.
 
 ---
 
 ## What future contributors must know (cross-cutting)
 
-- **Keep the two config representations in sync.** `pipeline.rs` (serde) and `autoFill.ts` must match byte-for-byte: lowercase camelCase enums, playlist field is `ref` (not `refId`), `share` omitted when unset. Drift breaks manifest round-tripping.
+- **Keep the two config representations in sync.** `pipeline.rs` (serde) and the interface's `state/autofill.rs` must agree on the JSON: lowercase camelCase enums, playlist field is `ref` (not `refId`), `share` omitted when unset. Drift breaks manifest round-tripping.
 - **Never read the clock/RNG inside `pipeline.rs`.** All non-determinism enters via `PipelineInput`/`AutoFillParams` (`now_unix`, `seed`, `pity_streak`, `local` civil time, `history`). This is load-bearing for the unit-test strategy and for deterministic, seed-reproducible output.
 - **Preserve omit-when-default on the UI side.** New stages must emit only meaningful fields, or they silently force every pipeline onto the slower engine path.
 - **Discovery counters are machine-local DB state**, never stored in the manifest — threaded in via `AutoFillParams` by the RPC layer, and advanced/reset only after a successful sync that wrote a track.
@@ -311,10 +310,11 @@ that builds a Shoelace `<sl-dialog>` imperatively and renders by assigning `inne
 
 ### Verification before changing this area
 ```bash
-rtk cargo test -p hifimule-daemon auto_fill   # pure engine + routing + stage unit tests
-rtk cargo test -p hifimule-daemon             # full suite (device manifest round-trips, DB counters)
+npm run build:daemon -- test -p hifimule-daemon auto_fill   # pure engine + routing + stage unit tests
+npm run build:daemon -- test -p hifimule-daemon             # full suite (device manifest round-trips, DB counters)
+cargo test -p hifimule-cpui autofill                        # the form
+cargo test -p hifimule-cpui --test autofill                 # the dialog
 ```
-For UI/contract changes, also run the UI typecheck/build so the serde mirror stays valid.
 
 ---
 
@@ -323,4 +323,4 @@ For UI/contract changes, also run the UI typecheck/build so the serde mirror sta
 - **Manifest data model:** [data-models-hifimule-daemon.md](./data-models-hifimule-daemon.md) (DeviceManifest)
 - **Provider abstraction & list_* methods:** [integration-architecture.md](./integration-architecture.md)
 - **RPC method surface:** [api-contracts-hifimule-daemon.md](./api-contracts-hifimule-daemon.md)
-- **UI builder component & mounting:** [component-inventory-hifimule-ui.md](./component-inventory-hifimule-ui.md) (`AutoFillPanel.ts`, `BasketSidebar.ts`)
+- **Interface:** [component-inventory-hifimule-cpui.md](./component-inventory-hifimule-cpui.md)

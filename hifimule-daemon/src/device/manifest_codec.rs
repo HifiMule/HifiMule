@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 pub(super) const FILE_NAME: &str = ".hifimule.json.zst";
-pub(super) const LEGACY_FILE_NAME: &str = ".hifimule.json";
 pub(super) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 const MAGIC: &[u8] = &[0x28, 0xb5, 0x2f, 0xfd];
 const FORMAT: &str = "hifimule-column-json";
@@ -105,8 +104,8 @@ struct Rows {
 pub(super) async fn encode_async(manifest: DeviceManifest) -> Result<Vec<u8>> {
     tokio::task::spawn_blocking(move || encode(&manifest)).await?
 }
-pub(super) async fn decode_async(bytes: Vec<u8>, compressed: bool) -> Result<DeviceManifest> {
-    tokio::task::spawn_blocking(move || decode(&bytes, compressed)).await?
+pub(super) async fn decode_async(bytes: Vec<u8>) -> Result<DeviceManifest> {
+    tokio::task::spawn_blocking(move || decode(&bytes)).await?
 }
 
 pub(super) fn encode(manifest: &DeviceManifest) -> Result<Vec<u8>> {
@@ -137,6 +136,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         reconcile_before_sync,
         folder_artwork,
         folder_artwork_records,
+        folder_artwork_max_size,
         audiobook_exports,
         last_sync_at,
         auto_fill,
@@ -167,6 +167,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         reconcile_before_sync: *reconcile_before_sync,
         folder_artwork: folder_artwork.clone(),
         folder_artwork_records: folder_artwork_records.clone(),
+        folder_artwork_max_size: *folder_artwork_max_size,
         audiobook_exports: audiobook_exports.clone(),
         last_sync_at: *last_sync_at,
         auto_fill: auto_fill.clone(),
@@ -230,36 +231,14 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
     Ok(bytes)
 }
 
-pub(super) fn decode(bytes: &[u8], compressed: bool) -> Result<DeviceManifest> {
-    decode_with_limit(bytes, compressed, MAX_DECODED_BYTES)
+pub(super) fn decode(bytes: &[u8]) -> Result<DeviceManifest> {
+    decode_with_limit(bytes, MAX_DECODED_BYTES)
 }
-fn decode_with_limit(bytes: &[u8], compressed: bool, limit: usize) -> Result<DeviceManifest> {
+fn decode_with_limit(bytes: &[u8], limit: usize) -> Result<DeviceManifest> {
     ensure!(
         bytes.len() <= MAX_DECODED_BYTES,
         "Manifest input exceeds 512 MiB limit"
     );
-    if !compressed {
-        ensure!(
-            !bytes.starts_with(MAGIC),
-            "Compressed manifest requires .json.zst filename"
-        );
-        let mut value: serde_json::Value =
-            serde_json::from_slice(bytes).context("Invalid legacy manifest JSON")?;
-        // Story 18.1: same legacy rockbox.enabled → mode migration for uncompressed manifests.
-        if value.get("mode").is_none()
-            && value
-                .get("rockbox")
-                .and_then(|r| r.get("enabled"))
-                .and_then(|e| e.as_bool())
-                == Some(true)
-        {
-            value
-                .as_object_mut()
-                .expect("manifest is a JSON object")
-                .insert("mode".to_string(), serde_json::json!("rockbox"));
-        }
-        return serde_json::from_value(value).context("Invalid legacy manifest JSON");
-    }
     ensure!(bytes.starts_with(MAGIC), "Invalid Zstd manifest magic");
     ensure!(
         bytes.get(4).is_some_and(|descriptor| descriptor & 4 != 0),
@@ -314,6 +293,10 @@ fn decode_with_limit(bytes: &[u8], compressed: bool, limit: usize) -> Result<Dev
         manifest.synced_items.is_empty(),
         "Manifest metadata cannot contain track records"
     );
+    manifest
+        .rockbox
+        .validate()
+        .context("Invalid manifest Rockbox settings")?;
     manifest.synced_items = stored
         .synced_items
         .columns
@@ -335,13 +318,22 @@ fn encoding_accepts_exact_frame_limit_and_rejects_one_byte_over() {
 fn bounded_decoding_accepts_exact_limit_and_rejects_one_byte_over() {
     let bytes = encode(&DeviceManifest::default()).unwrap();
     let size = zstd::stream::decode_all(bytes.as_slice()).unwrap().len();
-    assert!(decode_with_limit(&bytes, true, size).is_ok());
+    assert!(decode_with_limit(&bytes, size).is_ok());
     assert!(
-        decode_with_limit(&bytes, true, size - 1)
+        decode_with_limit(&bytes, size - 1)
             .unwrap_err()
             .to_string()
             .contains("limit")
     );
+}
+
+#[cfg(test)]
+#[test]
+fn compressed_manifest_rejects_unknown_rockbox_format() {
+    let mut manifest = DeviceManifest::default();
+    manifest.rockbox.format = "unsupported".into();
+    let error = decode(&encode(&manifest).unwrap()).unwrap_err();
+    assert_eq!(error.to_string(), "Invalid manifest Rockbox settings");
 }
 
 #[cfg(test)]
@@ -360,7 +352,7 @@ fn audiobook_exports_round_trip_as_sparse_metadata_in_legacy_columns() {
         }]
     })).unwrap();
     let legacy = encode(&manifest).unwrap();
-    assert!(decode(&legacy, true).unwrap().audiobook_exports.is_empty());
+    assert!(decode(&legacy).unwrap().audiobook_exports.is_empty());
     let first = &manifest.synced_items[0].local_path;
     manifest.audiobook_exports.parts.insert(first.clone(), vec![
         super::ChapterMember { path: first.clone(), size_bytes: 512 },
@@ -375,20 +367,20 @@ fn audiobook_exports_round_trip_as_sparse_metadata_in_legacy_columns() {
     assert_eq!(stored["storageVersion"], 1);
     assert_eq!(stored["syncedItems"], previous["syncedItems"]);
     assert!(previous["manifest"].get("audiobookExports").is_none());
-    let decoded = decode(&compressed, true).unwrap();
+    let decoded = decode(&compressed).unwrap();
     assert_eq!(decoded.synced_items, manifest.synced_items);
     assert_eq!(decoded.audiobook_exports, manifest.audiobook_exports);
 }
 
 #[cfg(test)]
 pub(crate) fn decode_test_manifest<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    let manifest = decode(bytes, bytes.starts_with(MAGIC))?;
+    let manifest = decode(bytes)?;
     Ok(serde_json::from_value(serde_json::to_value(manifest)?)?)
 }
 #[cfg(test)]
 pub(crate) fn read_manifest_json_sync(path: impl AsRef<std::path::Path>) -> Result<String> {
     let bytes = std::fs::read(path)?;
-    let manifest = decode(&bytes, bytes.starts_with(MAGIC))?;
+    let manifest = decode(&bytes)?;
     Ok(serde_json::to_string_pretty(&manifest)?)
 }
 #[cfg(test)]

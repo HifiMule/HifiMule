@@ -215,16 +215,16 @@ The current SQLite release notes list 3.53.4 and document a WAL-reset corruption
 Use existing deterministic owner/DB fixtures and co-located Rust tests. UI tests use Node's built-in runner, not Vitest/Jest. Suggested commands from the repository root (replace the test filter with the implemented module's actual path):
 
 ```sh
-rtk npm run build:daemon -- test -p hifimule-daemon playback::export
-rtk npm run build:daemon -- test -p hifimule-daemon playback::session
-rtk npm run build:daemon -- test -p hifimule-daemon playback::persistence
-rtk npm run build:daemon -- test -p hifimule-daemon feedback
-rtk node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
-rtk cargo test -p hifimule-i18n
-rtk npm run build --prefix hifimule-ui
-rtk npm run build:daemon -- clippy -p hifimule-daemon --all-targets
-rtk cargo fmt --all --check
-rtk git diff --check
+npm run build:daemon -- test -p hifimule-daemon playback::export
+npm run build:daemon -- test -p hifimule-daemon playback::session
+npm run build:daemon -- test -p hifimule-daemon playback::persistence
+npm run build:daemon -- test -p hifimule-daemon feedback
+node --test scripts/tests/destination-ui.test.mjs scripts/tests/playback-ui.test.mjs
+cargo test -p hifimule-i18n
+npm run build --prefix hifimule-ui
+npm run build:daemon -- clippy -p hifimule-daemon --all-targets
+cargo fmt --all --check
+git diff --check
 ```
 
 Include any new snapshot RPC/UI tests explicitly, and inspect test counts so a mismatched filter is not reported as coverage. The daemon wrapper establishes the controlled native FFmpeg environment. Run affected native/UI checks on Windows x64, Linux x64, macOS x64 and arm64; capture installed save/reopen/offline/Preview results where runners are available. Mark missing evidence as unverified, not passed, and retain it for the 16.14 expanded validation matrix. This story preparation has not run implementation tests.

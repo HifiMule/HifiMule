@@ -123,7 +123,7 @@ The concrete edits (FR40, FR38 touch-up, FR Coverage Map, Stories 11.9 & 11.10, 
 **Success criteria:**
 - `reorder_playlist` produces the exact requested order on both Jellyfin and Subsonic; `NotSupported` on incapable providers; daemon `playlist.reorder` capability-gated.
 - Curation view shows "All artists/All albums", `#N` order numbers (under any filter), and working ↑/↓ that persist via `playlist.reorder` with optimistic update + rollback on error.
-- `rtk cargo test` and `rtk tsc` pass with zero errors.
+- `cargo test` and `tsc` pass with zero errors.
 
 **Handoff:**
 - **Product Owner / DEV:** add Stories 11.9–11.10 to the sprint (done in `sprint-status.yaml`); run `create-story` for each to produce context-filled story files.

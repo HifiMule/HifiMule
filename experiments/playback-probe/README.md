@@ -11,17 +11,17 @@ Requirements: Rust toolchain, Python 3, and optionally FFmpeg with the required 
 From the repository root:
 
 ```sh
-rtk cargo test --manifest-path experiments/playback-probe/Cargo.toml
-rtk cargo build --manifest-path experiments/playback-probe/Cargo.toml
-rtk proxy python3 experiments/playback-probe/generate-fixtures.py
-rtk proxy python3 experiments/playback-probe/verify.py
-rtk proxy python3 experiments/playback-probe/test_tools.py
+cargo test --manifest-path experiments/playback-probe/Cargo.toml
+cargo build --manifest-path experiments/playback-probe/Cargo.toml
+python3 experiments/playback-probe/generate-fixtures.py
+python3 experiments/playback-probe/verify.py
+python3 experiments/playback-probe/test_tools.py
 ```
 
 On Windows, pass the executable explicitly if needed:
 
 ```sh
-rtk proxy python3 experiments/playback-probe/verify.py --probe experiments/playback-probe/target/debug/playback-probe.exe
+python3 experiments/playback-probe/verify.py --probe experiments/playback-probe/target/debug/playback-probe.exe
 ```
 
 The generator creates three contiguous, original stereo test tones at 48 kHz, with non-round frame counts. Each track is encoded independently to exercise container metadata and encoder padding. Missing FFmpeg encoders are reported rather than hidden. Files are generated locally, not downloaded.
@@ -35,9 +35,9 @@ Generated results are written to `experiments/playback-probe/results/decode.json
 The optional `ffmpeg_decode.py` adapter uses installed `ffmpeg` and `ffprobe` executables through the same verifier. Python remains a test harness, not a proposed production playback runtime. Select the backend explicitly and retain separate reports:
 
 ```sh
-rtk proxy python3 experiments/playback-probe/verify.py --decoder symphonia --output experiments/playback-probe/results/symphonia-comparison.json
-rtk proxy python3 experiments/playback-probe/verify.py --decoder ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/ffmpeg-comparison.json
-rtk proxy python3 experiments/playback-probe/test_ffmpeg_decode.py
+python3 experiments/playback-probe/verify.py --decoder symphonia --output experiments/playback-probe/results/symphonia-comparison.json
+python3 experiments/playback-probe/verify.py --decoder ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/ffmpeg-comparison.json
+python3 experiments/playback-probe/test_ffmpeg_decode.py
 ```
 
 Both backends use identical frame, sample-error, and boundary checks. The FFmpeg adapter does not read the fixture manifest or trim samples to its expected lengths. Reports retain the FFmpeg/ffprobe version and build configuration; a pass with one version is not evidence for another. This CLI comparison is decoded PCM only. The optional Rust backend below tests native library integration separately.
@@ -49,10 +49,10 @@ The adapter selects the first audio stream, requires finite local standard-stere
 The optional `native-ffmpeg` feature links FFmpeg libraries directly; it does not launch `ffmpeg`, `ffprobe`, or Python during playback. Default builds retain Symphonia without requiring FFmpeg development libraries.
 
 ```sh
-rtk cargo build --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg
-rtk cargo test --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg
-rtk cargo run --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg -- backend-info --decoder native-ffmpeg
-rtk proxy python3 experiments/playback-probe/verify.py --decoder native-ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/native-ffmpeg.json
+cargo build --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg
+cargo test --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg
+cargo run --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg -- backend-info --decoder native-ffmpeg
+python3 experiments/playback-probe/verify.py --decoder native-ffmpeg --require wav,flac,alac,mp3,aac,opus --output experiments/playback-probe/results/native-ffmpeg.json
 ```
 
 Build prerequisites include compatible FFmpeg development libraries and Clang for binding generation. Unix builds use pkg-config; Windows needs matching headers, import libraries and runtime DLLs (see [wrapper build notes](https://github.com/zmwangx/rust-ffmpeg/wiki/Notes-on-building)). This experiment uses the installed library build; it does not provide distributable FFmpeg packages. Its results identify linked library versions/configuration, separately from the CLI executable version.
@@ -60,7 +60,7 @@ Build prerequisites include compatible FFmpeg development libraries and Clang fo
 Select the decoder for native output explicitly:
 
 ```sh
-rtk cargo run --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg -- play --decoder native-ffmpeg --volume 0 --device "YOUR EXACT DEVICE NAME" experiments/playback-probe/fixtures/track-1.aac.m4a experiments/playback-probe/fixtures/track-2.aac.m4a experiments/playback-probe/fixtures/track-3.aac.m4a
+cargo run --manifest-path experiments/playback-probe/Cargo.toml --features native-ffmpeg -- play --decoder native-ffmpeg --volume 0 --device "YOUR EXACT DEVICE NAME" experiments/playback-probe/fixtures/track-1.aac.m4a experiments/playback-probe/fixtures/track-2.aac.m4a experiments/playback-probe/fixtures/track-3.aac.m4a
 ```
 
 The native backend selects the first audio stream and restricts nested input protocols to local files. It validates RIFF/WAVE chunk bounds to catch clean-packet truncation; RF64 and other containers rely on FFmpeg error/corruption detection. FFmpeg contexts remain local to each decoding invocation. Preflight and the playback worker create their own contexts; only PCM reaches the existing queue. The pinned wrapper's thread-sharing limitations still need resolution before production adoption. Native sample conversion changes representation to interleaved float32 at the same source rate; it does not add endpoint-rate conversion or multichannel mapping.
@@ -68,8 +68,8 @@ The native backend selects the first audio stream and restricts nested input pro
 ## Native output
 
 ```sh
-rtk cargo run --manifest-path experiments/playback-probe/Cargo.toml -- devices
-rtk cargo run --manifest-path experiments/playback-probe/Cargo.toml -- play --volume 0.02 experiments/playback-probe/fixtures/track-1.wav experiments/playback-probe/fixtures/track-2.wav experiments/playback-probe/fixtures/track-3.wav
+cargo run --manifest-path experiments/playback-probe/Cargo.toml -- devices
+cargo run --manifest-path experiments/playback-probe/Cargo.toml -- play --volume 0.02 experiments/playback-probe/fixtures/track-1.wav experiments/playback-probe/fixtures/track-2.wav experiments/playback-probe/fixtures/track-3.wav
 ```
 
 Use `--volume 0` for a silent callback exercise; it still opens an audio stream. An explicit `--device NAME` selects an endpoint without changing system defaults. Inspect the probe's usage for supported options. No Tauri process is needed. This establishes independence of the experiment, not the lifecycle of HifiMule's production sidecar.
@@ -99,7 +99,7 @@ For a gapless hardware check, capture the output via a suitable loopback or audi
 Synthetic temporary-file I/O can exercise local scheduling but is not a substitute for USB/MTP sync, server load, or real device throughput measurements. Do not run device initialization or sync as part of fixture tests.
 
 ```sh
-rtk proxy python3 experiments/playback-probe/stress.py --device "YOUR EXACT DEVICE NAME"
+python3 experiments/playback-probe/stress.py --device "YOUR EXACT DEVICE NAME"
 ```
 
 This plays the generated WAV fixtures at volume zero while repeatedly rewriting and flushing a 16 MiB temporary file. It reports submitted bytes, not physical device throughput. Like `verify.py`, it accepts `--probe` for the Windows `.exe` path. Scratch data is removed afterward.

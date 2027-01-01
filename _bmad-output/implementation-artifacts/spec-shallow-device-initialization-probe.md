@@ -69,12 +69,12 @@ Avoid a permissive no-op default or a storage_id-based default, because optional
 ## Verification
 
 **Executed validation:**
-- `rtk cargo test -p hifimule-daemon initialize` — blocked by the repository's controlled FFmpeg build guard. Retried using its required build wrapper below; no environment guard was bypassed.
-- `rtk npm run build:daemon -- test -p hifimule-daemon initialize -- --nocapture` — 16 passed, including root/subfolder initialization, missing and unreadable roots, protected descendants, existing MTP cache behavior, and initialization RPC tests.
-- `rtk test npm run build:daemon -- test -p hifimule-daemon probe_root -- --nocapture` — all 4 focused probe tests passed.
-- `rtk npm run build:daemon -- test -p hifimule-daemon device_io::tests -- --nocapture` — 32 passed. Explicit recursive media listing still reports protected-child access failure.
+- `cargo test -p hifimule-daemon initialize` — blocked by the repository's controlled FFmpeg build guard. Retried using its required build wrapper below; no environment guard was bypassed.
+- `npm run build:daemon -- test -p hifimule-daemon initialize -- --nocapture` — 16 passed, including root/subfolder initialization, missing and unreadable roots, protected descendants, existing MTP cache behavior, and initialization RPC tests.
+- `test npm run build:daemon -- test -p hifimule-daemon probe_root -- --nocapture` — all 4 focused probe tests passed.
+- `npm run build:daemon -- test -p hifimule-daemon device_io::tests -- --nocapture` — 32 passed. Explicit recursive media listing still reports protected-child access failure.
 - Permission tests reproduced actual `PermissionDenied` on this machine; no privileged-user skips occurred. Permissions were restored by an RAII guard before assertions (also restored on unwinding).
-- `rtk git diff --check` reports existing CRLF style on added lines in `device/mod.rs`; `rtk git -c core.whitespace=cr-at-eol diff --check` passes. Original file line endings were preserved to avoid whole-file churn.
+- `git diff --check` reports existing CRLF style on added lines in `device/mod.rs`; `git -c core.whitespace=cr-at-eol diff --check` passes. Original file line endings were preserved to avoid whole-file churn.
 
 Independent review: completed with three reviewers (blind adversarial, edge-case, acceptance). Edge-case and acceptance reviews found no actionable defects. Blind review raised portability/coverage and residual race concerns; triage found no new production defect. Symlink rejection matches the prior implementation, the actual permission-denial paths ran on this machine, and mount-identity/post-probe races predate this change. The conservative trait fallback is intentional; production MSC overrides it. Cosmetic duplicate error context and hypothetical test-cleanup failure do not block this fix.
 

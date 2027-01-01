@@ -1,14 +1,14 @@
 # HifiMule — Project Documentation Index
 
-**Generated:** 2026-05-23 | **Last Updated:** 2026-11-05 | **Scan depth:** Deep | **Version:** 0.21.0 | **Deep-Dives:** 1
+**Generated:** 2026-05-23 | **Last Updated:** 2027-01-01 | **Scan depth:** Deep | **Version:** 0.23.0 | **Deep-Dives:** 1
 
 ---
 
 ## Project Summary
 
-- **Type:** Monorepo (Rust Cargo workspace) with 4 crates and 2 runtime processes
-- **Primary Languages:** Rust 2024, TypeScript
-- **Architecture:** Two-process desktop app (daemon + Tauri 2 UI shell)
+- **Type:** Monorepo (Rust Cargo workspace) with 5 crates and 2 runtime processes
+- **Primary Language:** Rust 2024
+- **Architecture:** Two-process desktop app (daemon + native CPUI interface)
 - **Communication:** Bearer-authenticated JSON-RPC 2.0 (~130 methods) over an available loopback port published in the private lifecycle owner descriptor
 - **Purpose:** Plays and synchronizes Jellyfin, Navidrome, Subsonic, OpenSubsonic, and Audiobookshelf libraries to portable devices (Rockbox iPods, DAPs, Garmin, MTP phones). Includes Rockbox tagcache sync with two-way rating sync, custom device profiles, and folder artwork automation.
 
@@ -37,12 +37,12 @@
 - **Root:** [hifimule-lifecycle/](../hifimule-lifecycle/)
 - **Entry Point:** [src/lib.rs](../hifimule-lifecycle/src/lib.rs)
 
-### `hifimule-ui`
+### `hifimule-cpui`
 
-- **Type:** Desktop app (Tauri 2.12)
-- **Tech Stack:** TypeScript 6/7, Vite 8, Shoelace 2.20 web components, 26 components, 9 state stores
-- **Root:** [hifimule-ui/](../hifimule-ui/)
-- **Entry Points:** [src/main.ts](../hifimule-ui/src/main.ts), [src-tauri/src/lib.rs](../hifimule-ui/src-tauri/src/lib.rs)
+- **Type:** Desktop app, the interface
+- **Tech Stack:** Rust 2024, CPUI 0.4
+- **Root:** [hifimule-cpui/](../hifimule-cpui/)
+- **Entry Point:** [src/main.rs](../hifimule-cpui/src/main.rs)
 
 ---
 
@@ -57,7 +57,7 @@
 ### Architecture (per part)
 
 - [Architecture — Daemon](./architecture-hifimule-daemon.md) — Process model, AppState, ~130 RPC methods, MediaProvider layer, DeviceManager, sync engine, Rockbox tagcache, MTP backends
-- [Architecture — UI](./architecture-hifimule-ui.md) — Tauri shell, StartupCoordinator, RPC layer, 26 components, 9 state stores
+- [Architecture — interface](./architecture-hifimule-cpui.md) — Structure, one frame, threads, CPUI specifics, memory compared with the former interface, tests
 - [Architecture — i18n](./architecture-hifimule-i18n.md) — Shared translation catalog (4 languages, 1,061 keys) and language fallback
 - [Architecture — lifecycle](./architecture-hifimule-lifecycle.md) — Ownership locks, launch tickets, authenticated health, UI activation
 
@@ -73,7 +73,7 @@
 
 ### UI
 
-- [Component Inventory — UI](./component-inventory-hifimule-ui.md) — 26 components: ServerHub, BasketSidebar, DeviceProfileManager, PlaybackControls, DestinationHub, AutoFillPanel, etc.
+- [Component Inventory — interface](./component-inventory-hifimule-cpui.md) — What each screen, widget, state module and test file is for
 
 ### Development
 
@@ -120,15 +120,13 @@
 # Prerequisites: Rust 1.99.1, Node.js 26.12.1 + npm 12.2.1, platform audio/MTP libs
 
 # Build daemon
-rtk npm run build:daemon -- build -p hifimule-daemon
+npm run build:daemon -- build -p hifimule-daemon
 
-# Build & run UI in dev mode
-cd hifimule-ui
-rtk npm install
-rtk npm run tauri dev
+# Build & run the interface
+cargo run -p hifimule-cpui
 
 # Run all daemon tests
-rtk npm run build:daemon -- test -p hifimule-daemon
+npm run build:daemon -- test -p hifimule-daemon
 
 # The daemon's port and bearer token are in <app-data>/runtime/owner.json
 ```
@@ -143,8 +141,8 @@ For full details see [Development Guide](./development-guide.md).
 |----------|-----------|
 | Daemon as separate process | Auto-sync without UI open; survives UI crashes; Windows Service mode |
 | Shared lifecycle ownership | OS locks establish one daemon + one UI per profile; private descriptor + bearer-authenticated health |
-| JSON-RPC 2.0 over HTTP | Debuggable with curl; same protocol dev/prod; Tauri proxy handles mixed-content |
-| Tauri `invoke` proxy for all RPC | Browser blocks fetch from `https://tauri.localhost` to `http://localhost` as mixed content |
+| JSON-RPC 2.0 over HTTP | Debuggable with curl; same protocol in development and production |
+| Native CPUI interface instead of a web view | No WebView2 or WebKitGTK to install, 5 to 22 times less memory ([measured](./architecture-hifimule-cpui.md#memory-compared-with-the-tauri-interface)), one language |
 | DeviceManifest on device | Manifest travels with device; no cloud dependency |
 | SQLite for local state | Machine-local state that shouldn't live on the device |
 | Multi-device via HashMap | Simultaneous connections; user selects focus device |

@@ -102,8 +102,8 @@ def main() -> int:
     exit_code = next((result.returncode for result in results if result.returncode), 0)
     source_diff = subprocess.run(
         ["git", "diff", "--binary", "HEAD", "--", "Cargo.toml", "Cargo.lock",
-         "hifimule-daemon", "hifimule-lifecycle", "hifimule-ui/src-tauri",
-         "hifimule-ui/src", "hifimule-i18n", "scripts/playback-session-evidence.py"],
+         "hifimule-daemon", "hifimule-lifecycle", "hifimule-cpui",
+         "hifimule-i18n", "scripts/playback-session-evidence.py"],
         check=True, capture_output=True,
     ).stdout
     record = {

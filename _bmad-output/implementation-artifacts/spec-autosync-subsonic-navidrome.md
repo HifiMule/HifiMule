@@ -100,9 +100,9 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo check` -- expected: zero errors
-- `rtk cargo test --package hifimule-daemon` -- expected: all tests pass, no new failures
-- `rtk cargo clippy --package hifimule-daemon -- -D warnings` -- expected: clean
+- `cargo check` -- expected: zero errors
+- `cargo test --package hifimule-daemon` -- expected: all tests pass, no new failures
+- `cargo clippy --package hifimule-daemon -- -D warnings` -- expected: clean
 
 **Manual checks:**
 - With a Navidrome server configured and a device with `auto_sync_on_connect=true` + manual basket items: connect device → daemon log shows `[AutoSync] Starting auto-sync via provider` and proceeds without Jellyfin 401 errors.

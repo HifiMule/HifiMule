@@ -26,7 +26,7 @@ so that per-server pipeline config becomes the real on-disk shape (visible, not 
 5. **`autofill_history` table created (schema only).** Given the daemon DB `init()`, when the daemon starts, then a `CREATE TABLE IF NOT EXISTS autofill_history` runs idempotently (matching the existing `db.rs` migration style) with columns covering the architecture's runtime-state needs — at minimum `device_id`, `server_id`, `track_id`, `last_synced_at`, `tier` — and a primary key on `(device_id, server_id, track_id)`. The table is **scaffolding only**: no story-12.2 code reads or writes rows (consumed by Epic 13). [Source: architecture.md (lines 809–812); db.rs:135-216]
 6. **Storage-split enforcement holds.** Given the all-agents enforcement rule, when this story is implemented, then pipeline **config** lives only in the manifest (portable, `server_id`-keyed) and runtime **history** lives only in the daemon DB — never mixed: no pipeline config is written to `autofill_history`, and no cooldown/rotation/pity-timer state is written to the manifest. [Source: architecture.md#Enforcement (line 922)]
 7. **Scope boundary — schema + migration only, no expansion/wiring.** Given the epic sequencing, when implementation is complete, then this story does **NOT**: change sync-time expansion or `sync.start` (Story 12.3), make auto-fill run against more than the selected server's slot, add `autoFill.setPipeline` / `basket.autoFill` serverId params (Story 12.7), build any UI (Story 12.6), fetch from providers, read/write `autofill_history` rows, or add a new crate dependency. The auto-fill *behavior* remains exactly today's single-slot algorithm against the selected server. [Source: epics.md#Epic-12 sequencing; sprint-change-proposal-2026-06-14-configurable-auto-fill.md:132-135]
-8. **Build & tests green.** Given the workspace, when `rtk cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression — note ~30 `auto_fill: AutoFillPrefs::default()` fixture initializers must be updated to the new type), new migration / round-trip / deserialization tests pass, and `rtk cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
+8. **Build & tests green.** Given the workspace, when `cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression — note ~30 `auto_fill: AutoFillPrefs::default()` fixture initializers must be updated to the new type), new migration / round-trip / deserialization tests pass, and `cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
 
 ## Tasks / Subtasks
 
@@ -111,7 +111,7 @@ so that per-server pipeline config becomes the real on-disk shape (visible, not 
   - [x] Default serialize: `AutoFillConfig::default()` serializes `autoFill` as `{ "enabled": false, "maxBytes": null }` (pin so `get_daemon_state` stays stable).
   - [x] Accessor parity: `enabled_for(Some(id))`, single-entry fallback `enabled_for(None)`, and legacy fallback all return the expected enabled/max_bytes; `set_for` upserts the pipeline; `legacy_enabled()`/`legacy_max_bytes()` match.
   - [x] DB: temp/in-memory `Database::new(...)` → `SELECT … FROM autofill_history LIMIT 0` succeeds; calling `init()` twice does not error (idempotent).
-  - [x] Run `rtk cargo test -p hifimule-daemon`; zero regressions, all new tests pass.
+  - [x] Run `cargo test -p hifimule-daemon`; zero regressions, all new tests pass.
 
 ### Review Findings
 
@@ -178,7 +178,7 @@ For the overwhelmingly common single-server install, `enabled_for(None)` resolve
 
 - 12.1 delivered the pure engine + model only; intentionally **unreferenced by the binary** under a module-level `#![allow(dead_code)]`. Referencing `AutoFillPipeline` from the manifest in 12.2 is the first real use — some dead-code allowance becomes live; that's fine, don't strip the blanket allow (other internals stay unused until 12.3/12.4).
 - 12.1's `AutoFillPipeline` serde shape (camelCase + empty-object default) is already test-pinned in `auto_fill/pipeline.rs`. Build manifest tests on it; don't re-test pipeline internals.
-- Sandbox caveat: full `rtk cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. Your new tests are pure serde + in-memory SQLite — run targeted if needed: `rtk cargo test -p hifimule-daemon device::tests` and `rtk cargo test -p hifimule-daemon db::`.
+- Sandbox caveat: full `cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked. Your new tests are pure serde + in-memory SQLite — run targeted if needed: `cargo test -p hifimule-daemon device::tests` and `cargo test -p hifimule-daemon db::`.
 
 ### Git intelligence
 
@@ -191,7 +191,7 @@ Recent commits (`8b4ff37 Review 12.1`, `3af9768 Dev 12.1`, `aefee3f Story 12.1`,
 
 ### Project Structure Notes
 
-- Manifest + migration + accessors: `hifimule-daemon/src/device/mod.rs`. DB: `hifimule-daemon/src/db.rs`. Consumer edits: `main.rs`, `rpc.rs`. Fixture edits: `sync.rs`, `tests.rs`, `device/tests.rs`. Binary crate (no `lib.rs`); tests are `#[cfg(test)] mod tests`, run via `rtk cargo test -p hifimule-daemon`.
+- Manifest + migration + accessors: `hifimule-daemon/src/device/mod.rs`. DB: `hifimule-daemon/src/db.rs`. Consumer edits: `main.rs`, `rpc.rs`. Fixture edits: `sync.rs`, `tests.rs`, `device/tests.rs`. Binary crate (no `lib.rs`); tests are `#[cfg(test)] mod tests`, run via `cargo test -p hifimule-daemon`.
 - No UI/TS changes (12.6 owns UI). `BasketSidebar.ts` reads the unchanged `autoFill: { enabled, maxBytes }` JSON — leave it.
 
 ### References
@@ -214,9 +214,9 @@ Opus 4.8 (claude-opus-4-8[1m]) — BMad dev-story workflow.
 
 ### Debug Log References
 
-- `rtk cargo check -p hifimule-daemon` — clean (only pre-existing `rename_item` dead-code warning in `api.rs`, untouched module).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` — no new warnings in touched modules (`device/mod.rs`, `db.rs`); all reported warnings pre-existing (vault, api, device_io, mtp, jellyfin, sync + the pre-existing redundant `use serde_json;` at `device/tests.rs:2`).
-- `rtk cargo test -p hifimule-daemon` — 483 passed, 0 failed (full suite ran in sandbox; mockito-gated tests included).
+- `cargo check -p hifimule-daemon` — clean (only pre-existing `rename_item` dead-code warning in `api.rs`, untouched module).
+- `cargo clippy -p hifimule-daemon --all-targets` — no new warnings in touched modules (`device/mod.rs`, `db.rs`); all reported warnings pre-existing (vault, api, device_io, mtp, jellyfin, sync + the pre-existing redundant `use serde_json;` at `device/tests.rs:2`).
+- `cargo test -p hifimule-daemon` — 483 passed, 0 failed (full suite ran in sandbox; mockito-gated tests included).
 
 ### Completion Notes List
 
@@ -241,4 +241,4 @@ Opus 4.8 (claude-opus-4-8[1m]) — BMad dev-story workflow.
 ## Change Log
 
 - 2026-06-14 — Story 12.2 created via create-story workflow (ready-for-dev). Scope: manifest `auto_fill` → `AutoFillConfig` (per-server `Map<serverId, AutoFillPipeline>`), **active migration of the legacy `{ enabled, maxBytes }` block onto the selected server's portable serverId on device-detect (persisted)**, behavior-preserving server-aware accessors, and `autofill_history` DB table scaffolding (schema only). Behavior frozen (single-slot, selected server); multi-slot expansion deferred to 12.3; no UI/RPC-contract/new deps.
-- 2026-06-14 — Dev complete (status → review). Implemented `AutoFillConfig` with custom dual-shape serde, legacy→selected-server migration wired into `handle_device_detected`, server-aware accessors, consumer + ~37 fixture updates, and the `autofill_history` table. All 8 ACs satisfied; `rtk cargo test -p hifimule-daemon` = 483 passed; no new clippy warnings in touched modules.
+- 2026-06-14 — Dev complete (status → review). Implemented `AutoFillConfig` with custom dual-shape serde, legacy→selected-server migration wired into `handle_device_detected`, server-aware accessors, consumer + ~37 fixture updates, and the `autofill_history` table. All 8 ACs satisfied; `cargo test -p hifimule-daemon` = 483 passed; no new clippy warnings in touched modules.

@@ -189,6 +189,6 @@ So that I can manage my library's playlist catalogue without leaving the edit co
 - Clicking it opens a confirmation dialog with the playlist name; confirming calls `playlist.delete` and navigates back; cancelling closes the dialog
 - Delete button is hidden when `supports_playlist_write` is false
 - `rename_playlist` correctly updates the name on both Jellyfin (`POST /Items/{id}`) and Subsonic (`updatePlaylist.view?name=`)
-- TypeScript compiles with zero errors (`rtk tsc`)
+- TypeScript compiles with zero errors (`tsc`)
 
 **Handoff to:** Developer agent — implement Story 11.8 (`11-8-playlist-rename-and-delete.md`).

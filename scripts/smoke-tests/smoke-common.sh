@@ -83,7 +83,39 @@ else:
 PY
 }
 
-# Each real UI launch receives a fresh non-secret marker. The main webview writes
+# daemon_rpc <method> <params as JSON>: prints the result, fails on an error.
+daemon_rpc() {
+    python3 - "$(lifecycle_descriptor_path)" "$1" "$2" <<'PY'
+import json, pathlib, sys, urllib.request
+descriptor = json.loads(pathlib.Path(sys.argv[1]).read_text())
+request = urllib.request.Request(
+    f'http://127.0.0.1:{descriptor["port"]}',
+    data=json.dumps({"jsonrpc": "2.0", "method": sys.argv[2], "params": json.loads(sys.argv[3]), "id": 1}).encode(),
+    headers={"Content-Type": "application/json", "Authorization": f'Bearer {descriptor["token"]}'}, method="POST")
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as response:
+    answer = json.load(response)
+if answer.get("error"):
+    sys.exit(f'{sys.argv[2]} failed: {answer["error"].get("message")}')
+print(json.dumps(answer["result"]))
+PY
+}
+
+# Tells two programs apart even when both packages have the same version.
+program_hash() {
+    python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
+}
+
+# A device profile stands for what a user has set up before an upgrade.
+create_user_data() {
+    daemon_rpc device_profiles.create '{"profile":{"id":"smoke-upgrade","name":"Kept by upgrades","description":"Smoke test","deviceProfile":null}}' >/dev/null
+}
+
+user_data_kept() {
+    # The daemon chooses the identifier of a new profile.
+    daemon_rpc device_profiles.list '{}' | jq -e 'any(.. | objects; .name? == "Kept by upgrades")' >/dev/null
+}
+
+# Each real UI launch receives a fresh non-secret marker. The interface writes
 # its acknowledgment only after rendering state returned by the native RPC proxy.
 new_ui_smoke_id() {
     UI_SMOKE_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')

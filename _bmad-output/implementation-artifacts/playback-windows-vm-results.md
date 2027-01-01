@@ -32,7 +32,7 @@ BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-w64-windows-gnu -isystem <llvm-root>/a
 Then run:
 
 ```sh
-rtk cargo build --manifest-path experiments/playback-probe/Cargo.toml --target aarch64-pc-windows-gnullvm --features native-ffmpeg
+cargo build --manifest-path experiments/playback-probe/Cargo.toml --target aarch64-pc-windows-gnullvm --features native-ffmpeg
 ```
 
 This is an experimental cross-build recipe, not a selected production Windows toolchain or packaging policy. The output needs its matching runtime DLLs beside the executable.

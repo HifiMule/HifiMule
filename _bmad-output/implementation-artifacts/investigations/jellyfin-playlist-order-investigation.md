@@ -152,8 +152,8 @@ Existing test `providers::subsonic::tests::lists_and_gets_playlists` (`subsonic.
 
 Verification completed:
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon providers::subsonic::tests::lists_and_gets_playlists -- --exact` — passed (1 test), after allowing its mock HTTP server to bind loopback outside the sandbox. The initial sandboxed run could not bind a socket; that failure did not reach playlist assertions.
-- `rtk npm run build:daemon -- test -p hifimule-daemon ordered_playlist_tracks_round_trip_duplicates_separately_from_metadata` — passed (1 test), verifying the shared plan preserves a non-sorted sequence and repeated entries.
+- `npm run build:daemon -- test -p hifimule-daemon providers::subsonic::tests::lists_and_gets_playlists -- --exact` — passed (1 test), after allowing its mock HTTP server to bind loopback outside the sandbox. The initial sandboxed run could not bind a socket; that failure did not reach playlist assertions.
+- `npm run build:daemon -- test -p hifimule-daemon ordered_playlist_tracks_round_trip_duplicates_separately_from_metadata` — passed (1 test), verifying the shared plan preserves a non-sorted sequence and repeated entries.
 
 No production code or test fixtures were changed. The draft Jellyfin spec's verification commands were corrected to use the required build wrapper.
 
@@ -167,6 +167,6 @@ The user approved implementation. Both the dedicated Jellyfin provider and direc
 
 Three independent reviews covered the diff, edge cases, and acceptance. A mixed-entry pagination problem found during review was corrected: filtered playable offsets are translated by scanning bounded raw pages, with zero-limit and offset-overflow handling. HTTP failure bodies remain available for diagnostics. A follow-up edge-case review found no remaining issue. Window scans currently reread preceding raw entries; the local comment records this O(offset) limitation and a future raw-cursor approach.
 
-Verification after corrections: **66 playlist tests passed**, including provider reads/mutations, raw metadata/base-path handling, consecutive mixed-entry windows, direct RPC order and duplicates, and the shared plan round-trip. **11 M3U tests passed**, including order-only rewrites with repeated entries, no audio additions/deletions, and unchanged audio contents. `rtk git diff --check` passed. Full commands and review navigation are in `../spec-fix-jellyfin-playlist-order.md`.
+Verification after corrections: **66 playlist tests passed**, including provider reads/mutations, raw metadata/base-path handling, consecutive mixed-entry windows, direct RPC order and duplicates, and the shared plan round-trip. **11 M3U tests passed**, including order-only rewrites with repeated entries, no audio additions/deletions, and unchanged audio contents. `git diff --check` passed. Full commands and review navigation are in `../spec-fix-jellyfin-playlist-order.md`.
 
 The correction is implemented and tested locally. No live Jellyfin or mounted-device data was modified; normal resync with the rebuilt app remains the final comparison against the supplied 91-track sample. The initial investigation's runtime-attribution gap remains documented rather than claimed as observed.

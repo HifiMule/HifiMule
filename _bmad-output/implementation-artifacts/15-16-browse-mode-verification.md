@@ -13,15 +13,15 @@ Date: 2026-09-19. User selected design **B**, quiet navigation, after reviewing 
 
 ## Automated verification
 
-- `rtk node --test scripts/tests/*.test.mjs`: **159 passed**, zero failures.
+- `node --test scripts/tests/*.test.mjs`: **159 passed**, zero failures.
 - Seven new production-module Node tests: ordered capability reconciliation, stable nodes/listeners/focus, EN/FR/ES/DE labels and decorative icons, shadow-button pressed state, focus fallback, retained Grid/List, same-mode/loading guards and resets, focused disabled semantics, stale detached-control admission.
 - Red phase: four of the initial five tests failed against the original renderer; mode reset-path test already passed. All tests passed after implementation.
-- `rtk npm --prefix hifimule-ui run build`: passed TypeScript and Vite. Existing mixed static/dynamic-import and large-chunk warnings remain.
+- `npm --prefix hifimule-ui run build`: passed TypeScript and Vite. Existing mixed static/dynamic-import and large-chunk warnings remain.
 - `git diff --check` and preview script syntax check: passed. No dedicated frontend lint script is configured.
 
 ## Rendered checks (real production modules and Shoelace, mocked IPC)
 
-Reproduce with `rtk node scripts/preview-browse-mode.mjs`, open `http://localhost:1422/.browse-preview.html`, then choose version, width, language, text scale and capability set. The script copies the baseline from commit `2a88f9b1b410e14ef8fe22e80fcff8aef1d4a3de` and current production library source, exposing a fixture-only state probe. It uses real production CSS, library loaders, i18n, components and local Shoelace assets. Tauri IPC is mocked with empty library responses; unexpected mutation requests throw. Generated files are temporary and are not production entry points.
+Reproduce with `node scripts/preview-browse-mode.mjs`, open `http://localhost:1422/.browse-preview.html`, then choose version, width, language, text scale and capability set. The script copies the baseline from commit `2a88f9b1b410e14ef8fe22e80fcff8aef1d4a3de` and current production library source, exposing a fixture-only state probe. It uses real production CSS, library loaders, i18n, components and local Shoelace assets. Tauri IPC is mocked with empty library responses; unexpected mutation requests throw. Generated files are temporary and are not production entry points.
 
 The fixture is **not a complete native application**: header text, basket and playback regions are fixture content. Its optional divider uses the actual Shoelace split panel and application classes. Do not treat these measurements as packaged native results.
 

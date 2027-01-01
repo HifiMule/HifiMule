@@ -67,9 +67,9 @@ The Basket is the device-specific work area: device choice, folder visibility, a
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/destination-ui.test.mjs` -- expected: destination sequencing and Basket-placement regressions pass.
-- `rtk npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `node --test scripts/tests/destination-ui.test.mjs` -- expected: destination sequencing and Basket-placement regressions pass.
+- `npm --prefix hifimule-ui run build` -- expected: TypeScript/Vite production build succeeds.
+- `git diff --check` -- expected: no whitespace errors.
 
 **Manual checks:**
 - Select Playing, then select each available physical device from Basket at narrow, medium, and desktop widths; confirm the icon-bearing controls, focus indication, correct selected state, basket retention, and sync/folder gating.

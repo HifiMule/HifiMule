@@ -50,7 +50,7 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
         .with_status(200)
         .with_header("content-type", "audio/mpeg")
         .with_body(audio)
-        .expect(1)
+        .expect(3)
         .create_async()
         .await;
     let _close = server
@@ -83,7 +83,7 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
     add.duration_seconds = 1;
     // The estimate is deliberately unrelated: only verified audio evidence is authoritative.
     add.original_bitrate = Some(128_000);
-    for (bitrate, override_kbps, allowed) in [
+    for (bitrate, override_kbps, direct_copy) in [
         (serde_json::json!(128000), None, true),
         (serde_json::json!(192000), None, true),
         (serde_json::json!(192001), None, false),
@@ -104,15 +104,20 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
         let blocked =
             blocked_provider_media_add(&mut add, provider.as_ref(), Some(&profile), None, false)
                 .await;
+        assert!(blocked.is_none(), "{blocked:?}");
+        let expected_reason = if direct_copy {
+            "verified-direct-format"
+        } else {
+            crate::sync::LOCAL_MEDIA_ENCODING_REASON
+        };
         assert_eq!(
-            blocked.is_none(),
-            allowed,
-            "bitrate {bitrate}, override {override_kbps:?}: {blocked:?}"
+            add.reason_code.as_deref(),
+            Some(expected_reason),
+            "bitrate {bitrate}, override {override_kbps:?}"
         );
         detail.remove_async().await;
     }
-    add.max_bitrate_override_kbps = None;
-    for (bitrate, stale_bitrate, override_kbps, allowed) in [
+    for (bitrate, stale_bitrate, override_kbps, direct_copy) in [
         (128000, 320000, None, true),
         (320000, 128000, None, false),
         (128000, 128000, Some(96), false),
@@ -157,7 +162,7 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
             pity_fired_servers: vec![],
         };
         let mut device_profile = profile.clone();
-        if allowed {
+        if direct_copy {
             device_profile
                 .as_object_mut()
                 .unwrap()
@@ -167,7 +172,7 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
             provider: provider.clone(),
             transcoding_profile: Some(device_profile),
             providers_by_server: Default::default(),
-            local_encoding_servers: if allowed {
+            local_encoding_servers: if direct_copy {
                 HashSet::from([String::new()])
             } else {
                 HashSet::new()
@@ -186,31 +191,30 @@ async fn mp3_direct_copy_audiobookshelf_preview_and_transfer() {
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
             written.len(),
-            usize::from(allowed),
+            1,
             "current {bitrate}, stale {stale_bitrate}, override {override_kbps:?}"
         );
-        if allowed {
-            assert_eq!(written[0].original_bitrate, Some(bitrate));
-            assert!(written[0].local_path.starts_with("Podcasts/"));
-            assert!(written[0].local_path.ends_with(".mp3"));
-            assert_eq!(
-                std::fs::read(root.path().join(&written[0].local_path)).unwrap(),
-                audio
-            );
-            assert_eq!(
-                devices.get_current_device().await.unwrap().synced_items,
-                written
-            );
+        let item = &written[0];
+        assert_eq!(item.original_bitrate, Some(bitrate));
+        assert!(item.local_path.starts_with("Podcasts/"));
+        assert!(item.local_path.ends_with(".mp3"));
+        let path = root.path().join(&item.local_path);
+        let output = std::fs::read(&path).unwrap();
+        assert_eq!(item.size_bytes, output.len() as u64);
+        if direct_copy {
+            assert_eq!(output, audio);
         } else {
-            assert!(
-                devices
-                    .get_current_device()
-                    .await
-                    .unwrap()
-                    .synced_items
-                    .is_empty()
-            );
+            assert!(output != audio, "fallback should re-encode the source");
+            let source = hifimule_daemon::source_audio::SourceDecoder::open(&path).unwrap();
+            let decoder = source.decoder();
+            assert_eq!(decoder.id(), ffmpeg_next::codec::Id::MP3);
+            let ceiling_bps = override_kbps.unwrap_or(192) as usize * 1_000;
+            assert!((1..=ceiling_bps).contains(&decoder.bit_rate()));
         }
+        assert_eq!(
+            devices.get_current_device().await.unwrap().synced_items,
+            written
+        );
         detail.remove_async().await;
     }
     download.assert_async().await;

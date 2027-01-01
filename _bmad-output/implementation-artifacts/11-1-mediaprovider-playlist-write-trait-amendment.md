@@ -116,8 +116,8 @@ so that the daemon can create, modify, and delete server playlists in a provider
   - [x] Pattern: `assert!(matches!(result, Err(ProviderError::UnsupportedCapability(_))))`.
 
 - [x] Task 4: Verify compilation (AC: all)
-  - [x] Run `rtk cargo check` from the workspace root — zero errors.
-  - [x] Run `rtk cargo test` — all existing tests pass; new tests pass.
+  - [x] Run `cargo check` from the workspace root — zero errors.
+  - [x] Run `cargo test` — all existing tests pass; new tests pass.
 
 ### Review Findings
 

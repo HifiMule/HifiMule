@@ -39,9 +39,9 @@ Preserve exact controlled-prefix ABI checks, host-compatible ABI checks, the dae
 
 ## Verification
 
-- `rtk proxy node --test scripts/tests/*.test.mjs`
-- `rtk proxy python3 -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'`
-- `rtk git diff --check`
+- `node --test scripts/tests/*.test.mjs`
+- `python3 -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'`
+- `git diff --check`
 
 ## Spec Change Log
 

@@ -64,12 +64,12 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/linux-audio-runtime.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs scripts/tests/tauri-platform-config.test.mjs` — focused runtime and release regressions pass.
-- `rtk git diff --check` — no whitespace errors.
+- `node --test scripts/tests/linux-audio-runtime.test.mjs scripts/tests/release-contract.test.mjs scripts/tests/release-runtime-contract.test.mjs scripts/tests/tauri-platform-config.test.mjs` — focused runtime and release regressions pass.
+- `git diff --check` — no whitespace errors.
 
 The current host is macOS. Real Linux ELF/package extraction and Fedora installation require a Linux environment or the subsequent CI run; report that limit separately from local fixture results.
 
-**Implementation evidence (2026-10-05):** The focused command completed with 77 passing tests, zero failures and one existing Linux-only native ELF staging test skipped on macOS. New shell fixtures execute the workflow's actual DEB/RPM discovery and candidate checksum scripts with each target directory present alone, package filenames containing spaces, missing packages and no target directories. The checksum script rejects an empty artifact list before invoking xargs. Desktop metadata never reaches the injected ELF inspector, a missing exact daemon fails explicitly, and an exact-name invalid daemon's ELF error propagates unchanged. Existing Fedora RPM resource/dependency and required extraction-verification contracts pass. `rtk git diff --check` completed successfully. Real Linux extraction and Fedora installation remain unverified locally.
+**Implementation evidence (2026-10-05):** The focused command completed with 77 passing tests, zero failures and one existing Linux-only native ELF staging test skipped on macOS. New shell fixtures execute the workflow's actual DEB/RPM discovery and candidate checksum scripts with each target directory present alone, package filenames containing spaces, missing packages and no target directories. The checksum script rejects an empty artifact list before invoking xargs. Desktop metadata never reaches the injected ELF inspector, a missing exact daemon fails explicitly, and an exact-name invalid daemon's ELF error propagates unchanged. Existing Fedora RPM resource/dependency and required extraction-verification contracts pass. `git diff --check` completed successfully. Real Linux extraction and Fedora installation remain unverified locally.
 
 **Review evidence:** Independent blind, edge-case and acceptance reviewers found no actionable defects. The acceptance reviewer independently reproduced the focused test results. No deferred findings.
 

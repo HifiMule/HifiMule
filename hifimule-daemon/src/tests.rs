@@ -1,6 +1,23 @@
 use super::*;
 use std::sync::Arc;
 
+#[test]
+fn the_interface_is_started_from_the_folder_of_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| {
+        dir.path()
+            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+    };
+    let daemon = file("hifimule-daemon");
+    assert_eq!(ui_program(&daemon), None);
+    // The name in the packages.
+    std::fs::write(file("hifimule-ui"), "").unwrap();
+    assert_eq!(ui_program(&daemon), Some(file("hifimule-ui")));
+    // The name in target/, where an old hifimule-ui may still lie.
+    std::fs::write(file("hifimule-cpui"), "").unwrap();
+    assert_eq!(ui_program(&daemon), Some(file("hifimule-cpui")));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_shortcut_registration_survives_cleanup_and_persists_app_id() {
@@ -433,6 +450,7 @@ async fn test_device_recognition_integration() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -516,6 +534,7 @@ async fn test_device_detection_auto_sync_enabled() {
         }],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -589,6 +608,7 @@ async fn test_device_detection_auto_sync_disabled() {
         }],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,

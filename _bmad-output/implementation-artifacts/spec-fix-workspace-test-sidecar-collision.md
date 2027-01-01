@@ -15,7 +15,7 @@ baseline_commit: 'e6352e1'
 
 **Approach:** For the wrapper's Cargo `test` command, merge an empty `bundle.externalBin` array into the inherited `TAURI_CONFIG`. This prevents Tauri's sidecar copy step while retaining all workspace tests, existing configuration, native runtime verification, and normal build/packaging behavior. No fallback loader paths or skips were added to the CLI integration tests.
 
-**Validation:** `rtk npm run build:daemon -- test` passed with **1,750 passed, 0 failed, 14 ignored**, including all five `mediacheck_cli` tests. The wrapper, macOS runtime, and mediacheck packaging Node tests passed via `rtk test node --test scripts/tests/build-daemon.test.mjs scripts/tests/macos-audio-runtime.test.mjs scripts/tests/mediacheck-packaging.test.mjs`. `rtk git diff --check` passed. The full workspace log is `/tmp/hifimule-workspace-tests.log` (temporary diagnostic output, not committed).
+**Validation:** `npm run build:daemon -- test` passed with **1,750 passed, 0 failed, 14 ignored**, including all five `mediacheck_cli` tests. The wrapper, macOS runtime, and mediacheck packaging Node tests passed via `test node --test scripts/tests/build-daemon.test.mjs scripts/tests/macos-audio-runtime.test.mjs scripts/tests/mediacheck-packaging.test.mjs`. `git diff --check` passed. The full workspace log is `/tmp/hifimule-workspace-tests.log` (temporary diagnostic output, not committed).
 
 **Review:** An independent read-only review found no substantive defects. A speculative coverage concern about Cargo global arguments preceding the command was not expanded into this fix; the supported wrapper invocations exercised here put `test` first. No deferred defect was accepted.
 

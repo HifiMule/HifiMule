@@ -105,5 +105,5 @@ context: []
 ## Verification
 
 **Commands:**
-- `rtk cargo build --manifest-path hifimule-daemon/Cargo.toml` — expected: zero errors, zero new warnings
-- `rtk cargo test --manifest-path hifimule-daemon/Cargo.toml` — expected: all tests pass
+- `cargo build --manifest-path hifimule-daemon/Cargo.toml` — expected: zero errors, zero new warnings
+- `cargo test --manifest-path hifimule-daemon/Cargo.toml` — expected: all tests pass

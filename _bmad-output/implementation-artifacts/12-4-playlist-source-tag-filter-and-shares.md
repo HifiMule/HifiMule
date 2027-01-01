@@ -38,7 +38,7 @@ so that I can express "70% from 2 playlists, 30% library remainder, no Christmas
 
 9. **Scope boundary — daemon expansion only.** Given epic sequencing, when implementation is complete, then this story does **NOT**: build or change any UI (pipeline builder, slot cards = Story 12.6); add `autoFill.setPipeline` / add `serverId` or inline-pipeline to `basket.autoFill` preview (Story 12.7 — `handle_basket_auto_fill` stays single-server, default-pipeline); add the headroom-reserve / duration-target / guaranteed-fallback-chain budget refinements (Story 12.5 — 12.4 only honors the existing `BudgetStage.max_bytes` capped by the slot budget); read/write `autofill_history` (Epic 13); implement Epic 13 ordering keys / smart sources (`Random` stays a no-op, no new `SourceKind`); change the manifest schema or accessors (12.2 done); or add a new crate dependency. [Source: epics.md#Epic-12 lines 3040-3057; sprint-change-proposal-2026-06-14-configurable-auto-fill.md:132-135]
 
-10. **Build & tests green.** Given the workspace, when `rtk cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression) and new tests cover: the default-vs-configurable discriminator; playlist-source materialization (incl. missing `ref` skip); genre-filter attach + capability-unsupported drop-to-pass-through; tag-constraint drop; per-source-share fetch+blend; empty-history inertness; and single-server default-path parity. `rtk cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
+10. **Build & tests green.** Given the workspace, when `cargo test -p hifimule-daemon` runs, then all existing daemon tests pass (no regression) and new tests cover: the default-vs-configurable discriminator; playlist-source materialization (incl. missing `ref` skip); genre-filter attach + capability-unsupported drop-to-pass-through; tag-constraint drop; per-source-share fetch+blend; empty-history inertness; and single-server default-path parity. `cargo clippy -p hifimule-daemon --all-targets` introduces no new warnings in touched modules.
 
 ## Tasks / Subtasks
 
@@ -76,7 +76,7 @@ so that I can express "70% from 2 playlists, 30% library remainder, no Christmas
   - [x] `needs_configurable_expansion`: `default()`, `default_legacy(Some(n))` ⇒ false; a pipeline with a `Playlist` source / non-empty `filter` / `share` / `Unit::Album` / `[Quality]` ordering / non-empty `fallback` ⇒ true.
   - [x] `expand_with_pipeline` over a **mock `MediaProvider`** (build a minimal in-test impl, or reuse an existing test provider in `auto_fill`/`providers` tests if one exists — check before writing a new one): playlist source returns only that playlist's tracks; missing `ref` → that source skipped; genre filter attaches genres and includes/excludes correctly; provider without `BrowseMode::Genres` → genre constraints dropped (fill not emptied); tag constraints dropped; two shared sources blend by share; empty `HistorySnapshot` ⇒ cooldown/played config has no effect.
   - [x] Routing: a basket whose selected server has a configured non-default pipeline forces the provider path (does not take the Jellyfin-client fast path); a default-pipeline single-server basket still takes the fast path (parity with 12.3 `test_sync_needs_provider_routing*`).
-  - [x] Run `rtk cargo test -p hifimule-daemon` (targeted `rtk cargo test -p hifimule-daemon auto_fill::` / `rpc::` if the full suite is sandbox-gated by mockito/networking — see Previous-story note), and `rtk cargo clippy -p hifimule-daemon --all-targets`.
+  - [x] Run `cargo test -p hifimule-daemon` (targeted `cargo test -p hifimule-daemon auto_fill::` / `rpc::` if the full suite is sandbox-gated by mockito/networking — see Previous-story note), and `cargo clippy -p hifimule-daemon --all-targets`.
 
 ### Review Findings
 
@@ -160,7 +160,7 @@ The `pipelines` map key, the descriptor `serverId`, and `DesiredItem.server_id` 
 - **12.1** built and test-pinned the engine and its share/filter/budget/dedup semantics. Build on those tests — don't re-test engine internals; test the **fetch layer** (materialization, capability gating) and the **routing/seam**.
 - **12.2** made `auto_fill` a `Map<serverId, AutoFillPipeline>` and reserved `pipeline_for` "specifically for this story." A single-server install holds exactly one pipeline (the migrated `default_legacy`), so `pipeline_for(selected)` returns a default-equivalent → fast path → no change.
 - **12.3** lifted the single-slot limit and explicitly named `run_auto_fill_provider` "the seam Story 12.4 will replace," extracted `push_fill_items_dedup`, made slots best-effort (log+continue), and guaranteed shared-budget non-oversubscription. Preserve all of that; 12.4 only swaps *what each slot calls to expand*.
-- **Sandbox caveat (all three prior stories):** full `rtk cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked (`Operation not permitted`) or macOS system-configuration returns null. Keep new engine/fetch tests provider-mock-based and pure where possible; run targeted `rtk cargo test -p hifimule-daemon auto_fill::` / `rpc::`.
+- **Sandbox caveat (all three prior stories):** full `cargo test -p hifimule-daemon` may not finish where mockito/local networking is blocked (`Operation not permitted`) or macOS system-configuration returns null. Keep new engine/fetch tests provider-mock-based and pure where possible; run targeted `cargo test -p hifimule-daemon auto_fill::` / `rpc::`.
 
 ### Git intelligence
 
@@ -174,7 +174,7 @@ Recent commits: `5538ecf Review 12.3`, `6c24ed5 Dev 12.3`, `2b3911b Story 12.3`,
 ### Project Structure Notes
 
 - New module: `hifimule-daemon/src/auto_fill/fetch.rs` (declared `pub mod fetch;` + `pub use fetch::*;` in `auto_fill/mod.rs`, beside `pub mod pipeline;`). The async materialization layer lives here; the pure engine stays in `pipeline.rs`. Do **not** put fetch I/O in `pipeline.rs` (keeps the pure core fixture-testable) and do **not** put config in `domain/models.rs`.
-- Seam/routing edits in `rpc.rs`. Binary crate (no `lib.rs`); tests are `#[cfg(test)] mod tests`, run via `rtk cargo test -p hifimule-daemon`.
+- Seam/routing edits in `rpc.rs`. Binary crate (no `lib.rs`); tests are `#[cfg(test)] mod tests`, run via `cargo test -p hifimule-daemon`.
 - No TS/UI changes (12.6 owns UI). No manifest/DB schema changes (12.2 done).
 
 ### Testing standards
@@ -204,8 +204,8 @@ claude-opus-4-8[1m] (Dev Story workflow)
 
 ### Debug Log References
 
-- `rtk cargo test -p hifimule-daemon` → 500 passed (was 488 pre-12.4; +12 new tests). Full suite ran clean in-sandbox (no mockito/networking gating hit this run).
-- `rtk cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules (`auto_fill/fetch.rs`, `rpc.rs`, `device/mod.rs`). Remaining warnings (`vault.rs`, `api.rs::rename_item`, `device_io.rs`, `mtp.rs`, the two pre-existing `await_holding_lock` in `rpc.rs` tests) are all pre-existing and untouched.
+- `cargo test -p hifimule-daemon` → 500 passed (was 488 pre-12.4; +12 new tests). Full suite ran clean in-sandbox (no mockito/networking gating hit this run).
+- `cargo clippy -p hifimule-daemon --all-targets` → no new warnings in touched modules (`auto_fill/fetch.rs`, `rpc.rs`, `device/mod.rs`). Remaining warnings (`vault.rs`, `api.rs::rename_item`, `device_io.rs`, `mtp.rs`, the two pre-existing `await_holding_lock` in `rpc.rs` tests) are all pre-existing and untouched.
 
 ### Implementation Plan
 
@@ -233,6 +233,6 @@ claude-opus-4-8[1m] (Dev Story workflow)
 
 ## Change Log
 
-- 2026-06-14 — Story 12.4 dev complete (status → review). Built the async pool-materialization + `run_pipeline` fetch layer (`auto_fill/fetch.rs`): first-class `PlaylistSource` (`get_playlist`), capability-gated genre filter (`get_genre_tracks`/`BrowseMode::Genres`, pass-through fallback), config-only tag filter (dropped + logged), per-source share blending over real provider data, empty-`HistorySnapshot` inertness, and the `needs_configurable_expansion` default-vs-configurable discriminator. Wired `manifest.auto_fill.pipeline_for(serverId)` at the two provider sync-time expansion sites via a shared `expand_auto_fill_slot` seam, and forced provider routing (off the Jellyfin-client fast path) when a configured non-default pipeline applies. Single-server default behavior byte-for-byte unchanged; no UI/RPC-contract/schema/new-deps. `rtk cargo test -p hifimule-daemon` → 500 passed (+12); clippy clean in touched modules.
+- 2026-06-14 — Story 12.4 dev complete (status → review). Built the async pool-materialization + `run_pipeline` fetch layer (`auto_fill/fetch.rs`): first-class `PlaylistSource` (`get_playlist`), capability-gated genre filter (`get_genre_tracks`/`BrowseMode::Genres`, pass-through fallback), config-only tag filter (dropped + logged), per-source share blending over real provider data, empty-`HistorySnapshot` inertness, and the `needs_configurable_expansion` default-vs-configurable discriminator. Wired `manifest.auto_fill.pipeline_for(serverId)` at the two provider sync-time expansion sites via a shared `expand_auto_fill_slot` seam, and forced provider routing (off the Jellyfin-client fast path) when a configured non-default pipeline applies. Single-server default behavior byte-for-byte unchanged; no UI/RPC-contract/schema/new-deps. `cargo test -p hifimule-daemon` → 500 passed (+12); clippy clean in touched modules.
 
 - 2026-06-14 — Story 12.4 created via create-story workflow (ready-for-dev). Scope: build the async pool-materialization + `run_pipeline` fetch layer (`auto_fill/fetch.rs`), implement first-class `PlaylistSource` (`get_playlist`), genre filter (capability-gated via `get_genre_tracks`/`BrowseMode::Genres`, pass-through fallback), config-only tag filter, and per-source share blending over real provider data; wire `manifest.auto_fill.pipeline_for(serverId)` at the three sync-time expansion sites via a shared `expand_auto_fill_slot` seam (configurable when non-default, else default `run_auto_fill_provider`/`run_auto_fill`); force provider routing when a configured non-default pipeline applies. History/memory inert (empty snapshot; `autofill_history` is Epic 13); budget honored capped by the 12.3 shared-remaining slot budget (headroom/duration/fallback-chain = Story 12.5). Single-server default behavior byte-for-byte unchanged; no UI/RPC-contract/schema/new-deps.

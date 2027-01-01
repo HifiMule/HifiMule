@@ -170,7 +170,12 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             ("modern-dap-lossless", false, true),
         ] {
             let lossless = profile_id == "modern-dap-lossless";
-            let converted_extension = if lossless { "flac" } else { "mp3" };
+            use ffmpeg_next::codec::Id;
+            let (converted_extension, converted_codec, max_rate) = match profile_id {
+                "modern-dap-lossless" => ("flac", Id::FLAC, 192_000),
+                "sony-walkman-aac-flac" => ("mp4", Id::AAC, 48_000),
+                _ => ("mp3", Id::MP3, 44_100),
+            };
             add.max_bitrate_override_kbps = (local_encoding && !lossless).then_some(512);
             let profile = presets["profiles"]
                 .as_array()
@@ -335,7 +340,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             );
             if allowed || local_encoding || profile.is_some() {
                 let item = &written[0];
-                let will_convert = !allowed && (local_encoding || profile.is_some());
+                let will_convert = !allowed;
                 assert!(
                     item.local_path.ends_with(&format!(
                         ".{}",
@@ -387,13 +392,8 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                         let source =
                             hifimule_daemon::source_audio::SourceDecoder::open(&part).unwrap();
                         let decoder = source.decoder();
-                        let codec = if lossless {
-                            ffmpeg_next::codec::Id::FLAC
-                        } else {
-                            ffmpeg_next::codec::Id::MP3
-                        };
-                        assert_eq!(decoder.id(), codec);
-                        if !lossless {
+                        assert_eq!(decoder.id(), converted_codec, "{role:?}/{profile_id}");
+                        if converted_codec == Id::MP3 {
                             let ceiling = if profile_id == "generic-mp3-player" {
                                 268800
                             } else {
@@ -402,7 +402,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                             assert!(decoder.bit_rate() <= ceiling);
                         }
                         assert!(decoder.channels() <= 2);
-                        assert!(decoder.rate() <= if lossless { 192000 } else { 44100 });
+                        assert!(decoder.rate() <= max_rate);
                         decoded_micros += source
                             .decode(|| Ok(()), |_| Ok(()))
                             .unwrap()
@@ -447,7 +447,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
                 } else {
                     assert_eq!(std::fs::read(&path).unwrap(), audio);
                 }
-                if !book || !local_encoding {
+                if !book || !will_convert {
                     assert_eq!(item.size_bytes, std::fs::metadata(&path).unwrap().len());
                     assert!(current.audiobook_exports.playlists.is_empty());
                 }

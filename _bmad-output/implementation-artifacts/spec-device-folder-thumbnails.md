@@ -73,13 +73,13 @@ JPEG is the shared base. Native execution depends on the host. Finder can genera
 
 ## Verification
 
-- `rtk npm run build:daemon -- check -p hifimule-daemon` — passed on macOS with the controlled FFmpeg runtime.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` — passed, including 1,632 discovered unit cases and the integration suite. Local mock-server tests require the approved localhost-binding sandbox exception.
+- `npm run build:daemon -- check -p hifimule-daemon` — passed on macOS with the controlled FFmpeg runtime.
+- `npm run build:daemon -- test -p hifimule-daemon` — passed, including 1,632 discovered unit cases and the integration suite. Local mock-server tests require the approved localhost-binding sandbox exception.
 - Focused `sync::artwork` tests — 4 passed: authenticated retrieval, no-additions retained backfill through the shared executor, repeat/native-option reuse, cleanup/user preservation, bounded JPEG conversion, disk-full handling, cancellation after publication and ownership checkpointing.
 - Focused `folder_icons` tests — 3 passed, including actual macOS NSWorkspace apply/verify/preserve/retire in a temporary folder, KDE ownership and symlink rejection.
-- From `hifimule-ui`, `rtk proxy node --test tests/deviceSettings.test.mjs` — 6 passed; `rtk npm run build` — passed (TypeScript, localization and production bundle).
+- From `hifimule-ui`, `node --test tests/deviceSettings.test.mjs` — 6 passed; `npm run build` — passed (TypeScript, localization and production bundle).
 - Isolated `folder_icons.rs` checks with the installed rustup toolchain, offline dependencies and targets `aarch64-pc-windows-gnullvm` and `aarch64-unknown-linux-gnu` — passed. These validate native-adapter Rust/API types, not Windows/Linux file-manager behavior or the complete cross-platform daemon.
-- `rtk git diff --check` — passed.
+- `git diff --check` — passed.
 - At initial implementation, unavailable manual checks included Windows 11 Explorer, macOS FAT32/exFAT, KDE/GNOME removable mounts, cross-host/remount behavior and physical MTP devices. The exFAT regression verification below subsequently covered JPEG publication and KDE/Finder adapters on the user's mounted drive.
 
 ## Implementation Notes
@@ -101,11 +101,11 @@ JPEG is the shared base. Native execution depends on the host. Finder can genera
 
 Final checks after review fixes:
 
-- `rtk npm run build:daemon -- test -p hifimule-daemon -- --quiet` — **1,626 passed, 14 ignored, 0 failed**; **5 integration tests passed**. Includes nine artwork lifecycle tests, GNOME scope/merge checks, transport identity checks and the WPD creation-verification boundary.
+- `npm run build:daemon -- test -p hifimule-daemon -- --quiet` — **1,626 passed, 14 ignored, 0 failed**; **5 integration tests passed**. Includes nine artwork lifecycle tests, GNOME scope/merge checks, transport identity checks and the WPD creation-verification boundary.
 - Final mounted-directory identity regression after the Unix inode refinement — **1 passed**; current daemon production/test code compiled successfully.
 - Isolated offline Windows check — passed for the native adapters **and the actual modified WPD module**, using minimal project-boundary stubs and the installed target standard library. Linux native-adapter check including hashed GNOME scopes — passed. These remain type/API checks rather than runtime file-manager/device validation.
-- Root independently ran `rtk test node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — passed, no failures/cancellations, one skipped case. UI production build passed earlier and review fixes did not change UI code.
-- Final `rtk git diff --check` — passed. Remaining physical/file-manager checks are listed above, with the subsequent exFAT exception below.
+- Root independently ran `test node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs` — passed, no failures/cancellations, one skipped case. UI production build passed earlier and review fixes did not change UI code.
+- Final `git diff --check` — passed. Remaining physical/file-manager checks are listed above, with the subsequent exFAT exception below.
 
 ## exFAT Publication Regression
 

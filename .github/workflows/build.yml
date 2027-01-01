@@ -14,6 +14,41 @@ permissions:
   contents: read
 
 jobs:
+  cpui:
+    name: CPUI interface (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
+        with:
+          toolchain: 1.99.1
+          components: clippy, rustfmt
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkgconf libfontconfig-dev libssl-dev libx11-dev libxkbcommon-dev libwayland-dev
+
+      - name: Check formatting and lints
+        run: |
+          cargo fmt -p hifimule-cpui --check
+          cargo clippy -p hifimule-cpui --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test -p hifimule-cpui
+
+      - name: Build
+        run: cargo build --release -p hifimule-cpui
+
   playback-session-evidence:
     name: Playback evidence (${{ matrix.label }})
     strategy:
@@ -32,20 +67,17 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           submodules: true
 
       - name: Install Node.js 26.12.1
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: ".nvmrc"
 
       - name: Install npm 12.2.1
         run: npm install --global npm@12.2.1
-
-      - name: Install UI test compiler
-        run: npm ci --prefix hifimule-ui --ignore-scripts
 
       - name: Install Linux RPM regression extractor
         if: runner.os == 'Linux'
@@ -56,16 +88,23 @@ jobs:
       - name: Run packaging and runtime script regressions
         shell: bash
         run: |
-          node --test scripts/tests/*.test.mjs hifimule-ui/tests/*.test.mjs
+          node --test scripts/tests/*.test.mjs
           python -m unittest discover -s scripts/tests -p 'test_playback_session_evidence.py'
 
+      # They replace the system commands: nothing is installed or started.
+      - name: Test the installation smoke scripts
+        if: runner.os == 'macOS'
+        run: for test in scripts/smoke-tests/test-*.py; do python3 "$test"; done
+
       - name: Install Rust 1.99.1
-        uses: dtolnay/rust-toolchain@1.99.1
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
+        with:
+          toolchain: 1.99.1
 
       - name: Install Windows FFmpeg source-build tools
         if: runner.os == 'Windows' && hashFiles('hifimule-daemon/audio-runtime-lock.json') == ''
         id: msys2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: UCRT64
           install: >-
@@ -190,9 +229,6 @@ jobs:
       - name: Verify localization
         run: cargo test -p hifimule-i18n
 
-      - name: Verify Playback settings UI
-        run: npm run build --prefix hifimule-ui
-
       - name: Run isolated playback restoration evidence
         env:
           HIFIMULE_EVIDENCE_PATH: playback-evidence/${{ matrix.label }}.json
@@ -200,7 +236,7 @@ jobs:
 
       - name: Upload playback evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: playback-evidence-${{ matrix.label }}
           path: playback-evidence/${{ matrix.label }}.json

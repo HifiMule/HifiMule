@@ -68,11 +68,11 @@ The reported default sink is stable (`device.bus_path`, `device.string`, and har
 ## Verification
 
 **Commands:**
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1` -- expected: new policy regressions and existing playback tests pass.
-- `rtk proxy node --test scripts/tests/playback-ui.test.mjs` -- expected: fallback option and unavailable-option behavior pass.
-- `rtk npm run build --prefix hifimule-ui` -- expected: UI compiles successfully.
-- `rtk cargo fmt --all -- --check` -- expected: formatting passes.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon playback:: -- --test-threads=1` -- expected: new policy regressions and existing playback tests pass.
+- `node --test scripts/tests/playback-ui.test.mjs` -- expected: fallback option and unavailable-option behavior pass.
+- `npm run build --prefix hifimule-ui` -- expected: UI compiles successfully.
+- `cargo fmt --all -- --check` -- expected: formatting passes.
+- `git diff --check` -- expected: no whitespace errors.
 
 **Manual checks:**
 - On the supplied Linux PipeWire session, verify the fallback is selectable only with no certified outputs, play alongside another desktop application, and confirm the audible destination remains the selected output. Exercise a port/default change and verify HifiMule does not silently reroute.

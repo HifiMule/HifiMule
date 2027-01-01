@@ -124,7 +124,7 @@ class LinuxLifecycleTests(unittest.TestCase):
             self.assertEqual(result.stdout.splitlines(), ["bus-start", "child:1:argument with spaces"])
 
     def test_activation_receives_display_and_rendering_environment(self):
-        fragment = SOURCE.split("# --- STEP 2: Launch ---", 1)[1].split('APP_BIN="hifimule-ui"', 1)[0]
+        fragment = SOURCE.split("# --- Display ---", 1)[1].split("# --- STEP 1", 1)[0]
         mocks = r'''
 start_xvfb() { export DISPLAY=:117; }
 dbus-update-activation-environment() {
@@ -134,13 +134,65 @@ dbus-update-activation-environment() {
 '''
         result = self.run_shell(mocks + fragment)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for value in ("DISPLAY=:117", "GDK_BACKEND=x11", "LIBGL_ALWAYS_SOFTWARE=1", "WEBKIT_DISABLE_COMPOSITING_MODE=1"):
+        for value in ("DISPLAY=:117", "GDK_BACKEND=x11", "LIBGL_ALWAYS_SOFTWARE=1"):
             self.assertIn("activation:" + value, result.stdout)
-        self.assertLess(SOURCE.index("dbus-update-activation-environment DISPLAY"), SOURCE.index('"$APP_BIN" --smoke-id'))
+        self.assertLess(SOURCE.index("dbus-update-activation-environment DISPLAY"), SOURCE.index("# --- STEP 1"))
         failure = self.run_shell(mocks + fragment + "echo unexpected", "activation-failure")
         self.assertNotEqual(failure.returncode, 0)
         self.assertIn("[step=launch]", failure.stdout)
         self.assertNotIn("unexpected", failure.stdout)
+
+    def upgrade(self, installed="hifi-mule 9.9.9", data_kept="yes", program="new"):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "old.deb").touch()
+            body = r'''
+APP_BIN=launch_ui
+launch_ui() { echo "ui:compositing-off=${WEBKIT_DISABLE_COMPOSITING_MODE:-}"; }
+install_deb() { echo "install:${1##*/}"; }
+new_ui_smoke_id() { UI_SMOKE_ID=marker-0; }
+poll_health() { echo "health:$1"; }
+lifecycle_identity() { printf '777\told-instance\n'; }
+create_user_data() { echo user-data-created; }
+user_data_kept() { [[ "$DATA_KEPT" == yes ]]; }
+dpkg-query() { echo "$INSTALLED"; }
+dpkg-deb() { echo 9.9.9; }
+program_hash() { echo old; }
+DAEMON_PID=""
+install_baseline
+echo "daemon:$DAEMON_PID"
+program_hash() { echo "$NEW_PROGRAM"; }
+require_single_package new.deb
+require_user_data
+'''
+            return subprocess.run(
+                ["bash", "-c", "set -euo pipefail\n" + MOCKS + HELPERS + "\n" + "\n".join(
+                    function(name) for name in ("install_baseline", "require_single_package", "require_user_data")) + body],
+                env=dict(os.environ, SCENARIO="delayed", HIFIMULE_SMOKE_UPGRADE_FROM=directory,
+                         INSTALLED=installed, DATA_KEPT=data_kept, NEW_PROGRAM=program),
+                text=True, capture_output=True, timeout=5)
+
+    def test_upgrade_leaves_the_old_daemon_running_with_user_data(self):
+        result = self.upgrade()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        events = result.stdout.splitlines()
+        order = [events.index(event) for event in ("install:old.deb", "health:30", "user-data-created")]
+        closed = next(index for index, event in enumerate(events) if re.fullmatch(r"kill:\d+", event))
+        self.assertEqual(order + [closed], sorted(order + [closed]))
+        self.assertNotIn("kill:777", events)
+        self.assertIn("ui:compositing-off=1", events)
+        self.assertIn("daemon:777", events)
+
+    def test_upgrade_refuses_a_second_package_an_old_version_or_lost_data(self):
+        for installed in ("hifi-mule 9.9.9\nhifimule 0.23.0", "hifi-mule 0.23.0", ""):
+            result = self.upgrade(installed)
+            self.assertNotEqual(result.returncode, 0, installed)
+            self.assertIn("[step=upgrade]", result.stdout)
+        same = self.upgrade(program="old")
+        self.assertNotEqual(same.returncode, 0)
+        self.assertIn("still the older one", same.stdout)
+        lost = self.upgrade(data_kept="no")
+        self.assertNotEqual(lost.returncode, 0)
+        self.assertIn("[step=upgrade]", lost.stdout)
 
 
 if __name__ == "__main__":

@@ -67,11 +67,11 @@ context:
 ## Verification
 
 **Commands:**
-- `rtk npm run build:daemon -- test -p hifimule-daemon playback::session::output_selection::tests` -- expected: output-selection and Preview gate regressions pass.
-- `rtk npm run build:daemon -- test -p hifimule-daemon playback::` -- expected: all controlled playback regressions pass, aside from documented diagnostic ignores.
-- `rtk npm run build:daemon -- test -p hifimule-daemon` -- expected: full daemon suite passes, aside from documented diagnostic ignores.
-- `rtk cargo fmt --all -- --check` -- expected: no formatting diff.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `npm run build:daemon -- test -p hifimule-daemon playback::session::output_selection::tests` -- expected: output-selection and Preview gate regressions pass.
+- `npm run build:daemon -- test -p hifimule-daemon playback::` -- expected: all controlled playback regressions pass, aside from documented diagnostic ignores.
+- `npm run build:daemon -- test -p hifimule-daemon` -- expected: full daemon suite passes, aside from documented diagnostic ignores.
+- `cargo fmt --all -- --check` -- expected: no formatting diff.
+- `git diff --check` -- expected: no whitespace errors.
 
 ## Suggested Review Order
 

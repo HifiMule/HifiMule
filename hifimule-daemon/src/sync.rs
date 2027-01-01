@@ -1,4 +1,5 @@
 pub(crate) mod artwork;
+mod covers;
 pub(crate) mod audiobook;
 use anyhow::{Context, Result};
 use futures::StreamExt;
@@ -3084,6 +3085,37 @@ fn validate_book_member(primary: &str, member: &str, device: &Path, is_mtp: bool
     validate_owned_manifest_delete_path(device, member, is_mtp).map_err(anyhow::Error::msg)
 }
 
+/// Remove directories left empty by a sync. When music uses the entire device,
+/// only folders that held music from the manifest are touched: the user's own
+/// empty folders elsewhere on the device are not ours to delete.
+async fn cleanup_empty_music_dirs(
+    device_io: &dyn crate::device_io::DeviceIO,
+    before: &DeviceManifest,
+) -> Result<()> {
+    let folder = normalized_device_folder(before.music_folder());
+    if !folder.is_empty() {
+        return device_io.cleanup_empty_subdirs(&folder).await;
+    }
+    let top_level = |path: &str| {
+        let path = normalized_device_folder(path);
+        path.split_once('/').map(|(top, _)| top.to_string())
+    };
+    let configured: HashSet<String> = before.media_paths().into_iter().chain(before.resolved_playlist_path())
+        .map(normalized_device_folder)
+        .map(|path| path.split('/').next().unwrap_or_default().to_string())
+        .collect();
+    let folders: std::collections::BTreeSet<String> = before.synced_items.iter()
+        .filter(|item| validate_device_relative_path(&item.local_path).is_ok())
+        .filter_map(|item| top_level(&item.local_path))
+        .filter(|top| !configured.contains(top))
+        .collect();
+    for folder in folders {
+        device_io.cleanup_empty_subdirs(&folder).await?;
+        device_io.remove_empty_dir(&folder).await?;
+    }
+    Ok(())
+}
+
 async fn delete_scheduled_managed_item(
     item: &SyncDeleteItem,
     device_path: &Path,
@@ -3177,7 +3209,7 @@ struct StagedTrack {
 
 enum EncodingOutcome {
     Complete,
-    Warning(String),
+    Warnings(Vec<String>),
     Error(SyncFileError),
 }
 
@@ -3190,10 +3222,13 @@ async fn encode_and_enqueue(
     tx: mpsc::Sender<StagedTrack>,
     manager: Arc<SyncOperationManager>,
     operation: String,
+    covers: Option<(Arc<covers::Covers>, Arc<dyn MediaProvider>)>,
 ) -> EncodingOutcome {
+    let mut found_warnings = Vec::new();
     let original = track.staged_path.clone();
     let output = original.with_extension("encoded");
     let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let max_cover = covers.as_ref().map(|(covers, _)| covers.max());
     let started = std::time::Instant::now();
     let result: Result<crate::transcoding::local::RecoveryReport> = async {
         let permit = tokio::select! {
@@ -3204,7 +3239,7 @@ async fn encode_and_enqueue(
         let input = original.clone(); let destination = output.clone(); let cancel = Arc::clone(&cancelled);
         let mut worker = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crate::transcoding::local::encode_part(&input, &destination, &profile, &cancel, max_output, split_chapters)
+            crate::transcoding::local::encode_part(&input, &destination, &profile, &cancel, max_output, split_chapters, max_cover)
         });
         // Never delete a worker's files or release its reservation before joining it.
         let report = tokio::select! {
@@ -3215,12 +3250,21 @@ async fn encode_and_enqueue(
                 anyhow::bail!("Local encoding cancelled");
             }
         };
-        let size = report.output_bytes;
+        let mut size = report.output_bytes;
         tokio::fs::remove_file(&original).await.context("Cannot release downloaded original")?;
         track.staged_path = output.clone(); track.staged_size = size;
         track.chapters = report.chapters;
         track._byte_permit.output_headroom = 0;
-        track._byte_permit.shrink_to(size); track._byte_permit.mark_complete();
+        track._byte_permit.shrink_to(size);
+        if let Some((covers, provider)) = &covers {
+            if report.cover_problems > 0 {
+                covers::log(&track.add_item, "a picture could not be reduced, or was left out because it is too large");
+            }
+            let warnings = covers.finish_converted(&mut track, provider.as_ref(), &manager, &operation).await;
+            found_warnings.extend(warnings);
+            size = track.staged_size;
+        }
+        track._byte_permit.mark_complete();
         let seconds = planned_duration_seconds(&track.add_item);
         crate::daemon_log!("[Sync] Local encoding '{}' wait_ms={:.1} encoding_ms={:.1} audio_seconds={} audio_seconds_per_second={:.2} output_bytes={}",
             track.add_item.name, wait.as_secs_f64()*1000.0, (started.elapsed()-wait).as_secs_f64()*1000.0,
@@ -3250,7 +3294,7 @@ async fn encode_and_enqueue(
                 ),
             };
             return if auto {
-                EncodingOutcome::Warning(error.error_message)
+                EncodingOutcome::Warnings(vec![error.error_message])
             } else {
                 EncodingOutcome::Error(error)
             };
@@ -3261,19 +3305,19 @@ async fn encode_and_enqueue(
         _ = wait_for_operation_cancellation(&manager, &operation) => None,
     };
     if let Some(slot) = slot {
-        let warning = (recovery.invalid_events > 0).then(|| {
+        found_warnings.extend((recovery.invalid_events > 0).then(|| {
             crate::daemon_log!("[Sync] Local encoding recovery '{}' ({}): events={} rejected_bytes={} first_position={}",
                 track.add_item.name, track.add_item.jellyfin_id, recovery.invalid_events,
                 recovery.rejected_bytes, recovery.first_position.unwrap_or(-1));
             format!("'{}': local encoding recovered from {} damaged audio section(s). Audible defects may remain.",
                 track.add_item.name, recovery.invalid_events)
-        });
+        }));
         slot.send(track);
-        if let Some(warning) = warning {
-            return EncodingOutcome::Warning(warning);
-        }
     } else {
         let _ = tokio::fs::remove_file(&output).await;
+    }
+    if !found_warnings.is_empty() {
+        return EncodingOutcome::Warnings(found_warnings);
     }
     EncodingOutcome::Complete
 }
@@ -3559,14 +3603,7 @@ async fn execute_plan_sync_buffered(
     let mut split_parts = HashMap::new();
     let mut split_primary_by_id = HashMap::new();
 
-    let managed_path = {
-        let subfolder = manifest_snapshot
-            .as_ref()
-            .and_then(|m| m.managed_paths.first())
-            .map(|s| s.as_str())
-            .unwrap_or("Music");
-        device_path.join(subfolder)
-    };
+    let managed_path = device_path.join(target.manifest.music_folder());
     let is_mtp = device_path.to_string_lossy().starts_with("mtp://");
     let managed_subfolder_for_delete: Option<String> =
         managed_path.strip_prefix(device_path).ok().map(|p| {
@@ -3691,6 +3728,13 @@ async fn execute_plan_sync_buffered(
         Ok(item) if !replaced_ids.contains(&item.jellyfin_id) => Some(Ok(item)),
         Ok(_) => None, Err(error) => Some(Err(error)),
     });
+    let covers = match crate::rpc::load_selected_cover_limit(target.manifest.transcoding_profile_id.as_deref()) {
+        Ok(limit) => limit.map(|max| Arc::new(covers::Covers::new(max))),
+        Err(error) => {
+            crate::daemon_log!("[Sync] Covers are left as they are: {error}");
+            None
+        }
+    };
     let byte_limiter = Arc::new(StagedByteLimiter::new(settings.staging_max_bytes));
     let count_limiter = Arc::new(Semaphore::new(settings.staging_max_tracks));
     let (staged_tx, mut staged_rx) = mpsc::channel(settings.staging_max_tracks);
@@ -3721,6 +3765,7 @@ async fn execute_plan_sync_buffered(
         let producer_compatibility = compatibility.clone();
         let producer_device_profile = transcoding_profile.clone();
         let producer_music_destinations = Arc::clone(&music_destinations);
+        let producer_covers = covers.clone();
         let producer_byte_limiter = Arc::clone(&byte_limiter);
         let producer_count_limiter = Arc::clone(&count_limiter);
         let producer_priority_barrier = Arc::clone(&priority_barrier);
@@ -3744,7 +3789,7 @@ async fn execute_plan_sync_buffered(
             // track during large syncs. Active workers remain bounded by staging.
             while let Some(result) = encodings.try_join_next() {
                 match result {
-                    Ok(EncodingOutcome::Warning(warning)) => warnings.push(warning),
+                    Ok(EncodingOutcome::Warnings(found)) => found.into_iter().for_each(|warning| warnings.push(warning)),
                     Ok(EncodingOutcome::Error(error)) => errors.push(error),
                     Ok(EncodingOutcome::Complete) => {},
                     Err(error) => {
@@ -4546,7 +4591,7 @@ async fn execute_plan_sync_buffered(
                 ).await,
                 Err(error) => Err(error),
             };
-            let staged_size = match staged_size_result {
+            let mut staged_size = match staged_size_result {
                 Ok(staged_size) => staged_size,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(&staged_path).await;
@@ -4571,6 +4616,18 @@ async fn execute_plan_sync_buffered(
                     break;
                 }
             };
+            if local_profile.is_none() && let Some(covers) = &producer_covers {
+                let file = covers::Staged {
+                    path: &staged_path, size: staged_size, total: staged_size,
+                    item: &add_item, converted: profile.is_some(),
+                };
+                let (size, warning) = covers.finish(
+                    file, producer_provider.as_ref(), &mut byte_permit,
+                    &producer_operation_manager, &producer_operation_id,
+                ).await;
+                staged_size = size;
+                warning.into_iter().for_each(|warning| warnings.push(warning));
+            }
             if exclusive_lossless {
                 output_headroom = byte_permit.bytes.saturating_sub(staged_size);
             }
@@ -4628,9 +4685,10 @@ async fn execute_plan_sync_buffered(
                 let tx = staged_tx.clone();
                 let manager = Arc::clone(&producer_operation_manager);
                 let operation = producer_operation_id.clone();
+                let covers = producer_covers.clone().map(|covers| (covers, Arc::clone(&producer_provider)));
                 let session = Arc::clone(producer_encoding_session.as_ref().expect("encoding session exists whenever a transcode profile is active"));
                 encodings.spawn(async move {
-                    encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation).await
+                    encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation, covers).await
                 });
                 continue;
             }
@@ -4672,7 +4730,7 @@ async fn execute_plan_sync_buffered(
 
         while let Some(result) = encodings.join_next().await {
             match result {
-                Ok(EncodingOutcome::Warning(warning)) => warnings.push(warning),
+                Ok(EncodingOutcome::Warnings(found)) => found.into_iter().for_each(|warning| warnings.push(warning)),
                 Ok(EncodingOutcome::Error(error)) => errors.push(error),
                 Ok(EncodingOutcome::Complete) => {},
                 Err(error) => { errors.push(SyncFileError { jellyfin_id:String::new(), filename:"local-encoding".into(), error_message:error.to_string() }); let _ = producer_operation_manager.request_cancel(&producer_operation_id).await; }
@@ -5444,16 +5502,12 @@ async fn execute_plan_sync_buffered(
             sync_warnings.push(warning);
         }
     }
-    let managed_subfolder = managed_path
-        .strip_prefix(device_path)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
     crate::daemon_log!("[Sync] Post-transfer directory cleanup begin");
     let mut cleanup_log = crate::sync_logging::Step::current("directory_cleanup");
     if operation_manager.is_cancelled(&operation_id).await {
         cleanup_log.finish("cancelled", 0);
     } else {
-        match device_io.cleanup_empty_subdirs(&managed_subfolder).await {
+        match cleanup_empty_music_dirs(device_io.as_ref(), &target.manifest).await {
             Ok(()) => cleanup_log.finish("success", 0),
             Err(e) => {
                 cleanup_log.finish("failed", 0);
@@ -6461,7 +6515,7 @@ pub(crate) mod tests {
         assert!(manager.is_cancelled("atomic-target").await);
     }
 
-    async fn execute_test_provider_sync(
+    pub(super) async fn execute_test_provider_sync(
         delta: &SyncDelta,
         path: &Path,
         source: ProviderSyncSource,
@@ -6629,6 +6683,7 @@ pub(crate) mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -7589,7 +7644,7 @@ pub(crate) mod tests {
         let mut image = std::io::Cursor::new(Vec::new());
         image::RgbImage::new(20, 10).write_to(&mut image, image::ImageFormat::Jpeg).unwrap();
         let cover = server.mock("GET", "/api/items/i/cover")
-            .match_query("format=jpeg&width=500")
+            .match_query("format=jpeg&width=512")
             .match_header("authorization", "Bearer fixture-token")
             .with_status(200).with_body(image.into_inner()).expect(2).create_async().await;
         let id = "abs-track-6c.69.6d.66"; // l / i / m / f
@@ -8193,7 +8248,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn subsonic_provider(server_url: String) -> Arc<dyn crate::providers::MediaProvider> {
+    pub(super) fn subsonic_provider(server_url: String) -> Arc<dyn crate::providers::MediaProvider> {
         Arc::new(
             crate::providers::subsonic::SubsonicProvider::from_stored_config(
                 provider_credentials(server_url),
@@ -8289,7 +8344,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn add_item_with_provider_format(
+    pub(super) fn add_item_with_provider_format(
         id: &str,
         suffix: &str,
         content_type: &str,
@@ -8319,7 +8374,7 @@ pub(crate) mod tests {
         }
     }
 
-    async fn setup_provider_sync_device(
+    pub(super) async fn setup_provider_sync_device(
         root: &Path,
     ) -> (
         Arc<crate::device::DeviceManager>,
@@ -8344,12 +8399,15 @@ pub(crate) mod tests {
         (manager, device_io)
     }
 
-    fn unique_operation_id(prefix: &str) -> String {
+    pub(super) fn unique_operation_id(prefix: &str) -> String {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        format!("{prefix}-{nanos}")
+        // Two tests can begin in the same microsecond, in this process or another.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        format!("{prefix}-{nanos}-{}-{count}", std::process::id())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -8549,7 +8607,7 @@ pub(crate) mod tests {
         crate::transcoding::local::tests::wav(&wav, 2);
         let audio = std::fs::read(wav).unwrap();
         let album=server.mock("GET","/rest/getAlbum.view").match_query(mockito::Matcher::Any).with_status(200)
-            .with_header("content-type","application/json").with_body(serde_json::json!({"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"album","name":"Album","song":[{"id":"auto-local","title":"Auto native","albumId":"album","suffix":"wav","contentType":"audio/wav","duration":2,"size":audio.len(),"bitRate":1536}]}}}).to_string()).create_async().await;
+            .with_header("content-type","application/json").with_body(serde_json::json!({"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"album","name":"Album","song":[{"id":"auto-local","title":"Auto native","albumId":"album","suffix":"wav","contentType":"audio/wav","duration":2,"size":audio.len(),"bitRate":1536}]}}}).to_string()).expect(2).create_async().await; // for the plan, then for its cover
         let download = server
             .mock("GET", "/rest/download.view")
             .match_query(mockito::Matcher::Any)
@@ -9299,7 +9357,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn provider_staging_dirs_for_operation(operation_id: &str) -> Vec<std::path::PathBuf> {
+    pub(super) fn provider_staging_dirs_for_operation(operation_id: &str) -> Vec<std::path::PathBuf> {
         let prefix = provider_sync_staging_prefix(operation_id);
         std::fs::read_dir(std::env::temp_dir())
             .unwrap()
@@ -9801,11 +9859,6 @@ pub(crate) mod tests {
         }
 
         async fn delete_file(&self, path: &str) -> anyhow::Result<()> {
-            // The trace models media transfer/deletion ordering. Manifest migration
-            // cleanup is persistence, just like the manifest writes above.
-            if path == ".hifimule.json" {
-                return self.inner.delete_file(path).await;
-            }
             self.trace.lock().unwrap().push("delete");
             if self.refused_delete.lock().unwrap().as_deref() == Some(path) {
                 return Err(std::io::Error::new(
@@ -10007,6 +10060,99 @@ pub(crate) mod tests {
                 .unwrap(),
             audio
         );
+    }
+
+    async fn setup_whole_device_sync(
+        root: &Path,
+        items: Vec<crate::device::SyncedItem>,
+    ) -> (Arc<crate::device::DeviceManager>, Arc<dyn crate::device_io::DeviceIO>) {
+        let (manager, io) = setup_provider_sync_device(root).await;
+        // This is what device setup stores when the music folder is left empty.
+        manager.update_manifest(|m| {
+            m.managed_paths.clear();
+            m.synced_items = items;
+        }).await.unwrap();
+        (manager, io)
+    }
+
+    async fn sync_whole_device(
+        root: &Path,
+        manager: Arc<crate::device::DeviceManager>,
+        io: Arc<dyn crate::device_io::DeviceIO>,
+        adds: Vec<SyncAddItem>,
+        deletes: Vec<SyncDeleteItem>,
+    ) -> (Vec<crate::device::SyncedItem>, Vec<SyncFileError>) {
+        let mut server = mockito::Server::new_async().await;
+        let _downloads = server.mock("GET", "/rest/download.view")
+            .match_query(mockito::Matcher::Any).with_status(200)
+            .with_header("content-type", "application/octet-stream")
+            .with_body(b"new!").create_async().await;
+        let delta = SyncDelta {
+            provenance_updates: Default::default(), blocked: vec![], adds, deletes,
+            id_changes: vec![], unchanged: 0, playlists: vec![], pity_fired_servers: vec![],
+        };
+        execute_test_provider_sync(&delta, root, ProviderSyncSource {
+            local_encoding_servers: HashSet::new(), provider: subsonic_provider(server.url()),
+            transcoding_profile: None, providers_by_server: Default::default(),
+        }, Arc::new(SyncOperationManager::new()), unique_operation_id("whole-device"), manager, io)
+            .await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_syncs_to_device_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, io) = setup_whole_device_sync(dir.path(), vec![]).await;
+        let (synced, errors) = sync_whole_device(dir.path(), manager, io,
+            vec![add_item_with_provider_format("song", "flac", "audio/flac", 4)], vec![]).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(synced[0].local_path, "Artist/Album/1-00 Track song.flac");
+        assert_eq!(std::fs::read(dir.path().join(&synced[0].local_path)).unwrap(), b"new!");
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_keeps_destination_protection() {
+        use crate::device::MediaRole;
+        let root = tempfile::tempdir().unwrap();
+        let path = "Artist/Album/song.mp3";
+        std::fs::create_dir_all(root.path().join("Artist/Album")).unwrap();
+        std::fs::write(root.path().join(path), b"mine").unwrap();
+        let io = crate::device_io::MscBackend::new(root.path().into());
+        let manifest = DeviceManifest::default();
+        let folder = manifest.media_path(MediaRole::Music);
+        let (unowned, owned) = (HashSet::new(), HashSet::from([path.to_string()]));
+        for role in [MediaRole::Podcast, MediaRole::Audiobook] {
+            let error = inspect_sync_destination(&io, root.path(), folder, role, path, false, &unowned)
+                .await.unwrap_err();
+            assert!(error.to_string().contains("manifest ownership"), "{error:#}");
+            assert!(!inspect_sync_destination(&io, root.path(), folder, role, path, false, &owned).await.unwrap());
+        }
+        for escape in ["../song.mp3", "/song.mp3", "Artist/../../song.mp3"] {
+            assert!(inspect_sync_destination(&io, root.path(), folder, MediaRole::Music, escape, false, &unowned)
+                .await.is_err(), "{escape}");
+        }
+        assert!(!inspect_sync_destination(&io, root.path(), folder, MediaRole::Music, "Artist/new.mp3", false, &unowned)
+            .await.unwrap());
+        assert_eq!(std::fs::read(root.path().join(path)).unwrap(), b"mine");
+    }
+
+    #[tokio::test]
+    async fn empty_music_folder_cleanup_removes_only_folders_it_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut old = make_synced_item("old", "Old", None, None);
+        old.local_path = "Gone/Album/Old.flac".into();
+        std::fs::create_dir_all(root.join("Gone/Album")).unwrap();
+        std::fs::write(root.join(&old.local_path), b"old").unwrap();
+        std::fs::create_dir_all(root.join("DCIM/Camera")).unwrap();
+        let delete = SyncDeleteItem {
+            jellyfin_id: "old".into(), local_path: old.local_path.clone(), name: "Old".into(),
+            reason_code: None, reason: None,
+        };
+        let (manager, io) = setup_whole_device_sync(root, vec![old]).await;
+        let (_, errors) = sync_whole_device(root, manager, io, vec![], vec![delete]).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(root.join("DCIM/Camera").is_dir(), "the user's empty folders must survive");
+        assert!(!root.join("Gone").exists(), "folders emptied by the sync are removed");
     }
 
     #[tokio::test]
@@ -10714,176 +10860,107 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn test_execute_provider_sync_skips_incompatible_direct_response() {
-        let mut server = mockito::Server::new_async().await;
-        let _stream = server
-            .mock("GET", "/rest/stream.view")
-            .match_query(mockito::Matcher::AllOf(vec![
-                mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
-                mockito::Matcher::UrlEncoded("format".into(), "mp3".into()),
-            ]))
-            .with_status(200)
-            .with_header("content-type", "audio/flac")
-            .with_body(vec![1_u8, 2, 3, 4])
-            .expect(1)
+    async fn provider_sync_falls_back_when_server_transcode_output_is_unusable() {
+        let audio = include_bytes!("../tests/fixtures/generated-seek-flac.flac");
+        for (content_type, format, skip_reason) in [
+            (Some("audio/flac"), "mp3", None),
+            (None, "mp3", None),
+            (Some("audio/flac"), "wma", Some("incompatible")),
+            (None, "wma", Some("unconfirmed")),
+        ] {
+            let mut server = mockito::Server::new_async().await;
+            let response = server
+                .mock("GET", "/rest/stream.view")
+                .match_query(mockito::Matcher::AllOf(vec![
+                    mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
+                    mockito::Matcher::UrlEncoded("format".into(), format.into()),
+                ]))
+                .with_status(200)
+                .with_body(audio)
+                .expect(1);
+            let stream = match content_type {
+                Some(content_type) => response.with_header("content-type", content_type),
+                None => response,
+            }
             .create_async()
             .await;
 
-        let dir = tempfile::tempdir().unwrap();
-        let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
-        let operation_manager = Arc::new(SyncOperationManager::new());
-        let operation_id = "op-skip-incompatible".to_string();
-        operation_manager
-            .create_operation(operation_id.clone(), 1)
-            .await;
-        let delta = SyncDelta {
-            provenance_updates: std::collections::HashMap::new(),
-            blocked: vec![],
-            adds: vec![add_item_with_provider_format(
-                "song-flac",
-                "flac",
-                "audio/flac",
-                4,
-            )],
-            deletes: vec![],
-            id_changes: vec![],
-            unchanged: 0,
-            playlists: vec![],
-            pity_fired_servers: vec![],
-        };
+            let dir = tempfile::tempdir().unwrap();
+            let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
+            let operation_manager = Arc::new(SyncOperationManager::new());
+            let operation_id = unique_operation_id("op-transcode-fallback");
+            operation_manager
+                .create_operation(operation_id.clone(), 1)
+                .await;
+            let delta = SyncDelta {
+                provenance_updates: Default::default(),
+                blocked: vec![],
+                adds: vec![add_item_with_provider_format(
+                    "song-flac",
+                    "flac",
+                    "audio/flac",
+                    audio.len() as u64,
+                )],
+                deletes: vec![],
+                id_changes: vec![],
+                unchanged: 0,
+                playlists: vec![],
+                pity_fired_servers: vec![],
+            };
 
-        let (synced, errors) = execute_test_provider_sync(
-            &delta,
-            dir.path(),
-            ProviderSyncSource {
-                local_encoding_servers: HashSet::new(),
-                provider: subsonic_provider(server.url()),
-                transcoding_profile: Some(generic_mp3_profile()),
-                providers_by_server: std::collections::HashMap::new(),
-            },
-            Arc::clone(&operation_manager),
-            operation_id.clone(),
-            Arc::clone(&manager),
-            device_io,
-        )
-        .await
-        .unwrap();
-
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(
-            synced.is_empty(),
-            "incompatible passthrough must be skipped"
-        );
-        assert!(
-            manager
-                .get_current_device()
-                .await
-                .unwrap()
-                .synced_items
-                .is_empty(),
-            "skipped items must stay out of the manifest"
-        );
-        let operation = operation_manager
-            .get_operation(&operation_id)
+            let mut profile = generic_mp3_profile();
+            if skip_reason.is_some() {
+                // This target can be requested from the server but has no local encoder.
+                profile["TranscodingProfiles"][0]["Container"] = format.into();
+                profile["TranscodingProfiles"][0]["AudioCodec"] = "wmav2".into();
+            }
+            let (synced, errors) = execute_test_provider_sync(
+                &delta,
+                dir.path(),
+                ProviderSyncSource {
+                    local_encoding_servers: HashSet::new(),
+                    provider: subsonic_provider(server.url()),
+                    transcoding_profile: Some(profile),
+                    providers_by_server: Default::default(),
+                },
+                Arc::clone(&operation_manager),
+                operation_id.clone(),
+                Arc::clone(&manager),
+                device_io,
+            )
             .await
             .unwrap();
-        assert_eq!(operation.files_completed, 1);
-        assert_eq!(operation.bytes_transferred, 0);
-        assert_eq!(operation.total_bytes, 0);
-        assert_eq!(operation.warnings.len(), 1);
-        assert!(
-            operation.warnings[0].contains("incompatible"),
-            "warning should explain incompatible output: {:?}",
-            operation.warnings
-        );
-        assert!(
-            operation.warnings[0].contains("try local encoding"),
-            "warning should suggest local encoding fallback: {:?}",
-            operation.warnings
-        );
-    }
 
-    #[tokio::test]
-    async fn test_execute_provider_sync_skips_unconfirmed_transcode_output() {
-        let mut server = mockito::Server::new_async().await;
-        let _stream = server
-            .mock("GET", "/rest/stream.view")
-            .match_query(mockito::Matcher::AllOf(vec![
-                mockito::Matcher::UrlEncoded("id".into(), "song-flac".into()),
-                mockito::Matcher::UrlEncoded("format".into(), "mp3".into()),
-            ]))
-            .with_status(200)
-            .with_body(vec![1_u8, 2, 3, 4])
-            .expect(1)
-            .create_async()
-            .await;
+            stream.assert_async().await;
+            assert!(errors.is_empty(), "{format}/{content_type:?}: {errors:?}");
+            assert_eq!(
+                manager.get_current_device().await.unwrap().synced_items,
+                synced
+            );
+            let operation = operation_manager.get_operation(&operation_id).await.unwrap();
+            assert_eq!(operation.files_completed, 1);
+            if let Some(reason) = skip_reason {
+                assert!(synced.is_empty());
+                assert_eq!(operation.bytes_transferred, 0);
+                assert_eq!(operation.total_bytes, 0);
+                assert_eq!(operation.warnings.len(), 1);
+                assert!(
+                    operation.warnings[0].contains(reason),
+                    "{:?}",
+                    operation.warnings
+                );
+                assert!(operation.warnings[0].contains("try local encoding"));
+                continue;
+            }
 
-        let dir = tempfile::tempdir().unwrap();
-        let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
-        let operation_manager = Arc::new(SyncOperationManager::new());
-        let operation_id = "op-skip-unconfirmed".to_string();
-        operation_manager
-            .create_operation(operation_id.clone(), 1)
-            .await;
-        let delta = SyncDelta {
-            provenance_updates: std::collections::HashMap::new(),
-            blocked: vec![],
-            adds: vec![add_item_with_provider_format(
-                "song-flac",
-                "flac",
-                "audio/flac",
-                4,
-            )],
-            deletes: vec![],
-            id_changes: vec![],
-            unchanged: 0,
-            playlists: vec![],
-            pity_fired_servers: vec![],
-        };
-
-        let (synced, errors) = execute_test_provider_sync(
-            &delta,
-            dir.path(),
-            ProviderSyncSource {
-                local_encoding_servers: HashSet::new(),
-                provider: subsonic_provider(server.url()),
-                transcoding_profile: Some(generic_mp3_profile()),
-                providers_by_server: std::collections::HashMap::new(),
-            },
-            Arc::clone(&operation_manager),
-            operation_id.clone(),
-            Arc::clone(&manager),
-            device_io,
-        )
-        .await
-        .unwrap();
-
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(synced.is_empty(), "unconfirmed transcode must be skipped");
-        assert!(
-            manager
-                .get_current_device()
-                .await
-                .unwrap()
-                .synced_items
-                .is_empty(),
-            "unconfirmed output must stay out of the manifest"
-        );
-        let operation = operation_manager
-            .get_operation(&operation_id)
-            .await
-            .unwrap();
-        assert_eq!(operation.warnings.len(), 1);
-        assert!(
-            operation.warnings[0].contains("unconfirmed"),
-            "warning should explain unconfirmed output: {:?}",
-            operation.warnings
-        );
-        assert!(
-            operation.warnings[0].contains("try local encoding"),
-            "warning should suggest local encoding fallback: {:?}",
-            operation.warnings
-        );
+            assert_eq!(synced.len(), 1, "{content_type:?}");
+            assert!(synced[0].local_path.ends_with(".mp3"));
+            let path = dir.path().join(&synced[0].local_path);
+            let source = hifimule_daemon::source_audio::SourceDecoder::open(&path).unwrap();
+            assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::MP3);
+            assert_eq!(synced[0].size_bytes, path.metadata().unwrap().len());
+            assert!(operation.warnings.is_empty(), "{:?}", operation.warnings);
+        }
     }
 
     #[tokio::test]

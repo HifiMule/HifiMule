@@ -64,10 +64,10 @@ The AppImage `usr/lib` directory is shared infrastructure, not an ownership boun
 ## Verification
 
 **Commands:**
-- `rtk node --test scripts/tests/linux-audio-runtime.test.mjs` -- mixed AppImage content and controlled-closure edge cases pass.
-- `rtk node --test scripts/tests/*.test.mjs` -- full Node suite passes.
-- `rtk python3 -m unittest discover -s scripts/tests -p 'test_*.py'` -- Python evidence regressions pass.
-- `rtk git diff --check` -- no whitespace errors.
+- `node --test scripts/tests/linux-audio-runtime.test.mjs` -- mixed AppImage content and controlled-closure edge cases pass.
+- `node --test scripts/tests/*.test.mjs` -- full Node suite passes.
+- `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` -- Python evidence regressions pass.
+- `git diff --check` -- no whitespace errors.
 
 ## Suggested Review Order
 

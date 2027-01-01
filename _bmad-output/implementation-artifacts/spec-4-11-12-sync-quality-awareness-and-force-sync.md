@@ -144,9 +144,9 @@ if force_sync {
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon` -- expected: all tests pass, no compilation errors
-- `rtk cargo clippy -p hifimule-daemon` -- expected: no new warnings
-- `rtk tsc --noEmit -p hifimule-ui/tsconfig.json` -- expected: no TypeScript errors
+- `cargo test -p hifimule-daemon` -- expected: all tests pass, no compilation errors
+- `cargo clippy -p hifimule-daemon` -- expected: no new warnings
+- `tsc --noEmit -p hifimule-ui/tsconfig.json` -- expected: no TypeScript errors
 
 ## Spec Change Log
 

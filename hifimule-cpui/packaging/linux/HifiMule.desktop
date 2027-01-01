@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HifiMule
+Comment=HifiMule UI
+Exec=hifimule-ui
+Icon=hifimule-ui
+StartupWMClass=hifimule
+Terminal=false
+Categories=AudioVideo;Audio;

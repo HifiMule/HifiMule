@@ -6,7 +6,7 @@
 
 web
 
-The web UI runs inside a Tauri desktop shell on Windows, macOS, and Linux. This is a desktop application with a Rust background daemon, not a mobile-native interface.
+The interface is a native window (`hifimule-cpui`, Rust and CPUI) on Windows, macOS, and Linux. This is a desktop application with a Rust background daemon, not a mobile-native interface.
 
 ## Users
 
@@ -26,7 +26,7 @@ A desktop bridge between self-hosted media servers and portable hardware, combin
 - Browse provider-specific libraries, listen on the computer, preview tracks, and manage the playback queue. Music playlist editing is supported on Jellyfin and Subsonic/Navidrome.
 - Connect a device, initialize it when needed, configure its folders and transcoding profile, then prepare a manual selection or user-configured Auto-Fill policy.
 - Inspect sync changes and storage, transfer with cancellation and resume support, and use repair, prune, or relink tools when necessary. Optional auto-sync starts when a device connects.
-- A background daemon handles playback, providers, devices, and sync; the Tauri window can detach. Rockbox playback logs can report listening history back to the server.
+- A background daemon handles playback, providers, devices, and sync; the window can detach. Rockbox playback logs can report listening history back to the server.
 
 ## Capabilities and Constraints
 
@@ -42,9 +42,9 @@ A desktop bridge between self-hosted media servers and portable hardware, combin
 - `README.md`: current product capabilities, supported providers and devices, workflows, and architecture.
 - `docs/index.md`: project documentation map; `docs/audiobookshelf-implementation.md`: Books and Podcasts behavior and boundaries.
 - `docs/sync-performance.md`: synchronization controls and constraints.
-- `docs/images/`: screenshots of connection, library, device settings, sync, and playback workflows; these illustrate captured states and are not proof that every current screen is unchanged.
-- `hifimule-ui/src/assets/logo.png`: existing product logo.
-- `hifimule-ui/` and `hifimule-daemon/`: implementation evidence. Do not invent customer endorsements, adoption figures, or performance benchmarks.
+- `docs/images/`: screenshots of connection, library, device settings, sync, and playback workflows, drawn from the real screens with an invented library by `hifimule-cpui/tests/readme.rs`.
+- `assets/hifimule-logo.svg`, `assets/hifimule-logo.png`: existing product logo.
+- `hifimule-cpui/` and `hifimule-daemon/`: implementation evidence. Do not invent customer endorsements, adoption figures, or performance benchmarks; the measured memory figures and their conditions are in `docs/architecture-hifimule-cpui.md`.
 
 ## Brand Personality
 
@@ -66,4 +66,4 @@ Quiet, precise, trustworthy. The UI should feel like a well-made piece of hardwa
 
 ## Accessibility & Inclusion
 
-WCAG 2.1 AA. Desktop Tauri app — keyboard navigation for all primary workflows, sufficient contrast on the dark theme (≥4.5:1 for body text), reduced-motion support for sync animations and transitions.
+WCAG 2.1 AA. Desktop app — keyboard navigation for all primary workflows, sufficient contrast on the dark theme (≥4.5:1 for body text), reduced-motion support for sync animations and transitions.

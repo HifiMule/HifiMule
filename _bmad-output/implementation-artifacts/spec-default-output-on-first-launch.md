@@ -71,10 +71,10 @@ The current `enable_outputs_with` branch sets `unselected` whenever `config::loa
 
 **Commands:**
 
-- `rtk cargo test -p hifimule-daemon playback::session::output_selection -- --test-threads=1` -- expected: targeted first-run and existing output-selection regressions pass.
-- `rtk cargo test -p hifimule-daemon playback::config -- --test-threads=1` -- expected: missing, explicit-null, and invalid-config behavior pass.
-- `rtk cargo fmt --all -- --check` -- expected: formatting passes.
-- `rtk git diff --check` -- expected: no whitespace errors.
+- `cargo test -p hifimule-daemon playback::session::output_selection -- --test-threads=1` -- expected: targeted first-run and existing output-selection regressions pass.
+- `cargo test -p hifimule-daemon playback::config -- --test-threads=1` -- expected: missing, explicit-null, and invalid-config behavior pass.
+- `cargo fmt --all -- --check` -- expected: formatting passes.
+- `git diff --check` -- expected: no whitespace errors.
 
 ## Suggested Review Order
 

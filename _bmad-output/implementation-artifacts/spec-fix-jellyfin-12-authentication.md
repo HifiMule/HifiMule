@@ -77,16 +77,16 @@ Jellyfin's [authentication migration](https://github.com/jellyfin/jellyfin/pull/
 
 - Reproduced the original Unknown server type failure with successful login followed by a strict supported-authentication metadata mock before fixing the headers.
 - Reproduced download URL normalization/fragment and ApiKey redaction regressions before their fixes. The final auto-fill regression failed before migrating its remaining legacy header.
-- Final full daemon test run: `rtk cargo test -p hifimule-daemon` — **640 passed, 0 failed**.
-- `rtk cargo fmt --all -- --check` and `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` — passed.
+- Final full daemon test run: `cargo test -p hifimule-daemon` — **640 passed, 0 failed**.
+- `cargo fmt --all -- --check` and `git -c safe.directory=C:/Workspaces/HifiMule diff --check` — passed.
 - Production-source audit: remaining `X-Emby-Token` occurrences are assertions that the legacy header is absent; legacy query spellings remain only for normalization, redaction and test inputs.
 - Historical parser source independently inspected at tags [10.8.13](https://raw.githubusercontent.com/jellyfin/jellyfin/v10.8.13/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs), [10.9.11](https://raw.githubusercontent.com/jellyfin/jellyfin/v10.9.11/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs), [10.10.7](https://raw.githubusercontent.com/jellyfin/jellyfin/v10.10.7/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs) and [10.11.0](https://raw.githubusercontent.com/jellyfin/jellyfin/v10.11.0/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs). All accept `Authorization` with the `MediaBrowser` scheme and `ApiKey`; parameter values are URL-decoded. Header token values therefore use percent encoding after original-value validation. In 10.11 only legacy alternatives are gated by EnableLegacyAuthorization.
 - Compatibility tests exercise the shared source-verified protocol with representative 10.8–12.0 metadata. These are mock HTTP tests, not live-server integration tests. The user's upgraded server has not been accessed.
 
-- `rtk cargo test -p hifimule-daemon providers::tests` — factory regressions fail before migration and pass afterward.
-- `rtk cargo test -p hifimule-daemon api::tests` — client authentication and API tests pass.
-- `rtk cargo test -p hifimule-daemon` — daemon suite passes, including provider, RPC, scrobble and URL tests.
-- `rtk cargo fmt --all -- --check` — formatting passes.
+- `cargo test -p hifimule-daemon providers::tests` — factory regressions fail before migration and pass afterward.
+- `cargo test -p hifimule-daemon api::tests` — client authentication and API tests pass.
+- `cargo test -p hifimule-daemon` — daemon suite passes, including provider, RPC, scrobble and URL tests.
+- `cargo fmt --all -- --check` — formatting passes.
 - If environment dependencies prevent execution, record the exact failure and do not claim tests passed. Live verification on the upgraded server remains a separate confirmation after building the fix.
 
 ### Review outcome

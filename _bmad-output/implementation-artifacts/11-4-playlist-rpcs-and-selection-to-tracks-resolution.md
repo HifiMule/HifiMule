@@ -488,8 +488,8 @@ so that the UI can create and edit server playlists from the device selection ba
     - `make_test_state(db)` is the existing test helper in `mod tests`. Use it as-is.
 
 - [x] Task 4: Verify compilation and tests (AC: all)
-  - [x] Run `rtk cargo check` — zero errors.
-  - [x] Run `rtk cargo test` — all existing tests pass; all six new tests pass.
+  - [x] Run `cargo check` — zero errors.
+  - [x] Run `cargo test` — all existing tests pass; all six new tests pass.
 
 ## Dev Notes
 

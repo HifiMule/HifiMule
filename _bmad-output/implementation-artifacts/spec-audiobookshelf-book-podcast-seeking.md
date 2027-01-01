@@ -73,11 +73,11 @@ The shared owner already fences seek against session, generation, and occurrence
 ## Verification
 
 **Commands:**
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1` -- focused playback tests pass.
-- `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1` -- provider tests pass.
-- `rtk proxy node --test scripts/tests/playback-ui.test.mjs` -- shared timeline regression passes.
-- `rtk npm --prefix hifimule-ui run build` -- UI compiles.
-- `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` -- no whitespace errors.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon playback -- --test-threads=1` -- focused playback tests pass.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon providers -- --test-threads=1` -- provider tests pass.
+- `node --test scripts/tests/playback-ui.test.mjs` -- shared timeline regression passes.
+- `npm --prefix hifimule-ui run build` -- UI compiles.
+- `git -c safe.directory=C:/Workspaces/HifiMule diff --check` -- no whitespace errors.
 
 ## Suggested Review Order
 

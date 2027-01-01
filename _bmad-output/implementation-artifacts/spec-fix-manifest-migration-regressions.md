@@ -95,17 +95,17 @@ Windows enumeration tests inject an optical predicate for a logical-drive mask (
 
 ## Verification
 
-- Targeted command: `rtk node scripts/build-daemon.mjs test -p hifimule-daemon manifest_migration_regression -- --test-threads=1`.
+- Targeted command: `node scripts/build-daemon.mjs test -p hifimule-daemon manifest_migration_regression -- --test-threads=1`.
 - Final behavioral red: **11 passed, 8 failed**, exit 1, exposing conservative-history, unknown-root, profile-snapshot and confirmation violations. Log: `target/manifest-migration-regression-conservative-red.log`. The preceding concurrent RPC harness typo was corrected before this behavioral run.
 - Prior conservative targeted green: **19 passed, 0 failed**, exit 0. Log: `target/manifest-migration-regression-conservative-green.log`.
 - Strict recovery scan behavioral red: **18 passed, 6 failed**, exit 1. Log: `target/manifest-migration-regression-strict-red.log`. It reproduced incomplete/unsafe MSC negatives, unrelated subtree traversal, missing recorded roots, unsupported MTP clean claims and settings clearing unknown recovery.
 - Scan/commit roots-binding red: filtered `manifest_migration_regression_explicit_confirmation_rejects_changed_state` — **0 passed, 1 failed**, exit 1, when roots changed after capture. Log: `target/manifest-migration-regression-roots-red.log`.
 - Final targeted green: **24 passed, 0 failed**, exit 0. Log: `target/manifest-migration-regression-strict-final-green.log`. Includes real MSC missing/non-directory roots, scoped nested/root markers, unsafe roots, known MTP positives, conservative MTP negatives, unknown-scan settings cycles and changed-scope confirmation rejection. The Unix managed-symlink test is present but was not run on this Windows host.
 - Earlier behavioral evidence is retained in `target/manifest-migration-regression-red.log` (0 passed/6 failed), `target/manifest-migration-regression-partial-red.log` (0/2), `target/manifest-migration-regression-review-red.log` (8/3), and `target/manifest-migration-regression-auto-entry-red.log` (0/1). Intermediate green logs record 8 and 12 passing tests before final conservative acceptance refinement.
-- Prior controlled check: `rtk node scripts/build-daemon.mjs check -p hifimule-daemon` — **passed**, exit 0, finished in **10.68s**. Log: `target/manifest-migration-regression-conservative-check.log`. There are 31 dead-code warnings: the prior 30 plus the now-unused permissive `find_device_profile` helper after strict loading is shared. Fresh strict-scan check is recorded below.
-- Inspector unchanged: root verified `rtk proxy node --test scripts/tests/inspect-manifest.test.mjs` — **10 passed**, exit 0. Codec/schema are unchanged.
+- Prior controlled check: `node scripts/build-daemon.mjs check -p hifimule-daemon` — **passed**, exit 0, finished in **10.68s**. Log: `target/manifest-migration-regression-conservative-check.log`. There are 31 dead-code warnings: the prior 30 plus the now-unused permissive `find_device_profile` helper after strict loading is shared. Fresh strict-scan check is recorded below.
+- Inspector unchanged: root verified `node --test scripts/tests/inspect-manifest.test.mjs` — **10 passed**, exit 0. Codec/schema are unchanged.
 - Root verified UI TypeScript, Vite production build and **7 i18n tests** pass.
-- New Rust blocks were formatted individually. `rtk proxy git -c safe.directory=C:/Workspaces/HifiMule -c core.whitespace=cr-at-eol diff --check` validates whitespace without whole-file formatting churn.
+- New Rust blocks were formatted individually. `git -c safe.directory=C:/Workspaces/HifiMule -c core.whitespace=cr-at-eol diff --check` validates whitespace without whole-file formatting churn.
 - Before final review patches, root's serial daemon suite passed **1,449 unit + 5 contract tests**, 10 ignored (`target/manifest-migration-full-serial.log`). Final serial results are recorded below.
 - Root's read-only player inspection restored all **44,767 tracks**. No user device files were manually edited or written during implementation, and no Git mutation was performed by the implementation agent.
 
@@ -119,8 +119,8 @@ The nested-drive regression also failed as expected (**0 passed, 1 failed**, exi
 
 ## Final Validation
 
-- After all review fixes, `rtk proxy node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed **1,465 unit tests and 5 contract tests**, with 10 ignored and no failures; exit 0. The unit suite finished in **70.58s**. Log: `target/manifest-migration-final-full-serial.log`.
-- `rtk proxy node scripts/build-daemon.mjs check -p hifimule-daemon` passed, exit 0, in **11.40s**. Log: `target/manifest-migration-regression-strict-final-check.log`. The existing 31 dead-code warnings remain.
+- After all review fixes, `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed **1,465 unit tests and 5 contract tests**, with 10 ignored and no failures; exit 0. The unit suite finished in **70.58s**. Log: `target/manifest-migration-final-full-serial.log`.
+- `node scripts/build-daemon.mjs check -p hifimule-daemon` passed, exit 0, in **11.40s**. Log: `target/manifest-migration-regression-strict-final-check.log`. The existing 31 dead-code warnings remain.
 - UI TypeScript and Vite production build passed; **7 i18n tests** and **10 inspector tests** passed. No UI, catalog or codec changes followed those checks.
 - Final blind, edge and acceptance reviews reported no remaining actionable findings. Whitespace validation passed.
 

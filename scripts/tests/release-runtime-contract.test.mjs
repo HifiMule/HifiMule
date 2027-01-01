@@ -59,23 +59,23 @@ test("macOS builds provision controlled source and every platform verifies insta
   const build = read(".github/workflows/build.yml");
   assert.doesNotMatch(release, /brew install[^\n]*ffmpeg/);
   assert.doesNotMatch(build, /brew install[^\n]*ffmpeg/);
-  for (const workflow of [release, build]) assert.match(workflow, /macos-audio-runtime\.mjs env/);
-  assert.match(release, /windows-audio-runtime\.mjs verify-bundle/);
-  assert.match(release, /macos-audio-runtime\.mjs verify-bundle/);
+  assert.match(build, /macos-audio-runtime\.mjs env/);
+  assert.match(release, /node scripts\/verify-cpui-packages\.mjs/);
+  const verify = read("scripts/verify-cpui-packages.mjs");
+  for (const platform of ["macos", "linux", "windows"]) assert.ok(verify.includes(`verifyAudio("${platform}"`), platform);
+  assert.match(verify, /\$\{platform\}-audio-runtime\.mjs`, "verify-bundle"/);
   assert.match(read("scripts/prepare-sidecar.mjs"), /runDaemonBuild\(\)/);
   assert.match(read("scripts/build-daemon.mjs"), /ensureMacosAudioRuntime/);
 });
 
 test("shipping workflow makes platform signing optional but strict when configured", () => {
-  const config = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
-  assert.equal(config.bundle.macOS.signingIdentity, "-");
-  assert.equal(config.bundle.macOS.hardenedRuntime, false);
   const release = read(".github/workflows/release.yml");
   assert.match(release, /Configure optional Windows Authenticode signing/);
   assert.match(release, /Windows Authenticode credentials are not configured; building unsigned MSI and NSIS artifacts/);
   assert.match(release, /Authenticode verification will be skipped/);
   assert.match(release, /Windows Authenticode credentials are partially configured/);
-  assert.match(release, /Set-Content[^\n]+tauri\.windows-signing\.conf\.json[^\n]+-Value '\{\}'/);
+  assert.match(release, /"thumbprint=\$\(\$Certificate\.Thumbprint\)" >> \$env:GITHUB_OUTPUT/);
+  assert.match(release, /HIFIMULE_WINDOWS_CERTIFICATE_THUMBPRINT: \$\{\{ steps\.windows_signing\.outputs\.thumbprint \}\}/);
   assert.match(release, /steps\.windows_signing\.outputs\.enabled == 'true'/);
   assert.match(release, /Verify Windows Authenticode signatures/);
   assert.match(release, /Configure optional macOS Developer ID signing and notarization/);
@@ -93,75 +93,40 @@ test("shipping workflow makes platform signing optional but strict when configur
 });
 
 test("Linux packages use host GUI libraries and allow the lifecycle startup budget", () => {
-  const config = JSON.parse(read("hifimule-ui/src-tauri/tauri.conf.json"));
-  assert.deepEqual(config.bundle.linux.deb.depends, [
-    "libmtp9",
-    "libayatana-appindicator3-1 | libappindicator3-1",
-    "libssl3 | libssl3t64",
-    "libxdo3",
-  ]);
   const runtime = read("scripts/linux-audio-runtime.mjs");
   assert.match(runtime, /The daemon's GUI and tray dependencies must resolve from the host/);
   assert.doesNotMatch(runtime, /for \(const name of inspectElf\(sidecar, target\)\.needed\)/);
   assert.match(read("hifimule-lifecycle/src/lib.rs"), /STARTUP_DEADLINE: Duration = Duration::from_secs\(30\)/);
-  assert.match(read("hifimule-ui/src/main.ts"), /performance\.now\(\) \+ 30_000/);
 });
 
-test("ad-hoc macOS release paths do not export Apple signing credentials to Tauri", () => {
+test("only the signed macOS build receives the Apple credentials", () => {
   const release = read(".github/workflows/release.yml");
-  const unsignedCandidate = namedWorkflowStep(release, "Build ad-hoc signed macOS immutable candidate");
-  const unsignedTag = namedWorkflowStep(release, "Build ad-hoc signed macOS draft release");
-  const signedCandidate = namedWorkflowStep(release, "Build signed macOS immutable candidate");
-  const signedTag = namedWorkflowStep(release, "Build signed macOS draft release");
-
-  assert.match(unsignedCandidate, /steps\.macos_signing\.outputs\.enabled == 'false'/);
-  assert.match(unsignedCandidate, new RegExp(`unset ${appleSigningVariables.join(" ")}`));
-  assert.match(unsignedCandidate, /npm run tauri -- build/);
-  assert.match(unsignedTag, /steps\.macos_signing\.outputs\.enabled == 'false'/);
-  assert.match(unsignedTag, /uses: tauri-apps\/tauri-action@/);
+  const unsigned = namedWorkflowStep(release, "Build packages");
+  const signed = namedWorkflowStep(release, "Build signed macOS packages");
+  assert.match(signed, /if: steps\.macos_signing\.outputs\.enabled == 'true'$/m);
+  assert.match(unsigned, /if: steps\.macos_signing\.outputs\.enabled != 'true'$/m);
+  for (const step of [signed, unsigned]) assert.match(step, /run: node scripts\/package-cpui\.mjs$/m);
   for (const variable of appleSigningVariables) {
-    const environmentEntry = new RegExp(`^\\s+${variable}:`, "m");
-    const allEnvironmentEntries = new RegExp(`^\\s+${variable}:`, "gm");
-    assert.doesNotMatch(unsignedCandidate, environmentEntry);
-    assert.doesNotMatch(unsignedTag, environmentEntry);
-    assert.match(signedCandidate, environmentEntry);
-    assert.match(signedTag, environmentEntry);
-    assert.equal(
-      [...release.matchAll(allEnvironmentEntries)].length,
-      3,
-      `${variable} must appear only in signing preflight and the two signed macOS build steps`,
-    );
+    const entry = new RegExp(`^\\s+${variable}:`, "gm");
+    assert.doesNotMatch(unsigned, entry);
+    assert.match(signed, entry);
+    assert.equal([...release.matchAll(entry)].length, 2, `${variable} must appear only in the signing preflight and the signed build`);
   }
-  assert.match(signedCandidate, /steps\.macos_signing\.outputs\.enabled == 'true'/);
-  assert.match(signedTag, /steps\.macos_signing\.outputs\.enabled == 'true'/);
-  for (const step of [signedCandidate, signedTag]) {
-    assert.match(step, /--config '\{"bundle":\{"macOS":\{"hardenedRuntime":true\}\}\}'/);
-  }
-  for (const step of [unsignedCandidate, unsignedTag]) assert.doesNotMatch(step, /hardenedRuntime/);
 });
 
-
-for (const [lineEnding, newline] of [["LF", "\n"], ["CRLF", "\r\n"], ["CR", "\r"]]) {
-  test(`every macOS release verifies bundle and nested signature integrity before conditional trust checks (${lineEnding})`, () => {
-    const workflow = read(".github/workflows/release.yml").replace(/\r\n?/g, "\n").replaceAll("\n", newline);
-    // Compare offsets in the same normalized text used by namedWorkflowStep.
-    const release = workflow.replace(/\r\n?/g, "\n");
-    const integrity = namedWorkflowStep(release, "Verify macOS bundle signature integrity");
-    const trust = namedWorkflowStep(release, "Verify macOS Developer ID and notarization");
-    assert.match(integrity, /^        if: startsWith\(matrix.platform, 'macos'\)$/m);
-    assert.match(integrity, /set -euo pipefail/);
-    assert.match(integrity, /codesign --verify --deep --strict --verbose=2 "\$APP_DIR"/);
-    assert.match(integrity, /grep -q 'Sealed Resources'/);
-    assert.match(integrity, /Bundle signature is missing sealed resources[\s\S]*exit 1/);
-    assert.match(integrity, /codesign --verify --strict --verbose=2 "\$APP_DIR\/Contents\/MacOS\/hifimule-daemon"/);
-    assert.match(integrity, /codesign --verify --strict --verbose=2 "\$APP_DIR\/Contents\/MacOS\/mediacheck"/);
-    assert.match(integrity, /for library in "\$APP_DIR"\/Contents\/Resources\/bundled-libs\/\*\.dylib/);
-    assert.match(integrity, /codesign --verify --strict --verbose=2 "\$library"/);
-    assert.doesNotMatch(integrity, /macos_signing|spctl|stapler|Authority=Developer ID/);
-    assert.match(trust, /^        if: startsWith\(matrix.platform, 'macos'\) && steps\.macos_signing\.outputs\.enabled == 'true'$/m);
-    assert.match(trust, /Authority=Developer ID Application:/);
-    assert.match(trust, /spctl --assess --type execute/);
-    assert.match(trust, /xcrun stapler validate "\$DMG"/);
-    assert.ok(release.indexOf(integrity) < release.indexOf(trust));
-  });
-}
+test("macOS bundles and nested programs are checked before the conditional trust checks", () => {
+  const release = read(".github/workflows/release.yml").replace(/\r\n?/g, "\n");
+  const verify = read("scripts/verify-cpui-packages.mjs");
+  assert.match(verify, /"--verify", "--deep", "--strict", app/);
+  assert.match(verify, /Sealed Resources/);
+  assert.match(verify, /\["hifimule-daemon", "mediacheck"\]\) run\("codesign", \["--verify", "--strict"/);
+  assert.match(verify, /\.dylib"\)\) run\("codesign", \["--verify", "--strict"/);
+  const trust = namedWorkflowStep(release, "Verify macOS Developer ID and notarization");
+  assert.match(trust, /^        if: startsWith\(matrix.platform, 'macos'\) && steps\.macos_signing\.outputs\.enabled == 'true'$/m);
+  assert.match(trust, /set -euo pipefail/);
+  assert.match(trust, /Authority=Developer ID Application:/);
+  assert.match(trust, /spctl --assess --type execute/);
+  assert.match(trust, /xcrun stapler validate "\$APP"/);
+  assert.match(trust, /xcrun stapler validate "\$DMG"/);
+  assert.ok(release.indexOf("node scripts/verify-cpui-packages.mjs") < release.indexOf(trust));
+});

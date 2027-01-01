@@ -79,19 +79,19 @@ The UI estimates the full manual basket, including other-server selections. Avai
 ## Verification
 
 **Commands:**
-- `rtk cargo test -p hifimule-daemon` — manifest, reconciliation, autosync and existing daemon regressions pass.
-- `rtk node --test hifimule-ui/tests/syncCapacity.test.mjs` — capacity scenarios pass.
-- `rtk npm run build --prefix hifimule-ui` — TypeScript and Vite build succeed.
-- `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` — no whitespace errors.
+- `cargo test -p hifimule-daemon` — manifest, reconciliation, autosync and existing daemon regressions pass.
+- `node --test hifimule-ui/tests/syncCapacity.test.mjs` — capacity scenarios pass.
+- `npm run build --prefix hifimule-ui` — TypeScript and Vite build succeed.
+- `git -c safe.directory=C:/Workspaces/HifiMule diff --check` — no whitespace errors.
 
 **Execution evidence (2026-10-10):**
 - Observed capacity renderer fail with 4 GB desired, 1 GB free, 2 GB selected and 7 GB autofill: it reported 3 GB excess instead of 6 GB remaining. Shared accounting now passes all 6 UI behavioral cases, including multiple budgets, other-server selection, unavailable storage and MTP free-space-only reporting.
 - Observed Rust regressions fail for manifest origin serialization, retained origin updates, ID-only file sizes, actual staged bytes (99-byte estimate versus 2,500,000-byte file), deletion ordering and force-sync origin/identifier preservation. These regressions now pass.
-- `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed: 1,381 unit tests, 7 ignored; 5 integration tests passed. The repository wrapper supplies cached controlled FFmpeg required on Windows.
+- `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed: 1,381 unit tests, 7 ignored; 5 integration tests passed. The repository wrapper supplies cached controlled FFmpeg required on Windows.
 - The parallel full daemon run passed all sync changes but exposed `rpc::tests::rejected_control_does_not_supersede_pending_selection` returning `PLAYBACK_SELECTION_CANCELLED` instead of `PLAYBACK_SELECTION_SOURCE_UNAVAILABLE`; the serial full suite and an isolated rerun both passed this existing playback test. No playback code was changed.
-- `rtk node --test hifimule-ui/tests/syncCapacity.test.mjs` passed (6 tests).
-- npm is unavailable on PATH, so the build's exact project-local CLIs ran instead: `rtk node hifimule-ui/node_modules/typescript/bin/tsc -p hifimule-ui/tsconfig.json` and, from `hifimule-ui`, `rtk node node_modules/vite/bin/vite.js build`. Both passed; Vite emitted its existing chunk/import warnings.
-- `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` passed.
+- `node --test hifimule-ui/tests/syncCapacity.test.mjs` passed (6 tests).
+- npm is unavailable on PATH, so the build's exact project-local CLIs ran instead: `node hifimule-ui/node_modules/typescript/bin/tsc -p hifimule-ui/tsconfig.json` and, from `hifimule-ui`, `node node_modules/vite/bin/vite.js build`. Both passed; Vite emitted its existing chunk/import warnings.
+- `git -c safe.directory=C:/Workspaces/HifiMule diff --check` passed.
 
 The first copy still requires temporary physical space. One-for-one interleaving controls file count; files of different sizes can still increase intermediate byte usage. Legacy manifest sizes and manual selection estimates remain approximate.
 
@@ -100,8 +100,8 @@ The first copy still requires temporary physical space. One-for-one interleaving
 - Refused cleanup of a distinct old ID failed with only one tracked manifest entry instead of two; both written files now remain managed until obsolete-file removal succeeds.
 - Same-path overwrite failed with operation trace `write, write, delete, delete`; eligible scheduled cleanup now produces `write, delete, write, delete`.
 - Focused suites passed: 104 sync tests and all 3 force-sync route tests.
-- Final `rtk node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed: 1,384 unit tests, 7 ignored, plus all 5 integration tests.
-- UI and build output are unchanged from the earlier verified runs. `rtk git -c safe.directory=C:/Workspaces/HifiMule diff --check` passed.
+- Final `node scripts/build-daemon.mjs test -p hifimule-daemon -- --test-threads=1` passed: 1,384 unit tests, 7 ignored, plus all 5 integration tests.
+- UI and build output are unchanged from the earlier verified runs. `git -c safe.directory=C:/Workspaces/HifiMule diff --check` passed.
 
 **Independent verification:** The serial daemon suite, TypeScript typecheck, Vite build, and whitespace check passed. The broader UI suite passed 51 tests; two unchanged test files failed on Windows because their esbuild entrypoints use URL `.pathname` instead of a filesystem path. Recorded in `deferred-work.md` alongside the parallel playback-test failure. Three independent reviews identified the patches above. Their first-copy headroom finding is the documented consequence of the explicitly requested copy-before-delete ordering.
 

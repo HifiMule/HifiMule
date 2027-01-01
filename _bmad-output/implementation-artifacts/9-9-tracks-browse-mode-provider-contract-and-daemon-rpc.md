@@ -152,10 +152,10 @@ so that the UI can present a library-wide Tracks browse mode for both Jellyfin a
   - [x] Spanish: `"El modo de navegación por pistas no es compatible con este proveedor"`.
 
 - [x] **Task 10: Build & test gates**
-  - [x] `rtk cargo check --workspace` — zero new errors.
-  - [x] `rtk cargo clippy --workspace -- -D warnings` — zero new warnings introduced by this story.
-  - [x] `rtk cargo test -p hifimule-daemon` — all tests pass, including the new ones from Task 8.
-  - [x] `rtk cargo fmt --all` before commit.
+  - [x] `cargo check --workspace` — zero new errors.
+  - [x] `cargo clippy --workspace -- -D warnings` — zero new warnings introduced by this story.
+  - [x] `cargo test -p hifimule-daemon` — all tests pass, including the new ones from Task 8.
+  - [x] `cargo fmt --all` before commit.
 
 ## Dev Notes
 
@@ -343,10 +343,10 @@ _none_
 - **RPC** — `handle_browse_list_tracks` parses params (`libraryId`, `artistId`, `albumId`, `letter`, `startIndex`, `limit`), explicitly checks `provider.capabilities().browse.list_modes.contains(&BrowseMode::Tracks)` and returns `ERR_UNSUPPORTED_CAPABILITY` with the i18n message when missing (AC 6). Provider errors are routed through the existing `provider_error_to_rpc`. Response uses camelCase keys: `tracks`, `total`, `startIndex`, `limit`.
 - **Tests added**: `browse_list_tracks_returns_tracks_from_provider` and `browse_list_tracks_rejects_when_capability_missing` in `rpc.rs`; extended `FakeBrowseProvider` with a `tracks` field, a `with_tracks` constructor, and a `list_tracks` impl. Subsonic: `classic_subsonic_list_tracks_unfiltered_unsupported` (verifies AC 5/9) and an assertion that classic Subsonic capabilities exclude `BrowseMode::Tracks`. Extended the `BrowseMode` serialization test in `providers/mod.rs` with the `Tracks → "tracks"` assertion. The Jellyfin capabilities test (`provider_reports_capabilities`) was updated to include `BrowseMode::Tracks`. Per Dev Notes guidance, no full HTTP-mock `list_tracks` test was added on the Jellyfin side — the RPC handler test and capability test together cover the contract; the Subsonic mock infrastructure cost would be out of proportion for v1.
 - **Gates run**:
-  - `rtk cargo check -p hifimule-daemon` — 0 errors.
-  - `rtk cargo clippy -p hifimule-daemon -- -D warnings` — 79 errors total, all pre-existing (baseline at commit `39cdb09` had 80; this story actually reduced the count by adding `#[allow(clippy::too_many_arguments)]` on `get_items`). Zero new warnings introduced.
-  - `rtk cargo test -p hifimule-daemon` — 420 passed, 0 failed. Also fixed a pre-existing stale test mock: `providers::subsonic::tests::provider_get_genre_tracks_calls_songs_by_genre` expected `getSongsByGenre` to be called with `count=20`, but the production impl calls with `count=10_000` (the 10k cap discussed in 9.8 review findings). The mock matcher was updated to align with the actual production call; the underlying 10k-cap concern remains tracked as a separate deferred follow-up.
-  - `rtk cargo fmt --all` — applied.
+  - `cargo check -p hifimule-daemon` — 0 errors.
+  - `cargo clippy -p hifimule-daemon -- -D warnings` — 79 errors total, all pre-existing (baseline at commit `39cdb09` had 80; this story actually reduced the count by adding `#[allow(clippy::too_many_arguments)]` on `get_items`). Zero new warnings introduced.
+  - `cargo test -p hifimule-daemon` — 420 passed, 0 failed. Also fixed a pre-existing stale test mock: `providers::subsonic::tests::provider_get_genre_tracks_calls_songs_by_genre` expected `getSongsByGenre` to be called with `count=20`, but the production impl calls with `count=10_000` (the 10k cap discussed in 9.8 review findings). The mock matcher was updated to align with the actual production call; the underlying 10k-cap concern remains tracked as a separate deferred follow-up.
+  - `cargo fmt --all` — applied.
 - **Out of scope reminders observed**: did not touch `println!("DEBUG: ...")` at `api.rs:343` (pre-existing); did not touch any `hifimule-ui/**/*.ts` (Story 9.10's scope); did not modify PRD/architecture/UX/epics docs.
 
 ### File List

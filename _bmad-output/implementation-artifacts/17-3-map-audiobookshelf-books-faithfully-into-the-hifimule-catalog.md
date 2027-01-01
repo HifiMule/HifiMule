@@ -55,7 +55,7 @@ so that I can find and play long-form audio naturally.
   - [x] Add co-located `mockito` adapter tests for exact method/path/query/Bearer shape, library scoping, refresh once, page totals/final page, bounded search, 401/403/404/429/500, and secret/error redaction.
   - [x] Add pure mapper tests for duplicate-title identity, deterministic IDs, numeric indices `1..10`, 10 files versus 24 chapters, chapter boundaries crossing part offsets, one file/one track, missing credits/art, multiple ordered credits, malformed indices/durations, and repeatability.
   - [x] Update all affected domain literals/mocks exhaustively and assert legacy serialized Jellyfin/Subsonic shapes remain compatible.
-- [x] Run `rtk cargo fmt --check`, targeted Audiobookshelf/provider tests, `rtk cargo test -p hifimule-daemon`, `rtk cargo clippy -p hifimule-daemon --all-targets -- -D warnings` where the repository baseline permits, and `rtk git diff --check`. Report any environment-limited check truthfully.
+- [x] Run `cargo fmt --check`, targeted Audiobookshelf/provider tests, `cargo test -p hifimule-daemon`, `cargo clippy -p hifimule-daemon --all-targets -- -D warnings` where the repository baseline permits, and `git diff --check`. Report any environment-limited check truthfully.
 
 ### Review Findings
 

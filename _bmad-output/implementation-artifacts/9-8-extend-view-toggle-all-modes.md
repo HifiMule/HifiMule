@@ -43,7 +43,7 @@ So that I can use my preferred view mode consistently across all library content
   - [x] Confirm that `loadMoreForListView` is only called when `rootMode !== null` — no change needed.
 
 - [x] Task 4: TypeScript check (AC: 1–5)
-  - [x] Run `rtk tsc` from `hifimule-ui` — zero new TypeScript errors (pre-existing baseUrl deprecation warning only, as expected per 9.7 learnings).
+  - [x] Run `tsc` from `hifimule-ui` — zero new TypeScript errors (pre-existing baseUrl deprecation warning only, as expected per 9.7 learnings).
 
 - [x] Task 5: Smoke test
   - [x] Toggle grid/list on Playlists tab — list renders rows, no crash.
@@ -60,7 +60,7 @@ _Code review 2026-06-08 (baseline 1b66ae4 → HEAD). Layers: Blind Hunter, Edge 
 
 - [x] [Review][Decision→Accepted] Autoload-on-scroll enabled for genres / recentlyAdded / frequentlyPlayed / recentlyPlayed (+ supporting `subsonic.rs` daemon change). **Resolved 2026-06-08: accepted as an enhancement.** AC 5 amended to reflect expanded pagination; daemon scope deviation accepted. The two defer items below (10k cap, refetch perf) are now real follow-ups. [blind+auditor]
 - [x] [Review][Patch] Wire playlist curation (`onCurate`) into list rows [hifimule-ui/src/library.ts] — **Applied 2026-06-08.** `renderCurrentView` now passes `onCurate` to `renderList`; `renderList`/`renderListRow` accept it and render a curate (`pencil-square`) button on Playlist rows when playlist write is supported, mirroring the grid `MediaCard` behavior. [blind+auditor]
-- [x] [Review][Patch] Constrain list-view autoload to the modes/depths `loadMoreForListView` actually handles [hifimule-ui/src/library.ts] — **Applied 2026-06-08.** Added `listAutoloadSupported()` predicate (single source of truth for supported mode/depth), gated the scroll-handler trigger and the `loadMoreForListView` early-return on it, and added explicit `depth === 0` guards to the artists/albums/recentlyAdded/frequentlyPlayed/recentlyPlayed branches. `rtk tsc` clean (only pre-existing baseUrl warning). [edge+blind]
+- [x] [Review][Patch] Constrain list-view autoload to the modes/depths `loadMoreForListView` actually handles [hifimule-ui/src/library.ts] — **Applied 2026-06-08.** Added `listAutoloadSupported()` predicate (single source of truth for supported mode/depth), gated the scroll-handler trigger and the `loadMoreForListView` early-return on it, and added explicit `depth === 0` guards to the artists/albums/recentlyAdded/frequentlyPlayed/recentlyPlayed branches. `tsc` clean (only pre-existing baseUrl warning). [edge+blind]
 - [x] [Review][Defer] Stale-mode race in `loadMoreForListView` [hifimule-ui/src/library.ts:783] — reads `browseMode`/`depth` after the `await` with no load-sequence token; navigating mid-fetch appends stale-mode items to the new view's `state.items`. Deferred, pre-existing (existed for artists/albums before this change; widened to more modes; no sequence-token pattern in codebase).
 - [x] [Review][Defer] `subsonic.rs::get_songs_by_genre` fetches up to 10,000 songs on every page request and paginates locally [hifimule-daemon/src/providers/subsonic.rs:654] — silent truncation for genres >10k songs, and O(n²) refetch-all per scroll page. Deferred, contingent on keeping the daemon change (resolve Decision #1 first).
 
@@ -139,7 +139,7 @@ No new files. No daemon changes. No CSS changes. No i18n changes.
 
 - `state.listViewMode` is a scalar, not a Map — the per-mode Map was in the spec but not implemented; actual code uses a single global value. Do not introduce a Map.
 - The `teardownListScrollHandler()` in `renderGrid()` already handles cleanup when switching from list to grid — no changes needed for cleanup behavior.
-- `rtk tsc` from `hifimule-ui` may show 1 pre-existing warning (`tsconfig baseUrl deprecation`). That is expected and pre-existing — not caused by your changes.
+- `tsc` from `hifimule-ui` may show 1 pre-existing warning (`tsconfig baseUrl deprecation`). That is expected and pre-existing — not caused by your changes.
 - Context menu for playlist write support is already wired in `renderListRow()` — works for any item type.
 
 ### Project Structure Notes

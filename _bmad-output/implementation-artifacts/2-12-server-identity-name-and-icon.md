@@ -64,9 +64,9 @@ so that I can quickly distinguish servers in the hub, switcher, basket, and play
 - [x] **Tests and verification** (AC: all)
   - [x] Add Rust tests for nullable-column migration, pre-migration default name/icon backfill, default identity on insert, preserving edited identity on credential upsert, `server.update`, URL immutability, icon clearing, invalid icon rejection, and `server.list` / `get_daemon_state` payload fields.
   - [x] Add UI-level unit coverage if available for `formatServerIdentity` fallback order.
-  - [x] Run `rtk cargo test -p hifimule-daemon`.
-  - [x] Run `rtk tsc` for `hifimule-ui`.
-  - [x] Run `rtk lint` if the UI lint script exists.
+  - [x] Run `cargo test -p hifimule-daemon`.
+  - [x] Run `tsc` for `hifimule-ui`.
+  - [x] Run `lint` if the UI lint script exists.
 
 ### Review Findings
 
@@ -137,9 +137,9 @@ GPT-5 Codex
 ### Debug Log References
 
 - 2026-06-09: Started dev-story workflow for Story 2.12; loaded sprint status, project context, and story guidance.
-- 2026-06-09: Implemented daemon persistence, migration/backfill, RPC contract, and targeted Rust tests; `rtk cargo test -p hifimule-daemon` passed with 441 tests.
+- 2026-06-09: Implemented daemon persistence, migration/backfill, RPC contract, and targeted Rust tests; `cargo test -p hifimule-daemon` passed with 441 tests.
 - 2026-06-09: Implemented shared UI identity formatting, Server Hub identity editor, basket group identity labels, i18n strings, and responsive CSS.
-- 2026-06-09: Final validation passed: `rtk cargo test` passed with 447 tests; direct TypeScript compiler invocation passed for `hifimule-ui`; no UI lint script exists.
+- 2026-06-09: Final validation passed: `cargo test` passed with 447 tests; direct TypeScript compiler invocation passed for `hifimule-ui`; no UI lint script exists.
 - 2026-06-09: Added server identity fields to first-run login and add-server flows; defaults are prefilled from probed server type while re-auth omits identity metadata.
 
 ### Completion Notes List

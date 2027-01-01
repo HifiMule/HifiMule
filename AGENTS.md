@@ -1,133 +1,100 @@
-<!-- rtk-instructions v2 -->
-# RTK (Rust Token Killer) - Token-Optimized Commands
+# HifiMule
 
-## Golden Rule
+Desktop app that plays music, audiobooks and podcasts from Jellyfin, Subsonic/Navidrome and Audiobookshelf,
+and syncs them to portable players. Rust workspace, Node scripts for building and packaging.
 
-**Always prefix commands with `rtk`**. If RTK has a dedicated filter, it uses it. If not, it passes through unchanged. This means RTK is always safe to use.
+## Architecture
 
-**Important**: Even in command chains with `&&`, use `rtk`:
+| Part | Role |
+| --- | --- |
+| `hifimule-daemon` | Background program with the tray icon. Owns servers, credentials, playback, devices and sync |
+| `hifimule-cpui` | The window, drawn with CPUI. Shows what the daemon says and sends what the user asks |
+| `hifimule-lifecycle` | One daemon and one interface per profile: locks, discovery, activation. Used by both |
+| `hifimule-i18n` | `catalog.json`: the words in English, French, Spanish and German. Used by both |
+| `scripts` | Audio runtime, packaging, release, smoke tests |
+| `assets` | Logo and program icons |
+
+- The interface talks to the daemon by JSON-RPC on 127.0.0.1, with a port and token read from
+  `runtime/owner.json`. Closing the window leaves the daemon running.
+- Decisions about music, devices and sync belong to the daemon. Do not repeat them in the interface.
+- Providers hide behind `MediaProvider` and its capabilities. Do not test for a server type in the interface.
+
+Start reading at `docs/index.md`. For the interface: `docs/architecture-hifimule-cpui.md` and
+`docs/component-inventory-hifimule-cpui.md`. For its looks: `DESIGN.md`. For what the product is: `PRODUCT.md`.
+
+## Commands
+
 ```bash
-# ❌ Wrong
-git add . && git commit -m "msg" && git push
-
-# ✅ Correct
-rtk git add . && rtk git commit -m "msg" && rtk git push
+npm run build:daemon -- build -p hifimule-daemon     # also: run, check, clippy, test
+cargo build -p hifimule-cpui
+cargo test -p hifimule-cpui                          # no daemon, no display
+cargo clippy -p hifimule-cpui --all-targets -- -D warnings
+cargo fmt -p hifimule-cpui
+node --test scripts/tests/*.test.mjs
+node scripts/package-cpui.mjs && node scripts/verify-cpui-packages.mjs
 ```
 
-## RTK Commands by Workflow
+- **Never run plain `cargo` on the daemon or the whole workspace.** Use `npm run build:daemon -- …`, which
+  prepares FFmpeg first.
+- "larger updated load commands do not fit" on macOS: the checkout's path is too long. Set
+  `HIFIMULE_FFMPEG_PREFIX` to a runtime installed by another checkout.
+- Six decoder tests need `python3 experiments/playback-probe/generate-fixtures.py` once per checkout.
+- The daemon crate is not formatted with rustfmt throughout. Format only the lines you change.
 
-### Build & Compile (80-90% savings)
-```bash
-rtk cargo build         # Cargo build output
-rtk cargo check         # Cargo check output
-rtk cargo clippy        # Clippy warnings grouped by file (80%)
-rtk tsc                 # TypeScript errors grouped by file/code (83%)
-rtk lint                # ESLint/Biome violations grouped (84%)
-rtk prettier --check    # Files needing format only (70%)
-rtk next build          # Next.js build with route metrics (87%)
-```
+## Do not touch the user's own HifiMule
 
-### Test (90-99% savings)
-```bash
-rtk cargo test          # Cargo test failures only (90%)
-rtk vitest run          # Vitest failures only (99.5%)
-rtk playwright test     # Playwright failures only (94%)
-rtk test <cmd>          # Generic test wrapper - failures only
-```
+They probably use the app you are working on. When starting a daemon or the interface, set
+`HIFIMULE_APP_DATA_DIR` to an absolute temporary folder, and stop only the processes you started. Without it
+you would use their servers, database and devices. Do not run `scripts/smoke-tests` on their computer: these
+scripts install and remove packages. To see the interface with data, use the example `fake_daemon`
+(`docs/development-guide.md`, "With a made-up library").
 
-### Git (59-80% savings)
-```bash
-rtk git status          # Compact status
-rtk git log             # Compact log (works with all git flags)
-rtk git diff            # Compact diff (80%)
-rtk git show            # Compact show (80%)
-rtk git add             # Ultra-compact confirmations (59%)
-rtk git commit          # Ultra-compact confirmations (59%)
-rtk git push            # Ultra-compact confirmations
-rtk git pull            # Ultra-compact confirmations
-rtk git branch          # Compact branch list
-rtk git fetch           # Compact fetch
-rtk git stash           # Compact stash
-rtk git worktree        # Compact worktree
-```
+## Interface: where things go
 
-Note: Git passthrough works for ALL subcommands, even those not explicitly listed.
+`state/` holds the rules, `screens/` draws, `app/` joins them.
 
-### GitHub (26-87% savings)
-```bash
-rtk gh pr view <num>    # Compact PR view (87%)
-rtk gh pr checks        # Compact PR checks (79%)
-rtk gh run list         # Compact workflow runs (82%)
-rtk gh issue list       # Compact issue list (80%)
-rtk gh api              # Compact API responses (26%)
-```
+- **`src/state`**: no CPUI drawing, no requests. Unit tests sit beside the code.
+- **`src/screens`**: draws state and pushes `Action`s. Never calls the daemon.
+- **`src/app`**: `act.rs` handles `Action`s, `receive.rs` handles `Message`s from the workers.
+- **`src/widgets`**: wrappers over CPUI. Fix a shortcoming of CPUI here, once.
+- **`src/theme.rs`**: every colour and size. **`src/text.rs`**: every word, from the catalog, in four languages.
+- **`src/daemon.rs`**: the `Daemon` trait, the only way out. Its methods block, so call them from a worker
+  thread and answer through `Mailbox`. The exceptions are `status`, `retry_needs_restart` and `close`.
+- Answers can arrive late. Compare them with what is shown now, as the existing ones do, before using them.
 
-### JavaScript/TypeScript Tooling (70-90% savings)
-```bash
-rtk pnpm list           # Compact dependency tree (70%)
-rtk pnpm outdated       # Compact outdated packages (80%)
-rtk pnpm install        # Compact install output (90%)
-rtk npm run <script>    # Compact npm script output
-rtk npx <cmd>           # Compact npx command output
-rtk prisma              # Prisma without ASCII art (88%)
-```
+## CPUI: what will surprise you
 
-### Files & Search (60-75% savings)
-```bash
-rtk ls <path>           # Tree format, compact (65%)
-rtk read <file>         # Code reading with filtering (60%)
-rtk grep <pattern>      # Search grouped by file (75%)
-rtk find <pattern>      # Find grouped by directory (70%)
-```
+CPUI is immediate-mode: the code of a screen runs every frame, so do no slow work in it. It is pinned to an
+exact version (`=0.4.3`, with `cpui-test`). Its API is young: read the source in `~/.cargo/registry` rather
+than guessing. Upgrade only when asked.
 
-### Analysis & Debug (70-90% savings)
-```bash
-rtk err <cmd>           # Filter errors only from any command
-rtk log <file>          # Deduplicated logs with counts
-rtk json <file>         # JSON structure without values
-rtk deps                # Dependency overview
-rtk env                 # Environment variables compact
-rtk summary <cmd>       # Smart summary of command output
-rtk diff                # Ultra-compact diffs
-```
+- It draws on the processor. Keep the `opt-level = 3` lines for its crates in `Cargo.toml`. Draw only the rows
+  in view; `a_large_library_draws_and_downloads_only_what_is_seen` guards this.
+- It fades a control's `muted` colour in by setting its opacity. A translucent colour ends up opaque, white
+  under white text. Use `theme::HOVER`.
+- `Color::alpha` replaces the opacity, it does not multiply it.
+- Buttons never wrap their words. In narrow panels use `widgets/long_button.rs`, and try German.
+- Every window must be given its icon: `window_icon()` in `app.rs`. Otherwise Windows shows none.
+- Only toasts are announced to screen readers. `app/announce.rs` does the rest.
+- A clickable surface is not reachable by keyboard by itself: `widgets/press.rs`.
+- `app_id("hifimule")` must stay equal to `StartupWMClass` in the Linux desktop entry.
 
-### Infrastructure (85% savings)
-```bash
-rtk docker ps           # Compact container list
-rtk docker images       # Compact image list
-rtk docker logs <c>     # Deduplicated logs
-rtk kubectl get         # Compact resource list
-rtk kubectl logs        # Deduplicated pod logs
-```
+**Tests.** `tests/` drives the real screens by role and name against the made-up daemon in `tests/support`.
+Images in `tests/snapshots/macos` are compared on macOS only. After an intended change of looks, record the
+ones concerned with `CPUI_UPDATE_SNAPSHOTS=1 cargo test -p hifimule-cpui --test looks -- <name>`, then look at
+each. Never record them just to make a test pass.
 
-### Network (65-70% savings)
-```bash
-rtk curl <url>          # Compact HTTP responses (70%)
-rtk wget <url>          # Compact download output (65%)
-```
+## Names that must not change
 
-### Meta Commands
-```bash
-rtk gain                # View token savings statistics
-rtk gain --history      # View command history with savings
-rtk discover            # Analyze Codex sessions for missed RTK usage
-rtk proxy <cmd>         # Run command without filtering (for debugging)
-rtk init                # Add RTK instructions to AGENTS.md
-rtk init --global       # Add RTK to ~/.Codex/AGENTS.md
-```
+- The packaged interface is called **`hifimule-ui`**, although the crate is `hifimule-cpui`. Shortcuts, login
+  entries, the daemon and upgrades of installed versions depend on it.
+- Likewise the Linux package `hifi-mule`, the identifier `hifimule.github.io`, the publisher "HifiMule Team"
+  and the Windows `UpgradeCode`.
+- There is no `hifimule-ui` folder any more. The former Tauri interface is in git at tag `v0.23.0`.
 
-## Token Savings Overview
+## When you change something
 
-| Category | Commands | Typical Savings |
-|----------|----------|-----------------|
-| Tests | vitest, playwright, cargo test | 90-99% |
-| Build | next, tsc, lint, prettier | 70-87% |
-| Git | status, log, diff, add, commit | 59-80% |
-| GitHub | gh pr, gh run, gh issue | 26-87% |
-| Package Managers | pnpm, npm, npx | 70-90% |
-| Files | ls, read, grep, find | 60-75% |
-| Infrastructure | docker, kubectl | 85% |
-| Network | curl, wget | 65-70% |
-
-Overall average: **60-90% token reduction** on common development operations.
-<!-- /rtk-instructions -->
+- Write a failing test first for a fault or new behaviour.
+- New text needs all four languages. New RPC methods go into `docs/api-contracts-hifimule-daemon.md`.
+- Update the page in `docs/` that describes what you changed. Write only figures you measured.
+- To prepare a release, follow the `release` skill. Versions are changed by `scripts/bump-version.mjs` only.

@@ -89,7 +89,7 @@ No production timeout threshold was changed.
 
 ### Isolated synthetic pipeline benchmark
 
-Command: `rtk npm run build:daemon -- test -p hifimule-daemon
+Command: `npm run build:daemon -- test -p hifimule-daemon
 local_encoding_throughput_benchmark -- --ignored --nocapture`.
 
 This is **loopback HTTP plus a temporary MSC filesystem**, eight generated
