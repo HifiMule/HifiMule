@@ -41,10 +41,8 @@ mounted in `apple` mode, and again when asked after the file changed. `device.li
 
 ## For later stories
 
-- **18.5, blocking:** `rpodlib` 2.1.5 writes the track of a playlist entry (`mhip`) at offset 20, where its own reader and
-  the format have it at 24, so playlists come back empty. It also writes the playlist section of type 2 empty, which older
-  firmware may use. Correct `write_playlist_mhsd` before anything writes to an iPod. The test helper `written` works around
-  the first.
+- **18.5:** `rpodlib` 2.1.5 wrote playlists that could not be read back: see "Correction of rpodlib". It is needed before
+  anything writes to an iPod.
 - 18.6: play counts are those in the database; the `Play Counts` file is not merged.
 
 ## Review
@@ -52,3 +50,17 @@ mounted in `apple` mode, and again when asked after the file changed. `device.li
 Medium, one independent reviewer, four findings, all fixed: smart playlists worked out with `rpodlib` lost tracks when a
 rule named a playlist not on the iPod, or excluded a text and the field was empty, and chose others when limited by name;
 podcast groups and the entries of iTunes before 4.8 were not tested. A gap the reviewer thought unlikely was closed too.
+
+## Correction of rpodlib
+
+Asked by the user. In `dependencies/rpodlib/src/itunesdb.rs`, compared with `itdb_itunesdb.c` of libgpod:
+
+- The track of a playlist entry is written at offset 24, not 20. Before, every entry came back with the same wrong number.
+- The playlists are written in the section of type 2 as well, which was empty, and podcasts are grouped by show in type 3.
+- The headings of podcast shows are no longer read as members. Members that are no track are not written: their old number
+  could be that of another track in the new file.
+
+The three new tests failed before and pass after. All tests of `rpodlib` pass but one,
+`compiled_c_caller_exercises_photodb_write_status_and_errors`, which does not find the built library and fails the same way
+without the change (cargo 1.101.0; the project asks for 1.95.0). The test helper `written` no longer corrects anything.
+HifiMule: 1869 and 29 daemon tests passed, 0 failed. NOT VERIFIED: a database written this way, on a real iPod.

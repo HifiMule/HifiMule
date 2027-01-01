@@ -440,16 +440,8 @@ pub(crate) mod tests {
         db
     }
 
-    /// The database as iTunes writes it. rpodlib 2.1.5 puts the track of a playlist entry at 20, and reads it at 24.
     pub(crate) fn written(db: &ItunesDb) -> Vec<u8> {
-        let mut bytes = db.serialize().unwrap();
-        for at in 0..bytes.len() - 28 {
-            if bytes[at..].starts_with(b"mhip") && bytes[at + 20..at + 24] != [0; 4] {
-                bytes.copy_within(at + 20..at + 24, at + 24);
-                bytes[at + 20..at + 24].fill(0);
-            }
-        }
-        bytes
+        db.serialize().unwrap()
     }
 
     fn on_the_go(positions: &[u32]) -> Vec<u8> {
