@@ -1,5 +1,6 @@
 pub(crate) mod manifest_codec;
 mod apple;
+pub(crate) mod apple_library;
 pub mod mtp;
 
 use crate::auto_fill::AutoFillPipeline;
@@ -977,12 +978,33 @@ fn device_class_from_path(path: &Path) -> DeviceClass {
     }
 }
 
+/// Reads the music library of an iPod, and says in the log what came of it.
+async fn read_apple_library(path: &Path) -> Result<Arc<apple_library::AppleLibrary>> {
+    let root = path.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || apple_library::read(&root))
+        .await
+        .unwrap_or_else(|error| Err(error.into()))
+        .context("The music library of this iPod cannot be read");
+    match &result {
+        Ok(library) => daemon_log!(
+            "[Device] Music library read at {:?}: {} tracks, {} playlists",
+            path,
+            library.tracks.len(),
+            library.playlists.len()
+        ),
+        Err(error) => daemon_log!("[Device] {:?}: {:#}", path, error),
+    }
+    result.map(Arc::new)
+}
+
 /// Bundles the in-memory manifest with its IO backend for a connected device.
 pub struct ConnectedDevice {
     pub manifest: DeviceManifest,
     pub device_io: std::sync::Arc<dyn crate::device_io::DeviceIO>,
     pub device_class: DeviceClass,
     pub apple: Option<apple::AppleDeviceInfo>,
+    /// What an iPod in apple mode held when it was last read.
+    library: Option<Arc<apple_library::AppleLibrary>>,
     observation_token: u64,
 }
 
@@ -1322,6 +1344,12 @@ impl DeviceManager {
                 manifest.mode_without_apple()
             );
         }
+        // A library that cannot be read does not keep the device from being used: it is read again when asked for.
+        let library = if manifest.mode == DeviceMode::Apple && apple.is_some() {
+            read_apple_library(&path).await.ok()
+        } else {
+            None
+        };
 
         // Story 2.13: reconcile manifest server_id tags (2.11 machine-local UUID or
         // pre-2.11 composite) onto the deterministic portable id, so a device synced
@@ -1389,6 +1417,7 @@ impl DeviceManager {
                 device_io: std::sync::Arc::clone(&device_io),
                 device_class: device_class.clone(),
                 apple: apple.clone(),
+                library: library.clone(),
                 observation_token,
             };
             {
@@ -1434,6 +1463,7 @@ impl DeviceManager {
             device_io,
             device_class,
             apple,
+            library,
             observation_token,
         };
         {
@@ -1965,6 +1995,37 @@ impl DeviceManager {
         let state = self.state.read().await;
         let mut devices = state.connected_devices.values();
         devices.any(|device| device.manifest.device_id == device_id && device.apple.is_some())
+    }
+
+    /// The tracks and playlists of an iPod, read again when its database was replaced. `None` when no device
+    /// with this id is connected in apple mode.
+    pub async fn apple_library(&self, device_id: &str) -> Option<Result<Arc<apple_library::AppleLibrary>>> {
+        let (path, known, observation_token) = {
+            let state = self.state.read().await;
+            let (path, device) = state
+                .connected_devices
+                .iter()
+                .find(|(_, device)| device.manifest.device_id == device_id)?;
+            if device.mode() != DeviceMode::Apple {
+                return None;
+            }
+            (path.clone(), device.library.clone(), device.observation_token)
+        };
+        if let Some(library) = known {
+            let root = path.clone();
+            let current = tokio::task::spawn_blocking(move || library.is_current(&root).then_some(library));
+            if let Ok(Some(library)) = current.await {
+                return Some(Ok(library));
+            }
+        }
+        let library = read_apple_library(&path).await;
+        let mut state = self.state.write().await;
+        if let Some(device) = state.connected_devices.get_mut(&path)
+            && device.observation_token == observation_token
+        {
+            device.library = library.as_ref().ok().cloned();
+        }
+        Some(library)
     }
 
     pub async fn select_playback(&self) {
@@ -2702,6 +2763,7 @@ impl DeviceManager {
                     device_class,
                     device_io,
                     apple,
+                    library: None,
                     observation_token,
                 },
             );

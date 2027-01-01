@@ -388,6 +388,26 @@ or `null` if no device.
 
 ---
 
+### `device.library.listTracks` / `device.library.listPlaylists` / `device.library.getPlaylist`
+
+What an iPod in `apple` mode holds, read from its music database. They answer as the `browse` methods do, without
+`serverId`: these items are on no server.
+
+**Params:** `{ "deviceId": string, "startIndex"?: number, "limit"?: number }` (50 by default) /
+`{ "deviceId": string }` / `{ "deviceId": string, "playlistId": string }`
+
+**Returns:** `{ "tracks": Array<DeviceTrack>, "total": number, "startIndex": number, "limit": number }` /
+`{ "playlists": Array<DevicePlaylist> }` / `{ "playlist": DevicePlaylist, "tracks": Array<DeviceTrack> }`
+
+`DeviceTrack` is a `BrowseTrack` with `path`, its file from the root of the device, or `null` when the database gives none
+that can be used. `DevicePlaylist` is a `BrowsePlaylist` with `kind`: `"master"` (every track), `"podcasts"`, `"smart"`,
+`"onTheGo"` or `"normal"`. Ids are only good until the database changes.
+
+**Errors:** `-4` when the device is not connected in `apple` mode, or has no such playlist; `-3` when the database is
+missing or damaged, with the reason in `message`. The next call reads it again, so reconnecting is not needed.
+
+---
+
 ## Provider-Neutral Browse
 
 Browse responses use camelCase provider-domain DTOs:

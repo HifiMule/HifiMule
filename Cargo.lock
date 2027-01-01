@@ -2085,6 +2085,7 @@ dependencies = [
  "crossbeam-queue",
  "ffmpeg-next",
  "ffmpeg-sys-next",
+ "flate2",
  "futures",
  "hifimule-i18n",
  "hifimule-lifecycle",

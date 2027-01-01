@@ -726,6 +726,9 @@ async fn handler(
         }
         "device.list" => handle_device_list(&state).await,
         "device.select" => handle_device_select(&state, payload.params).await,
+        "device.library.listTracks" => handle_device_library_list_tracks(&state, payload.params).await,
+        "device.library.listPlaylists" => handle_device_library_list_playlists(&state, payload.params).await,
+        "device.library.getPlaylist" => handle_device_library_get_playlist(&state, payload.params).await,
         "destination.select" => handle_destination_select(&state, payload.params).await,
         "server.probe" => handle_server_probe(payload.params).await,
         "daemon.health" => {
@@ -9611,6 +9614,90 @@ async fn handle_music_setup_scan(state:&AppState,method:&str,params:Option<Value
     result.map_err(sync_plan_error)
 }
 
+async fn device_library(
+    state: &AppState,
+    params: &Option<Value>,
+) -> Result<Arc<crate::device::apple_library::AppleLibrary>, JsonRpcError> {
+    let device_id = params.as_ref().and_then(|params| params["deviceId"].as_str());
+    let device_id = device_id.ok_or_else(|| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "Missing deviceId".to_string(),
+        data: None,
+    })?;
+    match state.device_manager.apple_library(device_id).await {
+        Some(library) => library.map_err(|error| JsonRpcError {
+            code: ERR_STORAGE_ERROR,
+            message: format!("{error:#}"),
+            data: None,
+        }),
+        None => Err(JsonRpcError {
+            code: ERR_NOT_FOUND,
+            message: "This device is not connected in apple mode".to_string(),
+            data: None,
+        }),
+    }
+}
+
+fn device_library_track(track: &crate::device::apple_library::DeviceTrack) -> Value {
+    let mut value = serde_json::to_value(&track.song).expect("Song serialization is infallible");
+    value["path"] = serde_json::json!(track.file.as_ref().map(|file| &file.path));
+    value
+}
+
+fn device_library_playlist(playlist: &crate::device::apple_library::DevicePlaylist) -> Value {
+    let mut value = serde_json::to_value(&playlist.playlist).expect("playlist is serializable");
+    value["kind"] = serde_json::json!(playlist.kind);
+    value
+}
+
+async fn handle_device_library_list_tracks(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let library = device_library(state, &params).await?;
+    let (start_index, limit) = browse_pagination(&params);
+    let tracks = library.tracks.iter().skip(start_index as usize).take(limit as usize);
+    Ok(serde_json::json!({
+        "tracks": tracks.map(device_library_track).collect::<Vec<_>>(),
+        "total": library.tracks.len(),
+        "startIndex": start_index,
+        "limit": limit,
+    }))
+}
+
+async fn handle_device_library_list_playlists(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let library = device_library(state, &params).await?;
+    let playlists: Vec<_> = library.playlists.iter().map(device_library_playlist).collect();
+    Ok(serde_json::json!({ "playlists": playlists }))
+}
+
+async fn handle_device_library_get_playlist(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let playlist_id = params.as_ref().and_then(|params| params["playlistId"].as_str());
+    let playlist_id = playlist_id.ok_or_else(|| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "Missing playlistId".to_string(),
+        data: None,
+    })?;
+    let library = device_library(state, &params).await?;
+    let playlist = library.playlists.iter().find(|playlist| playlist.playlist.id == playlist_id);
+    let playlist = playlist.ok_or_else(|| JsonRpcError {
+        code: ERR_NOT_FOUND,
+        message: "Playlist not found".to_string(),
+        data: None,
+    })?;
+    let tracks = playlist.tracks.iter().map(|at| device_library_track(&library.tracks[*at]));
+    Ok(serde_json::json!({
+        "playlist": device_library_playlist(playlist),
+        "tracks": tracks.collect::<Vec<_>>(),
+    }))
+}
+
 fn requested_mode(params: &Value) -> Result<Option<crate::device::DeviceMode>, JsonRpcError> {
     let mode = params.get("mode").map(|mode| serde_json::from_value(mode.clone()));
     mode.transpose().map_err(|_| JsonRpcError {
@@ -15892,6 +15979,66 @@ mod tests {
                 assert_eq!(persisted["mode"], mode);
                 assert_eq!(handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"], mode);
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ipod_in_apple_mode_shows_its_library() {
+        use crate::device::{DeviceMode, apple_library::tests::{database, put, written}};
+        const DATABASE: &str = "iPod_Control/iTunes/iTunesDB";
+        let good = written(&database());
+        for mode in [DeviceMode::Apple, DeviceMode::Rockbox, DeviceMode::Default] {
+            let dir = tempfile::tempdir().unwrap();
+            write_sysinfo(dir.path());
+            put(dir.path(), DATABASE, &good);
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let mut manifest = manifest_for_update();
+            manifest.mode = mode;
+            manifest.rockbox.enabled = mode == DeviceMode::Rockbox;
+            let io = Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            state.device_manager.handle_device_detected(dir.path().into(), manifest, io).await.unwrap();
+
+            let tracks = async |more: Value| {
+                let mut params = json!({"deviceId": "dev-1"});
+                params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                handle_device_library_list_tracks(&state, Some(params)).await
+            };
+            if mode != DeviceMode::Apple {
+                assert_eq!(tracks(json!({})).await.unwrap_err().code, ERR_NOT_FOUND);
+                state.device_manager.update_manifest(|m| { m.mode = DeviceMode::Apple; m.rockbox.enabled = false; }).await.unwrap();
+            }
+            let all = tracks(json!({})).await.unwrap();
+            assert_eq!((&all["total"], all["tracks"].as_array().unwrap().len()), (&json!(3), 3));
+            let page = tracks(json!({"startIndex": 1, "limit": 1})).await.unwrap();
+            assert_eq!(page["tracks"], json!([all["tracks"][1]]));
+            assert_eq!((&page["total"], &page["startIndex"], &page["limit"]), (&json!(3), &json!(1), &json!(1)));
+            assert_eq!(page["tracks"][0]["title"], "Two");
+            assert_eq!(page["tracks"][0]["path"], "iPod_Control/Music/F00/T2.mp3");
+
+            let device = || Some(json!({"deviceId": "dev-1"}));
+            let playlists = handle_device_library_list_playlists(&state, device()).await.unwrap()["playlists"].clone();
+            let kinds: Vec<_> = playlists.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap()).collect();
+            assert_eq!(kinds, ["master", "podcasts", "normal", "smart"]);
+            let one = |id: &Value| Some(json!({"deviceId": "dev-1", "playlistId": id}));
+            let mine = handle_device_library_get_playlist(&state, one(&playlists[2]["id"])).await.unwrap();
+            assert_eq!(mine["playlist"], playlists[2]);
+            assert_eq!(mine["tracks"], json!([all["tracks"][2], all["tracks"][0], all["tracks"][2]]));
+            assert_eq!(handle_device_library_get_playlist(&state, one(&json!("none"))).await.unwrap_err().code, ERR_NOT_FOUND);
+
+            // Damaged, gone, then put right by another program, without reconnecting.
+            put(dir.path(), DATABASE, &good[..good.len() / 2]);
+            let error = tracks(json!({})).await.unwrap_err();
+            assert_eq!(error.code, ERR_STORAGE_ERROR);
+            assert!(error.message.contains("iTunesDB cannot be used: it is incomplete"), "{}", error.message);
+            std::fs::remove_file(dir.path().join(DATABASE)).unwrap();
+            assert!(tracks(json!({})).await.unwrap_err().message.contains("no iTunesDB"));
+            let mut fewer = database();
+            fewer.remove_track(2);
+            put(dir.path(), DATABASE, &written(&fewer));
+            assert_eq!(tracks(json!({})).await.unwrap()["total"], 2);
+
+            state.device_manager.handle_device_removed(&dir.path().into()).await;
+            assert_eq!(tracks(json!({})).await.unwrap_err().code, ERR_NOT_FOUND);
         }
     }
 

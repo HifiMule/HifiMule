@@ -82,6 +82,17 @@ A device is recognized when it is mounted, not MTP, has an `iPod_Control` folder
 A damaged `SysInfoExtended` is refused even beside a good `SysInfo`. Files over 1 MiB, or with more than 512 lists, are refused. Recognition only reads,
 once per connection; its result is not stored.
 
+**The library of an iPod.** In `apple` mode, `device/apple_library.rs` reads `iTunesCDB`, or `iTunesDB`, when the device is
+mounted, and again when it is asked for after the file changed. It is kept in memory with the connected device, never in
+the manifest, and nothing is written to the iPod. A library that cannot be read is logged and does not stop the device.
+
+- The structure of the file is checked before `rpodlib` parses it, because `rpodlib` trusts the counts it reads, and leaves
+  out what follows a damaged track. A damaged file is refused whole. The limit is 256 MiB.
+- A smart playlist has the tracks that iTunes last stored in it. Its rules are not worked out again: they may name
+  playlists that are not on the iPod, and `rpodlib` judges empty fields and orders names differently.
+- On-The-Go playlists come from the `OTGPlaylistInfo` files. A damaged one is logged and left out.
+- Play counts are those of the last sync with iTunes: the iPod's own file is not read yet.
+
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the
 server did not have it any more; absent counts as 512.
