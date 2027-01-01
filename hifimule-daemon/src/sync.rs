@@ -1,4 +1,5 @@
 pub(crate) mod artwork;
+mod covers;
 pub(crate) mod audiobook;
 use anyhow::{Context, Result};
 use futures::StreamExt;
@@ -3208,7 +3209,7 @@ struct StagedTrack {
 
 enum EncodingOutcome {
     Complete,
-    Warning(String),
+    Warnings(Vec<String>),
     Error(SyncFileError),
 }
 
@@ -3221,10 +3222,13 @@ async fn encode_and_enqueue(
     tx: mpsc::Sender<StagedTrack>,
     manager: Arc<SyncOperationManager>,
     operation: String,
+    covers: Option<(Arc<covers::Covers>, Arc<dyn MediaProvider>)>,
 ) -> EncodingOutcome {
+    let mut found_warnings = Vec::new();
     let original = track.staged_path.clone();
     let output = original.with_extension("encoded");
     let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let max_cover = covers.as_ref().map(|(covers, _)| covers.max());
     let started = std::time::Instant::now();
     let result: Result<crate::transcoding::local::RecoveryReport> = async {
         let permit = tokio::select! {
@@ -3235,7 +3239,7 @@ async fn encode_and_enqueue(
         let input = original.clone(); let destination = output.clone(); let cancel = Arc::clone(&cancelled);
         let mut worker = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crate::transcoding::local::encode_part(&input, &destination, &profile, &cancel, max_output, split_chapters)
+            crate::transcoding::local::encode_part(&input, &destination, &profile, &cancel, max_output, split_chapters, max_cover)
         });
         // Never delete a worker's files or release its reservation before joining it.
         let report = tokio::select! {
@@ -3246,12 +3250,21 @@ async fn encode_and_enqueue(
                 anyhow::bail!("Local encoding cancelled");
             }
         };
-        let size = report.output_bytes;
+        let mut size = report.output_bytes;
         tokio::fs::remove_file(&original).await.context("Cannot release downloaded original")?;
         track.staged_path = output.clone(); track.staged_size = size;
         track.chapters = report.chapters;
         track._byte_permit.output_headroom = 0;
-        track._byte_permit.shrink_to(size); track._byte_permit.mark_complete();
+        track._byte_permit.shrink_to(size);
+        if let Some((covers, provider)) = &covers {
+            if report.cover_problems > 0 {
+                covers::log(&track.add_item, "a picture could not be reduced, or was left out because it is too large");
+            }
+            let warnings = covers.finish_converted(&mut track, provider.as_ref(), &manager, &operation).await;
+            found_warnings.extend(warnings);
+            size = track.staged_size;
+        }
+        track._byte_permit.mark_complete();
         let seconds = planned_duration_seconds(&track.add_item);
         crate::daemon_log!("[Sync] Local encoding '{}' wait_ms={:.1} encoding_ms={:.1} audio_seconds={} audio_seconds_per_second={:.2} output_bytes={}",
             track.add_item.name, wait.as_secs_f64()*1000.0, (started.elapsed()-wait).as_secs_f64()*1000.0,
@@ -3281,7 +3294,7 @@ async fn encode_and_enqueue(
                 ),
             };
             return if auto {
-                EncodingOutcome::Warning(error.error_message)
+                EncodingOutcome::Warnings(vec![error.error_message])
             } else {
                 EncodingOutcome::Error(error)
             };
@@ -3292,19 +3305,19 @@ async fn encode_and_enqueue(
         _ = wait_for_operation_cancellation(&manager, &operation) => None,
     };
     if let Some(slot) = slot {
-        let warning = (recovery.invalid_events > 0).then(|| {
+        found_warnings.extend((recovery.invalid_events > 0).then(|| {
             crate::daemon_log!("[Sync] Local encoding recovery '{}' ({}): events={} rejected_bytes={} first_position={}",
                 track.add_item.name, track.add_item.jellyfin_id, recovery.invalid_events,
                 recovery.rejected_bytes, recovery.first_position.unwrap_or(-1));
             format!("'{}': local encoding recovered from {} damaged audio section(s). Audible defects may remain.",
                 track.add_item.name, recovery.invalid_events)
-        });
+        }));
         slot.send(track);
-        if let Some(warning) = warning {
-            return EncodingOutcome::Warning(warning);
-        }
     } else {
         let _ = tokio::fs::remove_file(&output).await;
+    }
+    if !found_warnings.is_empty() {
+        return EncodingOutcome::Warnings(found_warnings);
     }
     EncodingOutcome::Complete
 }
@@ -3715,6 +3728,13 @@ async fn execute_plan_sync_buffered(
         Ok(item) if !replaced_ids.contains(&item.jellyfin_id) => Some(Ok(item)),
         Ok(_) => None, Err(error) => Some(Err(error)),
     });
+    let covers = match crate::rpc::load_selected_cover_limit(target.manifest.transcoding_profile_id.as_deref()) {
+        Ok(limit) => limit.map(|max| Arc::new(covers::Covers::new(max))),
+        Err(error) => {
+            crate::daemon_log!("[Sync] Covers are left as they are: {error}");
+            None
+        }
+    };
     let byte_limiter = Arc::new(StagedByteLimiter::new(settings.staging_max_bytes));
     let count_limiter = Arc::new(Semaphore::new(settings.staging_max_tracks));
     let (staged_tx, mut staged_rx) = mpsc::channel(settings.staging_max_tracks);
@@ -3745,6 +3765,7 @@ async fn execute_plan_sync_buffered(
         let producer_compatibility = compatibility.clone();
         let producer_device_profile = transcoding_profile.clone();
         let producer_music_destinations = Arc::clone(&music_destinations);
+        let producer_covers = covers.clone();
         let producer_byte_limiter = Arc::clone(&byte_limiter);
         let producer_count_limiter = Arc::clone(&count_limiter);
         let producer_priority_barrier = Arc::clone(&priority_barrier);
@@ -3768,7 +3789,7 @@ async fn execute_plan_sync_buffered(
             // track during large syncs. Active workers remain bounded by staging.
             while let Some(result) = encodings.try_join_next() {
                 match result {
-                    Ok(EncodingOutcome::Warning(warning)) => warnings.push(warning),
+                    Ok(EncodingOutcome::Warnings(found)) => found.into_iter().for_each(|warning| warnings.push(warning)),
                     Ok(EncodingOutcome::Error(error)) => errors.push(error),
                     Ok(EncodingOutcome::Complete) => {},
                     Err(error) => {
@@ -4570,7 +4591,7 @@ async fn execute_plan_sync_buffered(
                 ).await,
                 Err(error) => Err(error),
             };
-            let staged_size = match staged_size_result {
+            let mut staged_size = match staged_size_result {
                 Ok(staged_size) => staged_size,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(&staged_path).await;
@@ -4595,6 +4616,18 @@ async fn execute_plan_sync_buffered(
                     break;
                 }
             };
+            if local_profile.is_none() && let Some(covers) = &producer_covers {
+                let file = covers::Staged {
+                    path: &staged_path, size: staged_size, total: staged_size,
+                    item: &add_item, converted: profile.is_some(),
+                };
+                let (size, warning) = covers.finish(
+                    file, producer_provider.as_ref(), &mut byte_permit,
+                    &producer_operation_manager, &producer_operation_id,
+                ).await;
+                staged_size = size;
+                warning.into_iter().for_each(|warning| warnings.push(warning));
+            }
             if exclusive_lossless {
                 output_headroom = byte_permit.bytes.saturating_sub(staged_size);
             }
@@ -4652,9 +4685,10 @@ async fn execute_plan_sync_buffered(
                 let tx = staged_tx.clone();
                 let manager = Arc::clone(&producer_operation_manager);
                 let operation = producer_operation_id.clone();
+                let covers = producer_covers.clone().map(|covers| (covers, Arc::clone(&producer_provider)));
                 let session = Arc::clone(producer_encoding_session.as_ref().expect("encoding session exists whenever a transcode profile is active"));
                 encodings.spawn(async move {
-                    encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation).await
+                    encode_and_enqueue(staged_track, profile, split_chapters, output_headroom, session, tx, manager, operation, covers).await
                 });
                 continue;
             }
@@ -4696,7 +4730,7 @@ async fn execute_plan_sync_buffered(
 
         while let Some(result) = encodings.join_next().await {
             match result {
-                Ok(EncodingOutcome::Warning(warning)) => warnings.push(warning),
+                Ok(EncodingOutcome::Warnings(found)) => found.into_iter().for_each(|warning| warnings.push(warning)),
                 Ok(EncodingOutcome::Error(error)) => errors.push(error),
                 Ok(EncodingOutcome::Complete) => {},
                 Err(error) => { errors.push(SyncFileError { jellyfin_id:String::new(), filename:"local-encoding".into(), error_message:error.to_string() }); let _ = producer_operation_manager.request_cancel(&producer_operation_id).await; }
@@ -6481,7 +6515,7 @@ pub(crate) mod tests {
         assert!(manager.is_cancelled("atomic-target").await);
     }
 
-    async fn execute_test_provider_sync(
+    pub(super) async fn execute_test_provider_sync(
         delta: &SyncDelta,
         path: &Path,
         source: ProviderSyncSource,
@@ -6649,6 +6683,7 @@ pub(crate) mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -7609,7 +7644,7 @@ pub(crate) mod tests {
         let mut image = std::io::Cursor::new(Vec::new());
         image::RgbImage::new(20, 10).write_to(&mut image, image::ImageFormat::Jpeg).unwrap();
         let cover = server.mock("GET", "/api/items/i/cover")
-            .match_query("format=jpeg&width=500")
+            .match_query("format=jpeg&width=512")
             .match_header("authorization", "Bearer fixture-token")
             .with_status(200).with_body(image.into_inner()).expect(2).create_async().await;
         let id = "abs-track-6c.69.6d.66"; // l / i / m / f
@@ -8213,7 +8248,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn subsonic_provider(server_url: String) -> Arc<dyn crate::providers::MediaProvider> {
+    pub(super) fn subsonic_provider(server_url: String) -> Arc<dyn crate::providers::MediaProvider> {
         Arc::new(
             crate::providers::subsonic::SubsonicProvider::from_stored_config(
                 provider_credentials(server_url),
@@ -8309,7 +8344,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn add_item_with_provider_format(
+    pub(super) fn add_item_with_provider_format(
         id: &str,
         suffix: &str,
         content_type: &str,
@@ -8339,7 +8374,7 @@ pub(crate) mod tests {
         }
     }
 
-    async fn setup_provider_sync_device(
+    pub(super) async fn setup_provider_sync_device(
         root: &Path,
     ) -> (
         Arc<crate::device::DeviceManager>,
@@ -8364,12 +8399,15 @@ pub(crate) mod tests {
         (manager, device_io)
     }
 
-    fn unique_operation_id(prefix: &str) -> String {
+    pub(super) fn unique_operation_id(prefix: &str) -> String {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        format!("{prefix}-{nanos}")
+        // Two tests can begin in the same microsecond, in this process or another.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        format!("{prefix}-{nanos}-{}-{count}", std::process::id())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -8569,7 +8607,7 @@ pub(crate) mod tests {
         crate::transcoding::local::tests::wav(&wav, 2);
         let audio = std::fs::read(wav).unwrap();
         let album=server.mock("GET","/rest/getAlbum.view").match_query(mockito::Matcher::Any).with_status(200)
-            .with_header("content-type","application/json").with_body(serde_json::json!({"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"album","name":"Album","song":[{"id":"auto-local","title":"Auto native","albumId":"album","suffix":"wav","contentType":"audio/wav","duration":2,"size":audio.len(),"bitRate":1536}]}}}).to_string()).create_async().await;
+            .with_header("content-type","application/json").with_body(serde_json::json!({"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"album","name":"Album","song":[{"id":"auto-local","title":"Auto native","albumId":"album","suffix":"wav","contentType":"audio/wav","duration":2,"size":audio.len(),"bitRate":1536}]}}}).to_string()).expect(2).create_async().await; // for the plan, then for its cover
         let download = server
             .mock("GET", "/rest/download.view")
             .match_query(mockito::Matcher::Any)
@@ -9319,7 +9357,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn provider_staging_dirs_for_operation(operation_id: &str) -> Vec<std::path::PathBuf> {
+    pub(super) fn provider_staging_dirs_for_operation(operation_id: &str) -> Vec<std::path::PathBuf> {
         let prefix = provider_sync_staging_prefix(operation_id);
         std::fs::read_dir(std::env::temp_dir())
             .unwrap()

@@ -12,6 +12,7 @@ use super::capacity::Synced;
 #[serde(rename_all = "camelCase", default)]
 pub struct Artwork {
     pub enabled: bool,
+    pub max_size: Option<u32>,
 }
 
 /// How the database of a player with Rockbox is kept.

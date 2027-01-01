@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::devices::{Current, Device, Rockbox};
-use super::profiles::{self, PASSTHROUGH, Profile};
+use super::profiles::{self, PASSTHROUGH, Profile, THUMBNAIL};
 use crate::text::Strings;
 
 /// The icons a device can have, by the name it is saved under, and what each is called.
@@ -40,6 +40,8 @@ pub struct Proposal {
     pub podcasts: String,
     pub playlists: String,
     pub artwork: bool,
+    /// The maximum size of thumbnails.
+    pub artwork_size: u32,
     pub rockbox: Rockbox,
 }
 
@@ -104,6 +106,11 @@ impl Form {
                 .folder_artwork
                 .as_ref()
                 .is_some_and(|artwork| artwork.enabled),
+            artwork_size: device
+                .folder_artwork
+                .as_ref()
+                .and_then(|artwork| artwork.max_size)
+                .unwrap_or(THUMBNAIL),
             rockbox: device.rockbox.clone().unwrap_or_default(),
         };
         let over_mtp = device.device_class == "mtp";
@@ -192,6 +199,10 @@ impl Form {
             self.values.artwork = profile.artwork;
             self.filled.artwork = profile.artwork;
         }
+        if self.values.artwork_size == self.filled.artwork_size {
+            self.values.artwork_size = profile.artwork_size.unwrap_or(THUMBNAIL);
+            self.filled.artwork_size = self.values.artwork_size;
+        }
         if self.values.rockbox == self.filled.rockbox {
             self.values.rockbox = profile.rockbox.clone().unwrap_or_default();
             self.filled.rockbox.clone_from(&self.values.rockbox);
@@ -222,7 +233,7 @@ impl Form {
             "icon": self.icon,
             "transcodingProfileId": self.profile,
             "reconcileBeforeSync": self.reconcile,
-            "folderArtwork": { "enabled": values.artwork },
+            "folderArtwork": { "enabled": values.artwork, "maxSize": values.artwork_size },
             "rockbox": rockbox,
             "playlistFolderPath": values.playlists.trim(),
             "audiobookFolderPath": values.audiobooks.trim(),
@@ -421,6 +432,7 @@ mod tests {
                     ..Folders::default()
                 },
                 artwork: true,
+                artwork_size: Some(256),
                 rockbox: Some(Rockbox {
                     enabled: true,
                     ..Rockbox::default()
@@ -467,6 +479,35 @@ mod tests {
     }
 
     #[test]
+    fn a_device_takes_the_profile_thumbnail_size() {
+        let mut form = new();
+        assert_eq!(form.values.artwork_size, 512);
+        form.choose("system:ipod:2".into());
+        let sent = form.request("ann").1;
+        assert_eq!(
+            sent["folderArtwork"],
+            json!({ "enabled": true, "maxSize": 256 })
+        );
+        form.choose(PASSTHROUGH.into());
+        assert_eq!(form.values.artwork_size, 512);
+        form.values.artwork_size = 1024;
+        form.choose("system:ipod:2".into());
+        assert_eq!(form.values.artwork_size, 1024, "chosen by hand");
+
+        let mut used = device();
+        for (told, size) in [
+            (json!({"enabled": true}), 512),
+            (json!({"enabled": true, "maxSize": 128}), 128),
+        ] {
+            used.folder_artwork = serde_json::from_value(told).unwrap();
+            let mut form = Form::of(&used, None, profiles());
+            form.choose(PASSTHROUGH.into());
+            form.choose("system:ipod:2".into());
+            assert_eq!(form.values.artwork_size, size, "for new devices only");
+        }
+    }
+
+    #[test]
     fn a_new_device_is_described_to_the_daemon() {
         let mut form = new();
         form.name = "  My stick ".into();
@@ -477,7 +518,7 @@ mod tests {
             "pendingId": "p1", "observedDestinationRevision": "7", "profileId": "ann",
             "folderPath": "Music", "name": "My stick", "icon": "usb-drive",
             "transcodingProfileId": "passthrough", "reconcileBeforeSync": false,
-            "folderArtwork": { "enabled": false }, "playlistFolderPath": "",
+            "folderArtwork": { "enabled": false, "maxSize": 512 }, "playlistFolderPath": "",
             "audiobookFolderPath": "", "podcastFolderPath": "",
             "rockbox": { "enabled": false, "importRatings": false, "format": "4.0", "pathPrefix": "/" },
         });

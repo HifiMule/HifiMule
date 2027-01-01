@@ -1,12 +1,11 @@
 //! Sequential optional artwork work, independent from audio success/failure.
 use super::*;
+use crate::covers::picture;
 use crate::device::{FolderArtworkSource, MediaRole};
 use crate::device_io::DeviceIO;
 use crate::domain::models::Song;
 use std::collections::BTreeMap;
-use std::io::Cursor;
 
-const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -342,71 +341,29 @@ async fn resolve(
     }))
 }
 
-pub(crate) fn jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
-    ensure_image_size(bytes)?;
-    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(32 * 1024 * 1024);
-    reader.limits(limits);
-    let decoded = reader.decode()?;
-    let small = if decoded.width() > 500 || decoded.height() > 500 {
-        decoded.thumbnail(500, 500)
-    } else {
-        decoded
-    };
-    let rgba = small.to_rgba8();
-    let rgb = image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
-        let p = rgba.get_pixel(x, y);
-        let alpha = u32::from(p[3]);
-        image::Rgb(
-            [0, 1, 2].map(|i| ((u32::from(p[i]) * alpha + 255 * (255 - alpha) + 127) / 255) as u8),
-        )
-    });
-    let mut output = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, 85).encode_image(&rgb)?;
-    Ok(output)
-}
-fn ensure_image_size(bytes: &[u8]) -> Result<()> {
-    anyhow::ensure!(bytes.len() <= MAX_RESPONSE, "Artwork exceeds 8 MiB");
-    let (width, height) = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()?
-        .into_dimensions()?;
-    anyhow::ensure!(
-        width > 0 && height > 0 && u64::from(width) * u64::from(height) <= 16_000_000,
-        "Artwork exceeds 16 million pixels"
-    );
-    Ok(())
-}
+/// Windows and macOS keep their icons at this size, whatever that of `folder.jpg`.
+const ICON: u32 = 256;
 
-async fn fetch(provider: &dyn MediaProvider, cover: &str) -> Result<Vec<u8>> {
-    let mut response = provider
-        .fetch_cover_art(cover)
-        .await
-        .map_err(|_| anyhow::anyhow!("Artwork request failed"))?;
-    anyhow::ensure!(
-        response.status().is_success(),
-        "Artwork server returned an error"
-    );
-    anyhow::ensure!(
-        response
-            .content_length()
-            .is_none_or(|n| n <= MAX_RESPONSE as u64),
-        "Artwork exceeds 8 MiB"
-    );
-    let mut data = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| anyhow::anyhow!("Artwork response interrupted"))?
-    {
-        anyhow::ensure!(
-            data.len().saturating_add(chunk.len()) <= MAX_RESPONSE,
-            "Artwork exceeds 8 MiB"
-        );
-        data.extend_from_slice(&chunk);
-    }
-    tokio::task::spawn_blocking(move || jpeg(&data))
+/// `folder.jpg`, and the picture for icons if the first is too small for them.
+/// None: the server does not have this image any more.
+async fn fetch(
+    provider: &dyn MediaProvider,
+    cover: &str,
+    size: u32,
+) -> Result<Option<(Vec<u8>, Option<Vec<u8>>)>> {
+    // Only the server is hurried: other pictures may have to be finished before this one.
+    let asked = super::covers::download(provider, cover, size.max(ICON));
+    let answer = tokio::time::timeout(Duration::from_secs(30), asked).await;
+    let Some(data) = answer.context("Artwork request timed out")?? else {
+        return Ok(None);
+    };
+    let both = move || -> Result<_> {
+        let icon = (size < ICON).then(|| picture::jpeg(&data, ICON));
+        Ok((picture::jpeg(&data, size)?, icon.transpose()?))
+    };
+    tokio::task::spawn_blocking(both)
         .await?
+        .map(Some)
         .map_err(|_| anyhow::anyhow!("Invalid or oversized artwork"))
 }
 fn hash(bytes: &[u8]) -> String {
@@ -421,7 +378,7 @@ async fn owned_bytes(io: &dyn DeviceIO, path: &str, expected: &str) -> Result<Ow
     let Some(size) = io.file_length(path).await? else {
         return Ok(OwnedBytes::Missing);
     };
-    if size > MAX_RESPONSE as u64 {
+    if size > picture::MAX_BYTES as u64 {
         return Ok(OwnedBytes::Modified);
     }
     let bytes = io.read_file(path).await?;
@@ -736,6 +693,7 @@ async fn create_folders(
     let total = folders.len();
     let mut processed = 0;
     crate::daemon_log!("[Artwork] Checking {total} folders for thumbnails");
+    let size = manifest.thumbnail_size();
     for (index, (folder, candidates)) in folders.into_iter().enumerate() {
         if manager.is_cancelled(operation).await {
             break;
@@ -756,9 +714,11 @@ async fn create_folders(
                 },
                 None => { anyhow::ensure!(io.file_length(&path).await?.is_none(), "Existing artwork preserved"); None }
             };
-            let bytes = if let Some(bytes) = bytes {
+            let made_for = record.max_size.unwrap_or(crate::covers::DEFAULT_THUMBNAIL);
+            let (old_image, reused) = if made_for == size { (None, bytes) } else { (bytes, None) };
+            let (bytes, icon) = if let Some(bytes) = reused {
                 crate::daemon_log!("[Artwork] {folder}: reusing folder.jpg");
-                bytes
+                (bytes, None)
             } else {
                 crate::daemon_log!("[Artwork] {folder}: resolving artwork source");
                 let source = if let Some(source) = record.source.clone().filter(|source|source.cover_id.as_ref().is_some_and(|id|!id.is_empty())) { Some(source) } else {
@@ -783,29 +743,48 @@ async fn create_folders(
                     return Ok(());
                 };
                 let Some(cover) = source.cover_id.as_deref() else { return Ok(()) };
-                let provider = provider_for(source.server_id.as_deref(), fallback, providers).context("Source server unavailable")?;
+                let Some(provider) = provider_for(source.server_id.as_deref(), fallback, providers) else {
+                    anyhow::ensure!(old_image.is_some(), "Source server unavailable");
+                    crate::daemon_log!("[Artwork] {folder}: source server unavailable; folder.jpg kept in its former size");
+                    return Ok(());
+                };
                 // One source winner and one image request for this physical folder.
                 crate::daemon_log!("[Artwork] {folder}: fetching and resizing server image");
-                let image = tokio::select! {
-                    result = tokio::time::timeout(Duration::from_secs(30), fetch(provider.as_ref(), cover)) => result.context("Artwork request timed out")??,
+                let fetched = tokio::select! {
+                    result = fetch(provider.as_ref(), cover, size) => result?,
                     _ = wait_for_operation_cancellation(manager, operation) => return Ok(()),
                 };
                 if manager.is_cancelled(operation).await { return Ok(()); }
+                let (image, icon) = match (fetched, &old_image) {
+                    (Some(fetched), _) => fetched,
+                    // Recorded as if it had this size, or it would be asked for at every sync.
+                    (None, Some(old)) => {
+                        crate::daemon_log!("[Artwork] {folder}: the server does not have this image any more; folder.jpg kept");
+                        (old.clone(), None)
+                    }
+                    (None, None) => anyhow::bail!("The server does not have this image any more"),
+                };
                 anyhow::ensure!(io.free_space().await? >= image.len() as u64, "Insufficient space for artwork");
                 crate::daemon_log!("[Artwork] {folder}: writing folder.jpg ({} bytes)", image.len());
-                io.publish_artwork(&path, &image).await?;
-                record.jpeg_hash = Some(hash(&image)); record.source = Some(source);
+                match old_image {
+                    Some(old) if old == image => {}
+                    Some(old) => io.replace_artwork(&path, &old, &image).await?,
+                    None => io.publish_artwork(&path, &image).await?,
+                }
+                record.jpeg_hash = Some(hash(&image)); record.source = Some(source); record.max_size = Some(size);
                 // Always checkpoint the successfully published image, even if cancelled now.
                 let saved = record.clone(); let key = folder.clone();
                 checkpoint.stage(0, |m|{m.folder_artwork_records.insert(key,saved);}).await?;
                 crate::daemon_log!("[Artwork] {folder}: folder.jpg saved");
-                image
+                (image, icon)
             };
             for kind in ["windows", "macos", "kde", "gnome"] {
                 if manager.is_cancelled(operation).await { continue; }
                 let old = record.native.get(kind).map(String::as_str);
                 crate::daemon_log!("[Artwork] {folder}: applying {kind} folder icon");
-                match io.folder_icon(&folder, kind, Some(&bytes), old).await {
+                // An icon that is already there keeps the picture it was made from.
+                let picture = icon.as_ref().unwrap_or(&bytes);
+                match io.folder_icon(&folder, kind, Some(picture), old).await {
                     Ok(Some(token)) => {
                         record.native.insert(kind.into(),token);
                         let saved = record.clone(); let key = folder.clone();
@@ -845,6 +824,7 @@ async fn create_folders(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
     #[tokio::test]
     async fn artwork_targets_include_books_and_podcasts_without_role_roots() {
         let root = tempfile::tempdir().unwrap();
@@ -895,11 +875,11 @@ mod tests {
             let mut image = Cursor::new(Vec::new());
             image::RgbImage::new(700, 350).write_to(&mut image, image::ImageFormat::Png).unwrap();
             let cover = server.mock("GET", "/api/items/item/cover")
-                .match_query("format=jpeg&width=500")
+                .match_query("format=jpeg&width=512")
                 .match_header("authorization", "Bearer access-fixture")
                 .with_status(200).with_body(image.get_ref()).expect(1).create_async().await;
             let portrait = server.mock("GET", "/api/authors/author/image")
-                .match_query("format=jpeg&width=500")
+                .match_query("format=jpeg&width=512")
                 .match_header("authorization", "Bearer access-fixture")
                 .with_status(200).with_body(image.get_ref()).expect(usize::from(role == MediaRole::Audiobook)).create_async().await;
             let provider: Arc<dyn MediaProvider> = Arc::new(AudiobookshelfProvider::discover(&server.url(), "user", "password").await.unwrap()
@@ -938,7 +918,7 @@ mod tests {
                 assert_eq!(manifest.folder_artwork_records.len(), folders.len());
                 for folder in &folders {
                     let bytes = std::fs::read(root.path().join(folder).join("folder.jpg")).unwrap();
-                    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 500);
+                    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 512);
                     assert!(root.path().join(folder).join("desktop.ini").exists());
                     assert!(root.path().join(folder).join(".hifimule-folder.ico").exists());
                 }
@@ -1077,6 +1057,7 @@ mod tests {
             cancel: None,
             fail_read: false.into(),
             fail_stat: false.into(),
+            fail_publish: 0.into(),
             fold_case: false,
         });
         let mut manifest = devices.get_current_device().await.unwrap();
@@ -1295,7 +1276,7 @@ mod tests {
             )
             .unwrap()
             .width(),
-            500
+            512
         );
         assert!(
             touch_all(
@@ -1381,6 +1362,8 @@ mod tests {
         cancel: Option<Arc<SyncOperationManager>>,
         fail_read: std::sync::atomic::AtomicBool,
         fail_stat: std::sync::atomic::AtomicBool,
+        /// How many of the next publications fail.
+        fail_publish: std::sync::atomic::AtomicUsize,
         fold_case: bool,
     }
     impl std::fmt::Debug for FaultIo {
@@ -1447,6 +1430,10 @@ mod tests {
             self.base.cleanup_empty_subdirs(p).await
         }
         async fn publish_artwork(&self, p: &str, b: &[u8]) -> Result<()> {
+            let fail = |left: usize| left.checked_sub(1);
+            let order = Ordering::Relaxed;
+            let failed = self.fail_publish.try_update(order, order, fail).is_ok();
+            anyhow::ensure!(!failed, "Injected publication failure");
             self.base.publish_artwork(p, b).await?;
             if let Some(manager) = &self.cancel {
                 let _ = manager.request_cancel("artwork").await;
@@ -1467,6 +1454,7 @@ mod tests {
                 cancel: cancel.then(|| manager.clone()),
                 fail_read: false.into(),
                 fail_stat: false.into(),
+                fail_publish: 0.into(),
                 fold_case: false,
             });
             let mut server = mockito::Server::new_async().await;
@@ -1535,6 +1523,276 @@ mod tests {
             checkpoint.finish("test").await.unwrap();
         }
     }
+    /// A device whose two folders have a known source, and a server with its picture.
+    struct Thumbnails {
+        root: tempfile::TempDir,
+        io: Arc<dyn DeviceIO>,
+        checkpoint: crate::device::SyncManifestSession,
+        manifest: DeviceManifest,
+        server: mockito::ServerGuard,
+        cover: mockito::Mock,
+        connected: bool,
+    }
+
+    const ALBUM: &str = "Music/Artist/Album";
+
+    impl Thumbnails {
+        async fn new(side: u32, requests: usize) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let (devices, io, checkpoint) = fixture(root.path()).await;
+            let mut manifest = devices.get_current_device().await.unwrap();
+            for folder in ["Music/Artist", ALBUM] {
+                let source = FolderArtworkSource {
+                    server_id: Some("source".into()),
+                    entity_id: "entity".into(),
+                    artist: folder != ALBUM,
+                    cover_id: Some("cover".into()),
+                };
+                let record = crate::device::FolderArtworkRecord {
+                    source: Some(source),
+                    ..Default::default()
+                };
+                manifest.folder_artwork_records.insert(folder.into(), record);
+            }
+            let mut server = mockito::Server::new_async().await;
+            let picture =
+                crate::covers::embedded::tests::image(side, side, image::ImageFormat::Jpeg);
+            let cover = server
+                .mock("GET", "/Items/cover/Images/Primary")
+                .with_body(picture)
+                .expect(requests)
+                .create_async()
+                .await;
+            Self {
+                root,
+                io,
+                checkpoint,
+                manifest,
+                server,
+                cover,
+                connected: true,
+            }
+        }
+
+        async fn touch(&mut self, size: Option<u32>) -> Vec<String> {
+            self.manifest.folder_artwork_max_size = size;
+            let manager = SyncOperationManager::new();
+            manager.create_operation("artwork".into(), 0).await;
+            let provider: Arc<dyn MediaProvider> =
+                Arc::new(crate::providers::jellyfin::JellyfinProvider::new(
+                    crate::api::JellyfinClient::new(),
+                    self.server.url(),
+                    "artwork-test-token",
+                    "user",
+                ));
+            let mut providers = HashMap::from([("source".into(), provider.clone())]);
+            if !self.connected {
+                providers.clear();
+            }
+            let plan = empty_plan(&self.manifest);
+            touch_all(
+                &mut self.manifest,
+                &plan,
+                &self.io,
+                &provider,
+                &providers,
+                &manager,
+                "artwork",
+                &self.checkpoint,
+            )
+            .await
+        }
+
+        fn read(&self, name: &str) -> Vec<u8> {
+            std::fs::read(self.root.path().join(ALBUM).join(name)).unwrap()
+        }
+
+        fn width(&self, name: &str) -> u32 {
+            image::load_from_memory(&self.read(name)).unwrap().width()
+        }
+    }
+
+    #[tokio::test]
+    async fn folder_jpg_has_the_chosen_size() {
+        for (source, size, expected) in [
+            (2000, Some(128), 128),
+            (2000, Some(256), 256),
+            (2000, None, 512),
+            (2000, Some(1024), 1024),
+            (300, Some(1024), 300),
+        ] {
+            let mut device = Thumbnails::new(source, 2).await;
+            let warnings = device.touch(size).await;
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(device.width("folder.jpg"), expected);
+            device.cover.assert_async().await;
+            device.checkpoint.finish("test").await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn icons_stay_sharp() {
+        let mut device = Thumbnails::new(600, 2).await;
+        device.touch(Some(128)).await;
+        assert_eq!(device.width("folder.jpg"), 128);
+        let icon = image::load_from_memory(&device.read(".hifimule-folder.ico")).unwrap();
+        assert_eq!(icon.width(), 256);
+        let blurred = image::load_from_memory(&device.read("folder.jpg")).unwrap();
+        let blurred = blurred.thumbnail(256, 256).to_rgb8();
+        assert!(icon.to_rgb8() != blurred);
+        device.checkpoint.finish("test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_size_replaces_our_image_when_touched() {
+        let mut device = Thumbnails::new(600, 4).await;
+        assert!(device.touch(None).await.is_empty());
+        let icon = device.read(".hifimule-folder.ico");
+        let native = device.manifest.folder_artwork_records[ALBUM].native.clone();
+        assert!(!native.is_empty());
+        let warnings = device.touch(Some(256)).await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(device.width("folder.jpg"), 256);
+        let record = &device.manifest.folder_artwork_records[ALBUM];
+        assert_eq!(record.jpeg_hash, Some(hash(&device.read("folder.jpg"))));
+        assert_eq!(record.native, native);
+        assert_eq!(device.read(".hifimule-folder.ico"), icon);
+        // Nothing more to do with the same size.
+        assert!(device.touch(Some(256)).await.is_empty());
+        device.cover.assert_async().await;
+        device.checkpoint.finish("test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_size_keeps_an_image_the_user_changed() {
+        let mut device = Thumbnails::new(600, 3).await;
+        device.touch(None).await;
+        let path = device.root.path().join(ALBUM).join("folder.jpg");
+        std::fs::write(&path, b"mine").unwrap();
+        let warnings = device.touch(Some(256)).await;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(device.read("folder.jpg"), b"mine");
+        device.cover.assert_async().await;
+        device.checkpoint.finish("test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_replacement_keeps_the_old_image() {
+        let mut device = Thumbnails::new(600, 2).await;
+        device.touch(None).await;
+        let before = device.read("folder.jpg");
+        // The server is gone.
+        device.cover.remove_async().await;
+        device.cover = device
+            .server
+            .mock("GET", "/Items/cover/Images/Primary")
+            .with_status(503)
+            .create_async()
+            .await;
+        assert_eq!(device.touch(Some(256)).await.len(), 2);
+        assert!(device.read("folder.jpg") == before);
+
+        // The server answers, but the device refuses the new file once.
+        let mut device = Thumbnails::new(600, 5).await;
+        device.touch(None).await;
+        let before = device.read("folder.jpg");
+        let base = device.io.clone();
+        device.manifest.folder_artwork_records.remove("Music/Artist");
+        device.manifest.synced_items.truncate(1);
+        std::fs::remove_file(device.root.path().join("Music/Artist/folder.jpg")).unwrap();
+        std::fs::write(device.root.path().join("Music/Artist/folder.jpg"), b"mine").unwrap();
+        device.io = Arc::new(FaultIo {
+            base,
+            free: u64::MAX,
+            cancel: None,
+            fail_read: false.into(),
+            fail_stat: false.into(),
+            fail_publish: 1.into(),
+            fold_case: false,
+        });
+        let warnings = device.touch(Some(256)).await;
+        assert!(warnings.iter().any(|w| w.contains("Injected publication")), "{warnings:?}");
+        assert!(device.read("folder.jpg") == before);
+        let record = &device.manifest.folder_artwork_records[ALBUM];
+        assert_eq!(record.jpeg_hash, Some(hash(&before)));
+        // And accepts it the next time.
+        device.touch(Some(256)).await;
+        assert_eq!(device.width("folder.jpg"), 256);
+        device.checkpoint.finish("test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_image_whose_source_is_gone_is_kept_in_silence() {
+        for connected in [true, false] {
+            let mut device = Thumbnails::new(600, 2).await;
+            device.touch(None).await;
+            let before = device.read("folder.jpg");
+            device.cover.remove_async().await;
+            device.cover = device
+                .server
+                .mock("GET", "/Items/cover/Images/Primary")
+                .with_status(404)
+                .expect(if connected { 2 } else { 0 })
+                .create_async()
+                .await;
+            device.connected = connected;
+            for _ in 0..2 {
+                let warnings = device.touch(Some(256)).await;
+                assert!(warnings.is_empty(), "{warnings:?}");
+                assert!(device.read("folder.jpg") == before);
+            }
+            device.cover.assert_async().await;
+            // A server that comes back is asked again.
+            let size = device.manifest.folder_artwork_records[ALBUM].max_size;
+            assert_eq!(size, Some(if connected { 256 } else { 512 }));
+            device.checkpoint.finish("test").await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mounted_device_is_never_without_its_image() {
+        let root = tempfile::tempdir().unwrap();
+        let (_, io, checkpoint) = fixture(root.path()).await;
+        let path = root.path().join(ALBUM).join("folder.jpg");
+        io.publish_artwork(&format!("{ALBUM}/folder.jpg"), b"0").await.unwrap();
+        let files = std::fs::read_dir(root.path().join(ALBUM)).unwrap().count();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (end, seen) = (done.clone(), path.clone());
+        let watch = std::thread::spawn(move || {
+            let mut missing = 0;
+            while !end.load(Ordering::Relaxed) {
+                missing += usize::from(!seen.exists());
+            }
+            missing
+        });
+        for turn in 0..100u8 {
+            let (old, new) = (turn.to_string(), (turn + 1).to_string());
+            let old = if turn == 0 { "0".into() } else { old };
+            io.replace_artwork(&format!("{ALBUM}/folder.jpg"), old.as_bytes(), new.as_bytes())
+                .await
+                .unwrap();
+        }
+        done.store(true, Ordering::Relaxed);
+        assert_eq!(watch.join().unwrap(), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"100");
+        assert_eq!(std::fs::read_dir(root.path().join(ALBUM)).unwrap().count(), files);
+        checkpoint.finish("test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn records_without_a_size_are_left_alone() {
+        let mut device = Thumbnails::new(600, 2).await;
+        device.touch(None).await;
+        for record in device.manifest.folder_artwork_records.values_mut() {
+            record.max_size = None;
+        }
+        for size in [None, Some(512)] {
+            assert!(device.touch(size).await.is_empty());
+        }
+        device.cover.assert_async().await;
+        device.checkpoint.finish("test").await.unwrap();
+    }
+
     fn inert_provider() -> Arc<dyn MediaProvider> {
         Arc::new(crate::providers::jellyfin::JellyfinProvider::new(
             crate::api::JellyfinClient::new(),
@@ -1571,6 +1829,7 @@ mod tests {
                 cancel: None,
                 fail_read: (!stat_failure).into(),
                 fail_stat: stat_failure.into(),
+                fail_publish: 0.into(),
                 fold_case: false,
             });
             let io: Arc<dyn DeviceIO> = fault.clone();
@@ -1680,6 +1939,7 @@ mod tests {
             cancel: None,
             fail_read: false.into(),
             fail_stat: false.into(),
+            fail_publish: 0.into(),
             fold_case: true,
         });
         let mut manifest = devices.get_current_device().await.unwrap();
@@ -1744,6 +2004,7 @@ mod tests {
             cancel: None,
             fail_read: false.into(),
             fail_stat: false.into(),
+            fail_publish: 0.into(),
             fold_case: false,
         });
         let mut manifest = devices.get_current_device().await.unwrap();
@@ -1905,7 +2166,7 @@ mod tests {
         let rgba = image::RgbaImage::from_pixel(1200, 600, image::Rgba([0, 0, 0, 0]));
         let mut png = Cursor::new(Vec::new());
         rgba.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let bytes = jpeg(png.get_ref()).unwrap();
+        let bytes = picture::jpeg(png.get_ref(), 500).unwrap();
         let output = image::load_from_memory(&bytes).unwrap().to_rgb8();
         assert_eq!(output.dimensions(), (500, 250));
         assert!(output.get_pixel(0, 0)[0] > 250);
@@ -1914,12 +2175,12 @@ mod tests {
             .write_to(&mut png, image::ImageFormat::Png)
             .unwrap();
         assert_eq!(
-            image::load_from_memory(&jpeg(png.get_ref()).unwrap())
+            image::load_from_memory(&picture::jpeg(png.get_ref(), 500).unwrap())
                 .unwrap()
                 .width(),
             20
         );
-        assert!(jpeg(b"invalid").is_err());
-        assert!(jpeg(&vec![0; MAX_RESPONSE + 1]).is_err());
+        assert!(picture::jpeg(b"invalid", 500).is_err());
+        assert!(picture::jpeg(&vec![0; picture::MAX_BYTES + 1], 500).is_err());
     }
 }

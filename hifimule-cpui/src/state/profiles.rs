@@ -22,6 +22,8 @@ pub struct Profile {
     /// Folders for a new device.
     pub folders: Folders,
     pub artwork: bool,
+    /// The maximum size of thumbnails for a new device, if the profile has its own.
+    pub artwork_size: Option<u32>,
     pub rockbox: Option<Rockbox>,
 }
 
@@ -31,6 +33,10 @@ pub struct Folders {
     pub playlists: Option<String>,
     pub audiobooks: Option<String>,
     pub podcasts: Option<String>,
+}
+
+fn size(value: &Value) -> Option<u32> {
+    value.as_u64()?.try_into().ok()
 }
 
 fn text_of(value: &Value) -> Option<String> {
@@ -77,6 +83,7 @@ impl Profile {
                 podcasts: text_of(&entry["defaultPodcastFolder"]),
             },
             artwork: entry["defaultFolderArtwork"] == true,
+            artwork_size: size(&entry["defaultFolderArtworkMaxSize"]),
             rockbox: serde_json::from_value(entry["defaultRockbox"].clone()).ok(),
         })
     }
@@ -155,6 +162,11 @@ impl Format {
     }
 }
 
+/// The sizes of pictures offered: the longest side, in pixels.
+pub const SIZES: [u32; 4] = [128, 256, 512, 1024];
+/// The size of thumbnails where none was chosen.
+pub const THUMBNAIL: u32 = 512;
+
 pub const LIMITS: [&str; 4] = [
     "MaxAudioSampleRate",
     "MaxAudioBitDepth",
@@ -193,6 +205,9 @@ pub struct Draft {
     pub audiobooks: String,
     pub podcasts: String,
     pub artwork: bool,
+    pub artwork_size: Option<u32>,
+    /// The maximum size of covers in audio files, 0 to keep them. None follows the conversion.
+    pub cover_size: Option<u32>,
     pub rockbox: Rockbox,
     pub audio: Audio,
 }
@@ -278,6 +293,8 @@ impl Draft {
             audiobooks: field("defaultAudiobookFolder"),
             podcasts: field("defaultPodcastFolder"),
             artwork: profile["defaultFolderArtwork"] == true,
+            artwork_size: size(&profile["defaultFolderArtworkMaxSize"]),
+            cover_size: size(&profile["embeddedCoverMaxSize"]),
             rockbox: serde_json::from_value(profile["defaultRockbox"].clone()).unwrap_or_default(),
             audio: Audio {
                 mode: if audio.is_null() {
@@ -297,6 +314,16 @@ impl Draft {
                 }),
             },
         }
+    }
+
+    /// The size covers are reduced to, whether it was chosen or not.
+    pub fn shown_cover_size(&self, constraints: &Constraints) -> u32 {
+        let (key, usual) = match self.audio.mode {
+            Mode::Originals => ("originals", 0),
+            Mode::Compatible | Mode::Always => ("converting", 128),
+        };
+        let usual = || size(&constraints.0["covers"][key]).unwrap_or(usual);
+        self.cover_size.unwrap_or_else(usual)
     }
 
     /// The profile with what was changed in this draft, ready to be saved.
@@ -320,6 +347,15 @@ impl Draft {
             ("defaultRockbox", json!(self.rockbox)),
         ] {
             fields.insert(name.into(), value);
+        }
+        // What was not chosen stays out, and follows the daemon.
+        for (name, chosen) in [
+            ("defaultFolderArtworkMaxSize", self.artwork_size),
+            ("embeddedCoverMaxSize", self.cover_size),
+        ] {
+            if let Some(chosen) = chosen {
+                fields.insert(name.into(), chosen.into());
+            }
         }
         let before = Draft::of(base).audio;
         // Rules that cannot be shown here stay as they are, and so does all that is not touched.
@@ -435,6 +471,17 @@ pub fn unsupported(profile: &Value) -> Vec<String> {
 /// What the daemon says of the limits. Without it, the limits it had at first hold.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Constraints(pub Value);
+
+impl Constraints {
+    pub fn sizes(&self) -> Vec<u32> {
+        let told = self.0["covers"]["sizes"].as_array();
+        told.map_or(SIZES.into(), |told| told.iter().filter_map(size).collect())
+    }
+
+    pub fn thumbnail(&self) -> u32 {
+        size(&self.0["covers"]["thumbnail"]).unwrap_or(THUMBNAIL)
+    }
+}
 
 /// The rules for a limit, or for the bitrate.
 pub fn rules(key: &str, output: &str, constraints: &Constraints) -> Rules {
@@ -645,6 +692,50 @@ mod tests {
         );
         draft.audio.mode = Mode::Originals;
         assert_eq!(draft.applied_to(&profile)["deviceProfile"], Value::Null);
+    }
+
+    #[test]
+    fn the_cover_size_follows_the_conversion_until_chosen() {
+        let constraints = Constraints::default();
+        let (profile, mut draft) = fresh();
+        assert_eq!(draft.shown_cover_size(&constraints), 128);
+        draft.audio.mode = Mode::Originals;
+        assert_eq!(draft.shown_cover_size(&constraints), 0);
+        assert!(
+            draft
+                .applied_to(&profile)
+                .get("embeddedCoverMaxSize")
+                .is_none()
+        );
+        // The daemon may have other defaults.
+        let other = Constraints(json!({"covers": {"converting": 256, "originals": 1024}}));
+        assert_eq!(draft.shown_cover_size(&other), 1024);
+        for chosen in [256, 0] {
+            draft.cover_size = Some(chosen);
+            for mode in [Mode::Compatible, Mode::Originals, Mode::Always] {
+                draft.audio.mode = mode;
+                assert_eq!(draft.shown_cover_size(&constraints), chosen);
+            }
+            let saved = draft.applied_to(&profile);
+            assert_eq!(saved["embeddedCoverMaxSize"], chosen);
+            assert_eq!(Draft::of(&saved).cover_size, Some(chosen));
+        }
+    }
+
+    #[test]
+    fn the_thumbnail_size_is_read_and_saved() {
+        let (profile, mut draft) = fresh();
+        let saved = draft.applied_to(&profile);
+        assert!(saved.get("defaultFolderArtworkMaxSize").is_none());
+        draft.artwork_size = Some(1024);
+        let mut saved = draft.applied_to(&profile);
+        assert_eq!(saved["defaultFolderArtworkMaxSize"], 1024);
+        assert_eq!(Draft::of(&saved).artwork_size, Some(1024));
+        saved["id"] = "mine".into();
+        assert_eq!(
+            Profile::read(&saved, &TEXT).unwrap().artwork_size,
+            Some(1024)
+        );
     }
 
     #[test]

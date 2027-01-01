@@ -41,7 +41,8 @@ hifimule/
 │       ├── db.rs                     SQLite: devices, server_config, scrobble_history, autofill_*, rockbox_ratings
 │       ├── vault.rs                  ChaCha20-Poly1305 encrypted credential vault
 │       ├── sync.rs (~14k lines)      Role-aware delta/execution, staged transfer, paths, M3U, folder artwork
-│       ├── sync/                     sync/artwork.rs, sync/protection.rs (playback coexistence policy)
+│       ├── sync/                     sync/artwork.rs, sync/covers.rs, sync/protection.rs (playback coexistence policy)
+│       ├── covers.rs + covers/       Reducing pictures, rewriting and checking covers in audio files
 │       ├── rockbox.rs (~4k lines)    Rockbox tagcache binary reader/writer, rating sync
 │       ├── playback/ (~30 modules)   Session, decoder, outputs, book progress, native controls, snapshots
 │       ├── auto_fill/                mod.rs, fetch.rs, pipeline.rs (configurable pipeline engine)

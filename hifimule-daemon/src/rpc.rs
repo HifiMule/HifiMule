@@ -4412,7 +4412,7 @@ async fn handle_get_daemon_state_snapshot(
                 "playlistPath": m.playlist_path.clone(),
                 "transcodingProfileId": m.transcoding_profile_id.clone(),
                 "reconcileBeforeSync": m.reconcile_before_sync,
-                "folderArtwork": m.folder_artwork,
+                "folderArtwork": folder_artwork_json(m),
                 "rockbox": m.rockbox,
                 "deviceClass": match class {
                     crate::device::DeviceClass::Msc => "msc",
@@ -5322,6 +5322,18 @@ pub(crate) fn load_selected_transcoding_profile(
     let entry = crate::transcoding::resolve_profile(&profiles_path, profile_id).map_err(|e| e.to_string())?;
 
     Ok(entry.device_profile)
+}
+
+/// The largest side of covers in audio files. None: they are left alone.
+/// Unlike the audio profile, it can be set on a profile that keeps original files.
+pub(crate) fn load_selected_cover_limit(profile_id: Option<&str>) -> Result<Option<u32>, String> {
+    let Some(profile_id) = profile_id.filter(|id| *id != "passthrough") else {
+        return Ok(None);
+    };
+    let path = crate::paths::get_device_profiles_path().map_err(|e| e.to_string())?;
+    crate::transcoding::resolve_profile(&path, profile_id)
+        .map(|entry| entry.cover_limit())
+        .map_err(|e| e.to_string())
 }
 
 async fn fail_sync_operation(
@@ -9470,7 +9482,10 @@ async fn handle_device_update_manifest(
     state
         .device_manager
         .update_manifest_for_device(device_id, |manifest| {
-            if let Some(settings) = folder_artwork { manifest.folder_artwork = settings; }
+            if let Some((settings, max_size)) = folder_artwork {
+                manifest.folder_artwork = settings;
+                manifest.folder_artwork_max_size = max_size.or(manifest.folder_artwork_max_size);
+            }
             if let Some(settings) = rockbox { manifest.rockbox = settings; }
             if let Some(enabled) = reconcile_before_sync {
                 manifest.reconcile_before_sync = enabled;
@@ -9588,24 +9603,37 @@ fn parse_rockbox(value:&Value,settings:crate::rockbox::Settings)->Result<crate::
     parse().map_err(|e|JsonRpcError{code:ERR_INVALID_PARAMS,message:format!("Invalid Rockbox settings: {e}"),data:None})
 }
 
+/// In the manifest the size is stored apart from the other settings.
+fn folder_artwork_json(manifest: &crate::device::DeviceManifest) -> Value {
+    serde_json::json!({
+        "enabled": manifest.folder_artwork.enabled,
+        "maxSize": manifest.thumbnail_size(),
+    })
+}
+
+/// The settings, and the maximum size if it was given.
 fn parse_folder_artwork(
     value: &Value,
     mut settings: crate::device::FolderArtwork,
-) -> Result<crate::device::FolderArtwork, JsonRpcError> {
+) -> Result<(crate::device::FolderArtwork, Option<u32>), JsonRpcError> {
     let invalid = || JsonRpcError {
         code: ERR_INVALID_PARAMS,
-        message: "folderArtwork must contain known boolean settings".into(),
+        message: "folderArtwork accepts enabled (a boolean) and maxSize (128, 256, 512 or 1024)".into(),
         data: None,
     };
     let fields = value.as_object().ok_or_else(invalid)?;
+    let mut max_size = None;
     for (key, value) in fields {
-        let enabled = value.as_bool().ok_or_else(invalid)?;
         match key.as_str() {
-            "enabled" => settings.enabled = enabled,
+            "enabled" => settings.enabled = value.as_bool().ok_or_else(invalid)?,
+            "maxSize" => {
+                max_size = crate::covers::SIZES.into_iter().find(|size| value.as_u64() == Some(u64::from(*size)));
+                max_size.ok_or_else(invalid)?;
+            }
             _ => return Err(invalid()),
         }
     }
-    Ok(settings)
+    Ok((settings, max_size))
 }
 
 async fn handle_device_initialize(
@@ -9704,7 +9732,7 @@ async fn handle_device_initialize(
     validate_device_name_and_icon(Some(&device_name), device_icon.as_deref())?;
 
     let reconcile_before_sync = optional_bool_param(&params, "reconcileBeforeSync")?.unwrap_or(false);
-    let folder_artwork = params.get("folderArtwork")
+    let (folder_artwork, folder_artwork_max_size) = params.get("folderArtwork")
         .map(|value| parse_folder_artwork(value, Default::default()))
         .transpose()?
         .unwrap_or_default();
@@ -9744,7 +9772,8 @@ async fn handle_device_initialize(
             }
         })?;
 
-    if audiobook_folder_path.is_some() || podcast_folder_path.is_some() || rockbox != crate::rockbox::Settings::default() {
+    if audiobook_folder_path.is_some() || podcast_folder_path.is_some() || rockbox != crate::rockbox::Settings::default()
+        || folder_artwork_max_size.is_some() {
         if let Some(device_io) = state.device_manager.get_device_io().await {
             for path in [
                 audiobook_folder_path.as_deref(),
@@ -9766,6 +9795,7 @@ async fn handle_device_initialize(
             .device_manager
             .update_manifest(|current| {
                 current.rockbox = rockbox.clone();
+                current.folder_artwork_max_size = folder_artwork_max_size;
                 current.audiobook_path = book_path;
                 current.podcast_path = podcast_path;
             })
@@ -9776,6 +9806,7 @@ async fn handle_device_initialize(
                 data: None,
             })?;
         manifest.rockbox = rockbox;
+        manifest.folder_artwork_max_size = folder_artwork_max_size;
         manifest.audiobook_path = audiobook_folder_path;
         manifest.podcast_path = podcast_folder_path;
     }
@@ -9846,7 +9877,7 @@ async fn handle_device_initialize(
             "playlistPath": manifest.playlist_path,
             "transcodingProfileId": manifest.transcoding_profile_id,
             "reconcileBeforeSync": manifest.reconcile_before_sync,
-            "folderArtwork": manifest.folder_artwork,
+            "folderArtwork": folder_artwork_json(&manifest),
             "rockbox": manifest.rockbox,
         }
     }))
@@ -10334,26 +10365,29 @@ async fn handle_device_profiles_list() -> Result<Value, JsonRpcError> {
         data: None,
     })?;
 
-    // Return id, name, description only — not the full deviceProfile payload
-    let summary: Vec<Value> = profiles
-        .iter()
-        .map(|p| {
-            serde_json::json!({
-                "id": p.id,
-                "name": p.name,
-                "description": p.description,
-                "ownership": p.ownership, "revision": p.revision, "aliases": crate::transcoding::aliases_for(&path,&p.id),
-                "defaultMusicFolder": p.default_music_folder,
-                "defaultPlaylistFolder": p.default_playlist_folder,
-                "defaultAudiobookFolder": p.default_audiobook_folder,
-                "defaultPodcastFolder": p.default_podcast_folder,
-                "defaultFolderArtwork": p.default_folder_artwork,
-                "defaultRockbox": p.default_rockbox,
-            })
-        })
-        .collect();
+    let summary = profiles.iter().map(|p| {
+        profile_summary(p, serde_json::json!(crate::transcoding::aliases_for(&path, &p.id)))
+    });
+    Ok(Value::Array(summary.collect()))
+}
 
-    Ok(Value::Array(summary))
+/// What a list needs: not the full deviceProfile payload.
+fn profile_summary(p: &crate::transcoding::DeviceProfileEntry, aliases: Value) -> Value {
+    serde_json::json!({
+        "id": p.id,
+        "name": p.name,
+        "description": p.description,
+        "ownership": p.ownership, "revision": p.revision, "aliases": aliases,
+        "defaultMusicFolder": p.default_music_folder,
+        "defaultPlaylistFolder": p.default_playlist_folder,
+        "defaultAudiobookFolder": p.default_audiobook_folder,
+        "defaultPodcastFolder": p.default_podcast_folder,
+        "defaultFolderArtwork": p.default_folder_artwork,
+        "defaultFolderArtworkMaxSize": p.default_folder_artwork_max_size
+            .unwrap_or(crate::covers::DEFAULT_THUMBNAIL),
+        "embeddedCoverMaxSize": p.embedded_cover_max_size,
+        "defaultRockbox": p.default_rockbox,
+    })
 }
 
 async fn handle_device_profile(
@@ -11796,6 +11830,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -12213,6 +12248,18 @@ mod tests {
         assert_eq!(partial.folder_artwork, crate::device::FolderArtwork {
             enabled: false,
         });
+        assert_eq!(partial.thumbnail_size(), 512);
+        for (sent, enabled, size) in [
+            (json!({"maxSize": 256}), false, 256),
+            (json!({"enabled": true}), true, 256),
+            (json!({"enabled": false, "maxSize": 1024}), false, 1024),
+        ] {
+            handle_device_update_manifest(&state, Some(json!({"deviceId": "dev-1", "folderArtwork": sent}))).await.unwrap();
+            let saved = state.device_manager.get_current_device().await.unwrap();
+            assert_eq!((saved.folder_artwork.enabled, saved.thumbnail_size()), (enabled, size));
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            assert_eq!(shown["connectedDevices"][0]["folderArtwork"], json!({"enabled": enabled, "maxSize": size}));
+        }
         let dirty = updated.transcoding_profile_dirty;
         for value in [true, false] {
             let result = handle_device_update_manifest(&state, Some(json!({"deviceId":"dev-1", "reconcileBeforeSync":value}))).await.unwrap();
@@ -12262,6 +12309,10 @@ mod tests {
             json!({ "deviceId": "dev-1", "folderArtwork": {"enabled":"true"} }),
             json!({ "deviceId": "dev-1", "folderArtwork": {"unknown":true} }),
             json!({ "deviceId": "dev-1", "folderArtwork": {"windows":true} }),
+            json!({ "deviceId": "dev-1", "folderArtwork": {"maxSize":200} }),
+            json!({ "deviceId": "dev-1", "folderArtwork": {"maxSize":0} }),
+            json!({ "deviceId": "dev-1", "folderArtwork": {"maxSize":"256"} }),
+            json!({ "deviceId": "dev-1", "folderArtwork": {"maxSize":null} }),
             json!({ "deviceId": "dev-1", "reconcileBeforeSync": "true" }),
             json!({ "deviceId": "dev-1", "reconcileBeforeSync": 1 }),
             json!({ "deviceId": "dev-1", "reconcileBeforeSync": null }),
@@ -12907,6 +12958,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -13093,6 +13145,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -13218,6 +13271,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -13382,6 +13436,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15027,6 +15082,7 @@ mod tests {
             }],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15133,6 +15189,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15195,6 +15252,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15244,6 +15302,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15298,6 +15357,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15428,6 +15488,7 @@ mod tests {
                     basket_items: vec![],
                     rockbox: Default::default(),
                     folder_artwork: Default::default(),
+                    folder_artwork_max_size: None,
                     folder_artwork_records: Default::default(),
                     audiobook_exports: Default::default(),
                     reconcile_before_sync: false,
@@ -15529,6 +15590,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15683,11 +15745,14 @@ mod tests {
 
     #[tokio::test]
     async fn device_initialize_preferences_persist_exact_values_and_partial_defaults() {
-        for (reconcile, artwork) in [
-            (true, json!({"enabled":true})),
-            (false, json!({"enabled":false})),
-            (true, json!({})),
+        for (reconcile, artwork, size) in [
+            (true, json!({"enabled":true}), None),
+            (false, json!({"enabled":false}), None),
+            (true, json!({}), None),
+            (true, json!({"enabled":true}), Some(128)),
         ] {
+            let mut sent = artwork.clone();
+            if let Some(size) = size { sent["maxSize"] = json!(size); }
             let dir = tempfile::tempdir().unwrap();
             let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
             let manager = &state.device_manager;
@@ -15699,9 +15764,10 @@ mod tests {
             let response = handle_device_initialize(&state, Some(json!({
                 "pendingId": pending_id, "observedDestinationRevision": revision.to_string(),
                 "folderPath": "Music", "profileId": "listener", "name": "Player",
-                "reconcileBeforeSync": reconcile, "folderArtwork": artwork,
+                "reconcileBeforeSync": reconcile, "folderArtwork": sent,
             }))).await.unwrap();
             assert_eq!(response["status"], "success");
+            assert_eq!(response["data"]["folderArtwork"]["maxSize"], size.unwrap_or(512));
             let expected: crate::device::FolderArtwork = serde_json::from_value(artwork).unwrap();
             let current = manager.get_current_device().await.unwrap();
             let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
@@ -15710,6 +15776,7 @@ mod tests {
             for manifest in [current, persisted] {
                 assert_eq!(manifest.reconcile_before_sync, reconcile);
                 assert_eq!(manifest.folder_artwork, expected);
+                assert_eq!(manifest.folder_artwork_max_size, size);
                 assert!(manifest.folder_artwork_records.is_empty());
                 assert!(manifest.synced_items.is_empty());
             }
@@ -15730,7 +15797,7 @@ mod tests {
             json!({"reconcileBeforeSync": "true"}), json!({"reconcileBeforeSync": 1}),
             json!({"reconcileBeforeSync": null}), json!({"folderArtwork": null}),
             json!({"folderArtwork": true}), json!({"folderArtwork": []}),
-            json!({"folderArtwork": {"unknown":true}}),
+            json!({"folderArtwork": {"unknown":true}}), json!({"folderArtwork": {"maxSize":200}}),
         ];
         for key in ["enabled", "windows", "macos", "kde", "gnome"] {
             for value in [json!("true"), json!(1), json!(null)] {
@@ -15823,6 +15890,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -15913,6 +15981,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -16033,6 +16102,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -16055,6 +16125,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -16123,6 +16194,7 @@ mod tests {
             basket_items: vec![],
             rockbox: Default::default(),
             folder_artwork: Default::default(),
+            folder_artwork_max_size: None,
             folder_artwork_records: Default::default(),
             audiobook_exports: Default::default(),
             reconcile_before_sync: false,
@@ -18969,6 +19041,18 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn listed_profiles_tell_their_picture_sizes() {
+        for (size, expected) in [(None, Value::Null), (Some(0), json!(0)), (Some(256), json!(256))] {
+            let mut entry = json!({"id": "a", "name": "A", "description": ""});
+            if let Some(size) = size { entry["embeddedCoverMaxSize"] = json!(size); }
+            let listed = profile_summary(&serde_json::from_value(entry).unwrap(), json!([]));
+            assert_eq!(listed["embeddedCoverMaxSize"], expected);
+            assert_eq!(listed["defaultFolderArtworkMaxSize"], 512);
+            assert!(listed.as_object().unwrap().contains_key("embeddedCoverMaxSize"));
+        }
     }
 
     #[tokio::test]

@@ -191,7 +191,8 @@ Initializes a newly detected device that has no existing HifiMule manifest.
   "profileId": string,               // provider user/profile ID
   "transcodingProfileId": string | null,
   "name": string,                    // 1–40 characters
-  "icon": string | null              // one of: "usb-drive", "phone-fill", "watch", "sd-card", "headphones", "music-note-list"
+  "icon": string | null,             // one of: "usb-drive", "phone-fill", "watch", "sd-card", "headphones", "music-note-list"
+  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 }
 }
 ```
 **Returns:**
@@ -203,10 +204,14 @@ Initializes a newly detected device that has no existing HifiMule manifest.
     "version": string,
     "managedPaths": string[],
     "playlistPath": string | null,
-    "transcodingProfileId": string | null
+    "transcodingProfileId": string | null,
+    "folderArtwork": { "enabled": bool, "maxSize": number }
   }
 }
 ```
+`folderArtwork.maxSize` is the longest side of `folder.jpg` in pixels, 512 when left out. The daemon does not apply the
+profile's `defaultFolderArtwork` and `defaultFolderArtworkMaxSize` by itself: the interface sends them with this call.
+
 **Errors:** `-32002` (invalid name/icon/profile), `-32004` (no unrecognized device pending init or write failed)
 
 ---
@@ -233,9 +238,14 @@ Updates the selected managed device manifest from Device Settings. Identity and 
   "transcodingProfileId": string | null,
   "musicFolderPath": string,
   "playlistFolderPath": string | null,
-  "allowAutomaticScrobbling"?: bool
+  "allowAutomaticScrobbling"?: bool,
+  "folderArtwork"?: { "enabled"?: bool, "maxSize"?: 128 | 256 | 512 | 1024 }
 }
 ```
+Each field of `folderArtwork` that is left out keeps its value. Any other size, type or field is refused with `-32602`.
+`connectedDevices[].folderArtwork` in `get_daemon_state` returns both fields. A new size changes an image that HifiMule
+made when a track of its folder is written, or with a full sync; it does not mark the device as needing a sync.
+
 `transcodingProfileId` must match `device-profiles.json`; `null` or `"passthrough"` clears device transcoding.
 
 Set `allowAutomaticScrobbling` to `true` to register the selected device for playback-history reporting on future connections to this computer. This leaves its auto-sync preference as configured.
@@ -766,9 +776,29 @@ Array<{
   "id": string,
   "name": string,
   "description": string,
-  "deviceProfile": object | null
+  "deviceProfile": object | null,
+  "defaultFolderArtwork": bool,
+  "defaultFolderArtworkMaxSize": 128 | 256 | 512 | 1024,
+  "embeddedCoverMaxSize": 0 | 128 | 256 | 512 | 1024 | null
 }>
 ```
+
+`embeddedCoverMaxSize` is the longest side, in pixels, of the covers inside audio files. `0` keeps them as they are. When it
+was not chosen (`null` here, absent from the stored profile), profiles whose `deviceProfile` has `TranscodingProfiles` use
+128 and the others keep covers as they are. It is not part of
+`deviceProfile`, so changing it does not convert tracks again.
+
+### `device_profiles.constraints`
+
+What a profile can hold: `fields` (the least and most of each audio limit), `codecs` (the least of each codec) and
+`covers`:
+
+```json
+{ "sizes": [128, 256, 512, 1024], "converting": 128, "originals": 0, "thumbnail": 512 }
+```
+
+`converting` and `originals` are the cover sizes used when a profile has none, with and without conversion. `thumbnail` is
+that of `folder.jpg`.
 
 Always includes at least the built-in `"passthrough"` profile (no transcoding).
 

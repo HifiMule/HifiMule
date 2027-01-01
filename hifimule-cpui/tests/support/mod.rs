@@ -333,6 +333,16 @@ pub fn named(harness: &Harness<Screens>, role: Role, name: &str) -> Vec<Element>
     all
 }
 
+/// Brings what is further down a form to the middle of the window.
+pub fn scroll_to(harness: &mut Harness<Screens>, role: Role, name: &str) {
+    let (x, y) = harness.get(role, name).center();
+    let middle = harness.snapshot().height as f32 / 2.0;
+    harness.scroll_at((x, middle), 0.0, y - middle);
+    for _ in 0..60 {
+        harness.frame();
+    }
+}
+
 /// Whether these words are told anywhere, or are part of what is.
 pub fn sees(harness: &Harness<Screens>, words: &str) -> bool {
     let roles = [

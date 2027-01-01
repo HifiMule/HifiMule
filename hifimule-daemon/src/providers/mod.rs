@@ -696,6 +696,15 @@ pub trait MediaProvider: Send + Sync {
             })
     }
 
+    /// The cover, at least as large as asked where the server can choose a size.
+    async fn fetch_cover_art_sized(
+        &self,
+        cover_art_id: &str,
+        _at_least: u32,
+    ) -> Result<reqwest::Response, ProviderError> {
+        self.fetch_cover_art(cover_art_id).await
+    }
+
     async fn changes_since(&self, token: Option<&str>) -> Result<Vec<ChangeEvent>, ProviderError> {
         self.changes_since_with_context(token, &ProviderChangeContext::default())
             .await

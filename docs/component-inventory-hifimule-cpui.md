@@ -15,14 +15,14 @@ Each draws state and pushes the `Action`s the user asked for. None calls the dae
 | `autofill.rs` | The dialog that sets how a server fills the device. |
 | `basket.rs` | The basket panel: what is chosen, whether it fits, and the device it goes to. |
 | `curation.rs` | A playlist being changed: its artists beside its albums, and its tracks below. |
-| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. |
+| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. `artwork_size()`, the size of thumbnails, is shared with the profiles. |
 | `library.rs` | The library panel: browse tabs, search, path, A–Z bar, and the grid or list of items. |
 | `login.rs` | The form that signs in to a server, in a window of its own at first and in a dialog later. |
 | `player.rs` | The playback bar: what plays, the buttons that change it, and the choice of an output. |
 | `playing.rs` | What is shown in place of the library: the queue, what was heard, and what a radio does. |
 | `playlists.rs` | Adding items to a playlist: one of the server's, or a new one. |
 | `podcasts.rs` | Podcast shows and episodes. |
-| `profiles.rs` | The manager of device profiles: the list at the left, the profile picked beside it. |
+| `profiles.rs` | The manager of device profiles: the list at the left, the profile picked beside it. `covers()` is the size of covers in audio files. |
 | `radio.rs` | The settings of the radio. |
 | `repair.rs` | The side panel that shows where a device and its record differ. |
 | `servers.rs` | The servers: which one is browsed, their settings, and their removal. |
