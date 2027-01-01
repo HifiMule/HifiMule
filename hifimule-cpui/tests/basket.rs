@@ -79,6 +79,36 @@ fn the_daemon_measures_what_is_chosen() {
 }
 
 #[test]
+fn what_is_added_moves_the_gauge_only_once_it_is_measured() {
+    let daemon = holding(vec![item("one", "portable-1")]);
+    // What the daemon says of a device that converts without a limit.
+    daemon.world.devices.lock().unwrap().current = json!({"plannedBitrateKbps": 9216});
+    // Converted, it takes less than its files do now.
+    daemon.answer_with(
+        "basket.estimate",
+        Ok(
+            json!({"targetDeviceId": "player", "selectedBytes": 5 << 20, "expectedBytes": 5 << 20,
+                  "reserveBytes": 0, "trackCount": 2, "items": [
+                    {"id": "one", "serverId": "portable-1", "childCount": 2,
+                     "sizeTicks": 36_000_000_000_u64, "sizeBytes": 90 << 20,
+                     "plannedBytes": 5 << 20, "expectedBytes": 5 << 20, "reserveBytes": 0}]}),
+        ),
+    );
+    let mut harness = albums(&daemon);
+    sees_soon(&mut harness, "2 tracks | 5 MB");
+    daemon.answer_normally("basket.estimate");
+    daemon.hold("basket.estimate");
+    harness.click(Role::Button, "Add to basket — Album 1");
+    harness.frame();
+    assert!(harness.app.0.basket().has("album1"));
+    assert_eq!(harness.app.0.desk().size.bytes, 5 << 20);
+    assert!(sees(&harness, "Album - ~10 tracks - ~…"));
+    assert!(sees(&harness, "12 tracks | 5 MB"));
+    daemon.release("basket.estimate");
+    sees_soon(&mut harness, "12 tracks | 96 MB");
+}
+
+#[test]
 fn a_selection_too_large_says_by_how_much() {
     let daemon = holding(vec![item("one", "portable-1")]);
     daemon.answer_with(

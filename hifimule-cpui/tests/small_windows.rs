@@ -8,7 +8,7 @@ use cpui_test::{Harness, Role};
 use serde_json::json;
 use support::world::devices::device;
 use support::world::player::Player;
-use support::{Fake, Screens, idle, open, open_in, sees_soon, setup, wait};
+use support::{Fake, Screens, idle, open, open_in, scroll_to, sees_soon, setup, wait};
 
 const WIDTH: f32 = 900.0;
 const HEIGHT: f32 = 640.0;
@@ -163,6 +163,46 @@ fn every_state_of_a_sync_fits() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The sizes of covers and thumbnails are whole and can be chosen in every language.
+#[test]
+fn the_sizes_of_pictures_fit() {
+    for language in ["en", "fr", "es", "de"] {
+        let words = |key: &str| hifimule_i18n::translate(language, key);
+        let daemon = Arc::new(Fake::default());
+        let mut harness = open_in(&daemon, setup(WIDTH as u32, HEIGHT as u32), language);
+        let choose = |harness: &mut Harness<Screens>, field: &str| {
+            scroll_to(harness, Role::ComboBox, &words(field));
+            let rect = harness.get(Role::ComboBox, &words(field)).rect();
+            assert!(
+                rect.x >= 0.0 && rect.right() <= WIDTH,
+                "{language} {rect:?}"
+            );
+            harness.click(Role::ComboBox, &words(field));
+            harness.click(Role::ListBoxOption, "256 × 256");
+            harness.frame();
+        };
+        harness.click(Role::Button, &words("basket.device.settings"));
+        wait(&mut harness, "the form", |app| {
+            app.setup().is_some_and(|setup| setup.form.is_some())
+        });
+        let thumbnail = words("basket.device.artwork");
+        scroll_to(&mut harness, Role::CheckBox, &thumbnail);
+        harness.click(Role::CheckBox, &thumbnail);
+        harness.frame();
+        choose(&mut harness, "artwork_size.label");
+        let profile = words("basket.device.transcoding_profile");
+        scroll_to(&mut harness, Role::ComboBox, &profile);
+        harness.click(Role::ComboBox, &profile);
+        harness.click(Role::ListBoxOption, &words("profiles.new"));
+        wait(&mut harness, "the manager", |app| {
+            app.manager().is_some_and(|manager| !manager.busy)
+        });
+        choose(&mut harness, "profiles.cover_size");
+        let draft = harness.app.0.manager().unwrap().draft.clone().unwrap();
+        assert_eq!(draft.cover_size, Some(256));
+    }
 }
 
 #[test]

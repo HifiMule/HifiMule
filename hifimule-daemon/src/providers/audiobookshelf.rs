@@ -3721,6 +3721,13 @@ impl MediaProvider for AudiobookshelfProvider {
         &self,
         cover_art_id: &str,
     ) -> Result<reqwest::Response, ProviderError> {
+        self.fetch_cover_art_sized(cover_art_id, 500).await
+    }
+    async fn fetch_cover_art_sized(
+        &self,
+        cover_art_id: &str,
+        at_least: u32,
+    ) -> Result<reqwest::Response, ProviderError> {
         if cover_art_id.starts_with("abs-author-cover-") {
             let library = self.audiobook_library_id()?;
             let (encoded_library, author_id, kind) = parse_opaque_id("author-cover", cover_art_id)?;
@@ -3736,7 +3743,7 @@ impl MediaProvider for AudiobookshelfProvider {
                 .push(&author_id).push("image");
             url.query_pairs_mut()
                 .append_pair("format", "jpeg")
-                .append_pair("width", "500");
+                .append_pair("width", &at_least.to_string());
             let response = self.protected_get(url.as_str()).await?;
             check_status(&response)?;
             return Ok(response);
@@ -3774,7 +3781,7 @@ impl MediaProvider for AudiobookshelfProvider {
             }
         }
         let item = item_endpoint(&self.base_url, &item_id)?;
-        let endpoint = format!("{item}/cover?format=jpeg&width=500");
+        let endpoint = format!("{item}/cover?format=jpeg&width={at_least}");
         let response = self.protected_get(&endpoint).await?;
         if response.status() == StatusCode::NOT_FOUND {
             return Err(ProviderError::NotFound {
@@ -4955,6 +4962,14 @@ mod tests {
         let response = provider.fetch_cover_art(&cover).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.bytes().await.unwrap().as_ref(), &[1, 2, 3]);
+        let large = server
+            .mock("GET", "/api/items/book-1/cover")
+            .match_query("format=jpeg&width=1024")
+            .expect(1)
+            .create_async()
+            .await;
+        provider.fetch_cover_art_sized(&cover, 1024).await.unwrap();
+        large.assert_async().await;
     }
 
     #[tokio::test]

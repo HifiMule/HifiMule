@@ -97,23 +97,28 @@ impl Size {
         Size { bytes, split }
     }
 
-    /// A coarse size, until the daemon has looked at each file. Where audio is converted, its
-    /// length counts, an hour a track where that is unknown, and as much is reserved as the
-    /// daemon does: a hundredth and 64 KiB a track.
+    /// A coarse size, until the daemon has looked at each file: what the files have now, or less
+    /// where their length says that converting them makes them smaller. As much is reserved as the
+    /// daemon does: a hundredth and 64 KiB a track. Files of unknown size count for nothing. Their
+    /// length alone does not tell it, as `kbps` is only the most that the device allows.
     pub fn planned<'a>(items: impl IntoIterator<Item = &'a BasketItem>, kbps: Option<u64>) -> Size {
         let (mut expected, mut reserve) = (0_u64, 0_u64);
         for item in items {
             let tracks = u64::from(item.child_count.max(1));
             let kept = ["Book", "BookPart", "PodcastEpisode", "PodcastShow"];
+            if item.size_bytes == 0 {
+                continue;
+            }
             match kbps.filter(|_| !kept.contains(&&*item.kind)) {
                 None => expected = expected.saturating_add(item.size_bytes),
                 Some(kbps) => {
-                    let seconds = if item.size_ticks > 0 {
-                        item.size_ticks as f64 / TICKS
+                    let payload = if item.size_ticks > 0 {
+                        let seconds = item.size_ticks as f64 / TICKS;
+                        let converted = (seconds * kbps as f64 * KBPS).ceil() as u64;
+                        converted.min(item.size_bytes)
                     } else {
-                        3600.0 * tracks as f64
+                        item.size_bytes
                     };
-                    let payload = (seconds * kbps as f64 * KBPS).ceil() as u64;
                     expected = expected.saturating_add(payload);
                     let extra = payload.div_ceil(100).saturating_add(65_536 * tracks);
                     reserve = reserve.saturating_add(extra);
@@ -123,6 +128,14 @@ impl Size {
         Size {
             bytes: expected.saturating_add(reserve),
             split: Some((expected, reserve)),
+        }
+    }
+
+    pub fn plus(self, other: Size) -> Size {
+        let split = self.split.zip(other.split);
+        Size {
+            bytes: self.bytes.saturating_add(other.bytes),
+            split: split.map(|(a, b)| (a.0.saturating_add(b.0), a.1.saturating_add(b.1))),
         }
     }
 
@@ -239,20 +252,31 @@ mod tests {
     #[test]
     fn converted_music_is_sized_by_its_length() {
         // Ten seconds at 256 kbps.
-        let size = Size::planned(&[item("MusicAlbum", 1, 100_000_000, 9)], Some(256));
+        let size = Size::planned(&[item("MusicAlbum", 1, 100_000_000, 900_000)], Some(256));
         assert_eq!(size.split, Some((320_000, 3_200 + 65_536)));
-        // Without a length, an hour for each track.
-        let size = Size::planned(&[item("MusicAlbum", 2, 0, 9)], Some(256));
-        assert_eq!(size.split.unwrap().0, 2 * 3600 * 256 * 125);
         // Spoken word is never converted.
         let size = Size::planned(&[item("Book", 3, 100_000_000, 9)], Some(256));
         assert_eq!(size.bytes, 9);
     }
 
     #[test]
+    fn a_size_that_is_unknown_is_not_made_up() {
+        // Neither from the number of tracks nor from their length.
+        for ticks in [0, 100_000_000] {
+            let size = Size::planned(&[item("Playlist", 97, ticks, 0)], Some(256));
+            assert_eq!(size.bytes, 0);
+        }
+        // Converting does not make files larger.
+        for ticks in [0, 100_000_000] {
+            let size = Size::planned(&[item("MusicAlbum", 2, ticks, 1_000)], Some(9216));
+            assert_eq!(size.split, Some((1_000, 10 + 2 * 65_536)));
+        }
+    }
+
+    #[test]
     fn sizes_beyond_reason_do_not_overflow() {
         let items = [
-            item("MusicAlbum", u32::MAX, i64::MAX, u64::MAX),
+            item("MusicAlbum", u32::MAX, 0, u64::MAX),
             item("Playlist", u32::MAX, i64::MAX, u64::MAX),
         ];
         assert_eq!(Size::planned(&items, None).bytes, u64::MAX);

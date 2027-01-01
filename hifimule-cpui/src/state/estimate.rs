@@ -44,6 +44,26 @@ impl Estimate {
         Size::new(self.selected_bytes, self.expected_bytes, self.reserve_bytes)
     }
 
+    /// The size of another selection, as far as this one tells it: what was measured keeps its
+    /// size, and the rest is sized coarsely until it is measured too.
+    pub fn carried(&self, items: &[BasketItem], server: Option<&str>, kbps: Option<u64>) -> Size {
+        let (mut measured, mut rest) = (Vec::new(), Vec::new());
+        for item in items {
+            match self.of(item, server) {
+                Some(size) => measured.push(size),
+                None => rest.push(item),
+            }
+        }
+        // Tracks that are in several items count once in the whole.
+        let measured = if !self.items.is_empty() && measured.len() == self.items.len() {
+            self.size()
+        } else {
+            let none = Size::new(0, Some(0), Some(0));
+            measured.into_iter().fold(none, Size::plus)
+        };
+        measured.plus(Size::planned(rest, kbps))
+    }
+
     /// `server` is the one of items that name none.
     pub fn of(&self, item: &BasketItem, server: Option<&str>) -> Option<Size> {
         let server = item.server_id.as_deref().or(server);
@@ -162,6 +182,30 @@ mod tests {
             estimates.apply("one", None, now) && estimates.wants("two", now),
             "for another, at once"
         );
+    }
+
+    #[test]
+    fn what_was_measured_keeps_its_size_in_another_selection() {
+        let item = |id: &str, bytes: u64| BasketItem {
+            id: id.into(),
+            server_id: Some("s".into()),
+            size_bytes: bytes,
+            ..BasketItem::default()
+        };
+        // Two items that share tracks: together they take less than the sum.
+        let mut shared = estimate(9);
+        shared.items.push(ItemEstimate {
+            id: "b".into(),
+            ..shared.items[0].clone()
+        });
+        let both = [item("a", 4), item("b", 4)];
+        assert_eq!(shared.carried(&both, None, None), shared.size());
+        let more = [item("a", 4), item("b", 4), item("new", 0)];
+        assert_eq!(shared.carried(&more, None, Some(320)), shared.size());
+        let known = [item("a", 4), item("b", 4), item("new", 6)];
+        assert_eq!(shared.carried(&known, None, None).bytes, 15);
+        assert_eq!(shared.carried(&both[..1], None, None).bytes, 9);
+        assert_eq!(shared.carried(&[], None, None).bytes, 0);
     }
 
     #[test]

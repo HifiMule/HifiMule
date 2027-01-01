@@ -74,7 +74,7 @@ pub fn device(id: &str, name: &str) -> Value {
         "path": format!("/{id}"), "deviceId": id, "name": name, "icon": "usb-drive",
         "managedPaths": ["Music"], "audiobookPath": null, "podcastPath": null,
         "playlistPath": null, "transcodingProfileId": "passthrough",
-        "reconcileBeforeSync": false, "folderArtwork": { "enabled": false },
+        "reconcileBeforeSync": false, "folderArtwork": { "enabled": false, "maxSize": 512 },
         "rockbox": null, "deviceClass": "msc",
     })
 }
@@ -289,7 +289,13 @@ impl Devices {
             }
             "get_credentials" => json!({ "userId": "ann-id", "url": "https://media.example.com" }),
             "device_profiles.list" => json!(self.profiles),
-            "device_profiles.constraints" => json!({ "fields": {}, "codecs": {} }),
+            "device_profiles.constraints" => json!({
+                "fields": {}, "codecs": {},
+                "covers": {
+                    "sizes": [128, 256, 512, 1024], "converting": 128, "originals": 0,
+                    "thumbnail": 512,
+                },
+            }),
             "device_profiles.get" => {
                 let mut profiles = self.profiles.iter();
                 let mut profile = profiles

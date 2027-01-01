@@ -53,8 +53,15 @@ pub struct DeviceManifest {
     pub playlists: Vec<PlaylistManifestEntry>,
     pub storage_id: Option<String>,                // MTP storage object ID cache
     pub folder_ids: HashMap<String, u32>,          // libmtp folder object ID cache
+    pub folder_artwork: FolderArtwork,             // { enabled }
+    pub folder_artwork_records: BTreeMap<String, FolderArtworkRecord>, // what HifiMule made in each folder
+    pub folder_artwork_max_size: Option<u32>,      // longest side of folder.jpg; absent = 512
 }
 ```
+
+`folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
+no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the
+server did not have it any more; absent counts as 512.
 
 **Valid icon values:** `"usb-drive"`, `"phone-fill"`, `"watch"`, `"sd-card"`, `"headphones"`, `"music-note-list"`
 
@@ -431,8 +438,13 @@ pub struct DeviceProfileEntry {
     pub name: String,
     pub description: String,
     pub device_profile: Option<serde_json::Value>, // null = passthrough
+    pub default_folder_artwork_max_size: Option<u32>, // 128, 256, 512 or 1024; absent = 512
+    pub embedded_cover_max_size: Option<u32>,      // 0, 128, 256, 512 or 1024; absent = 128 if it converts, else 0
 }
 ```
+
+Both sizes are outside `device_profile`, which identifies how audio was converted: changing them does not convert tracks
+again. `cover_limit()` gives the size that applies.
 
 The `"passthrough"` entry (id `"passthrough"`) means no transcoding — stream the original file directly.
 

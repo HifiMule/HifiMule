@@ -15,14 +15,14 @@ Each draws state and pushes the `Action`s the user asked for. None calls the dae
 | `autofill.rs` | The dialog that sets how a server fills the device. |
 | `basket.rs` | The basket panel: what is chosen, whether it fits, and the device it goes to. |
 | `curation.rs` | A playlist being changed: its artists beside its albums, and its tracks below. |
-| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. |
+| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. `artwork_size()`, the size of thumbnails, is shared with the profiles. |
 | `library.rs` | The library panel: browse tabs, search, path, A–Z bar, and the grid or list of items. |
 | `login.rs` | The form that signs in to a server, in a window of its own at first and in a dialog later. |
 | `player.rs` | The playback bar: what plays, the buttons that change it, and the choice of an output. |
 | `playing.rs` | What is shown in place of the library: the queue, what was heard, and what a radio does. |
 | `playlists.rs` | Adding items to a playlist: one of the server's, or a new one. |
 | `podcasts.rs` | Podcast shows and episodes. |
-| `profiles.rs` | The manager of device profiles: the list at the left, the profile picked beside it. |
+| `profiles.rs` | The manager of device profiles: the list at the left, the profile picked beside it. `covers()` is the size of covers in audio files. |
 | `radio.rs` | The settings of the radio. |
 | `repair.rs` | The side panel that shows where a device and its record differ. |
 | `servers.rs` | The servers: which one is browsed, their settings, and their removal. |
@@ -53,11 +53,11 @@ Plain data and rules, without drawing and without the network. Most unit tests a
 | --- | --- |
 | `autofill.rs` | Setting up how a server fills what is left of a device. |
 | `basket.rs` | What is chosen for syncing, in the order it was added. |
-| `capacity.rs` | Whether what is chosen fits on the device, and how much of it is a safety reserve. |
+| `capacity.rs` | Whether what is chosen fits on the device, and how much of it is a safety reserve. Until the daemon has measured a selection, files of unknown size count for nothing. |
 | `curation.rs` | A playlist being changed: what it holds, and what of it is shown. |
 | `description.rs` | The descriptions of podcasts, which come from anywhere as plain text or as HTML. Only words, simple emphasis, lists and web links are kept. |
 | `devices.rs` | The devices the daemon sees, and what it says of the one chosen. |
-| `estimate.rs` | The daemon's estimate of what a selection takes on the device, kept while it holds. |
+| `estimate.rs` | The daemon's estimate of what a selection takes on the device, kept while it holds. What was measured keeps its size when something is added. |
 | `feedback.rs` | What the user thinks of the track that plays, as its server keeps it. |
 | `keeper.rs` | Saves the basket to its device, a moment after the last change and one save at a time. |
 | `library.rs` | The browsed library: which list is shown, how it was reached, its pages, and what is loading. |

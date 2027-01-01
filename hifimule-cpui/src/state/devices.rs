@@ -12,6 +12,7 @@ use super::capacity::Synced;
 #[serde(rename_all = "camelCase", default)]
 pub struct Artwork {
     pub enabled: bool,
+    pub max_size: Option<u32>,
 }
 
 /// How the database of a player with Rockbox is kept.
@@ -286,15 +287,19 @@ impl Devices {
 
     /// Stands for everything a size on the device depends on.
     pub fn size_key(&self, server: Option<&str>, items: &[BasketItem], force: bool) -> String {
-        let device = self.current.clone().unwrap_or_default();
         let items: Vec<_> = items
             .iter()
             .map(|item| (item.server_id.as_deref().or(server), &item.id, &item.kind))
             .collect();
+        json!([self.size_terms(force), server, items]).to_string()
+    }
+
+    /// Stands for what the size of any item depends on, whatever else is chosen.
+    pub fn size_terms(&self, force: bool) -> String {
+        let device = self.current.clone().unwrap_or_default();
         json!([
             self.selected_path,
             device.device_id,
-            server,
             device.transcoding_profile_id,
             device.profile_revision,
             device.transcoding_profile_dirty,
@@ -304,7 +309,6 @@ impl Devices {
             device.folder_artwork,
             device.rockbox,
             force,
-            items,
         ])
         .to_string()
     }

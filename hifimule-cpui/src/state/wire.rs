@@ -111,6 +111,11 @@ fn cover(named: Option<String>, id: &str) -> Option<String> {
     named.or_else(|| Some(id.to_owned()))
 }
 
+/// Zero while unknown.
+fn ticks(seconds: Option<f64>) -> i64 {
+    (seconds.unwrap_or(0.0).max(0.0) * 10_000_000.0) as i64
+}
+
 fn estimated_size(seconds: Option<f64>) -> u64 {
     let seconds = seconds.filter(|seconds| *seconds > 0.0);
     (seconds.unwrap_or(UNKNOWN_SECONDS) * ESTIMATED_BYTES_PER_SECOND as f64) as u64
@@ -211,6 +216,7 @@ impl Reader<'_> {
             subtitle: Some(subtitle).filter(|subtitle| !subtitle.is_empty()),
             count: 1,
             size,
+            ticks: ticks(track.duration),
             ..Item::default()
         }
     }
@@ -453,16 +459,17 @@ impl Favorites {
             }
         }
         // For the others: their favorite albums, and the size of their favorite tracks.
-        let mut inside: HashMap<&str, (HashSet<&str>, u64)> = HashMap::new();
+        let mut inside: HashMap<&str, (HashSet<&str>, u64, i64)> = HashMap::new();
         for album in &self.albums {
             let artist = album.artist_id.as_deref().unwrap_or_default();
             inside.entry(artist).or_default().0.insert(&album.id);
         }
         for track in &self.tracks {
             let artist = track.artist_id.as_deref().unwrap_or_default();
-            let (albums, size) = inside.entry(artist).or_default();
+            let (albums, size, length) = inside.entry(artist).or_default();
             albums.extend(track.album_id.as_deref());
             *size += track.size_bytes.unwrap_or(0);
+            *length += ticks(track.duration);
         }
         let albums = self
             .albums
@@ -479,7 +486,7 @@ impl Favorites {
             if id.is_empty() || name.is_empty() || !seen.insert(id) {
                 continue;
             }
-            let (albums, size) = inside.remove(id).unwrap_or_default();
+            let (albums, size, ticks) = inside.remove(id).unwrap_or_default();
             items.push(Item {
                 id: id.to_owned(),
                 name: name.to_owned(),
@@ -489,6 +496,7 @@ impl Favorites {
                 cover: cover(art.clone(), id),
                 basket: Some((format!("favorites:artist:{id}"), "FavoriteArtist")),
                 size,
+                ticks,
                 ..Item::default()
             });
         }
@@ -515,8 +523,9 @@ impl Favorites {
             }
             let inside = self.tracks.iter();
             let inside = inside.filter(|other| other.album_id.as_ref() == Some(id));
-            let (count, size) = inside.fold((0, 0), |(count, size), track| {
-                (count + 1, size + track.size_bytes.unwrap_or(0))
+            let (count, size, ticks) = inside.fold((0, 0, 0), |(count, size, length), track| {
+                let size = size + track.size_bytes.unwrap_or(0);
+                (count + 1, size, length + ticks(track.duration))
             });
             items.push(Item {
                 id: id.clone(),
@@ -528,6 +537,7 @@ impl Favorites {
                 cover: cover(track.cover_art_id.clone(), id),
                 basket: Some((format!("favorites:album:{id}"), "FavoriteAlbum")),
                 size,
+                ticks,
                 ..Item::default()
             });
         }

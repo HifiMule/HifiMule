@@ -11,7 +11,9 @@ use hifimule_cpui::mailbox::Mailbox;
 use hifimule_cpui::text::Strings;
 use serde_json::{Value, json};
 use support::world::devices::profile;
-use support::{Fake, Screens, named, open_library, rpc_error, sees, sees_soon, setup, wait};
+use support::{
+    Fake, Screens, named, open_library, rpc_error, scroll_to, sees, sees_soon, setup, wait,
+};
 
 type App = Harness<Screens>;
 
@@ -27,6 +29,14 @@ fn with_new_device(scans: bool) -> Arc<Fake> {
     devices.scans = scans;
     drop(devices);
     daemon
+}
+
+/// Whether these words are part of a text on screen.
+fn says(harness: &App, words: &str) -> bool {
+    let texts = harness.all(Role::Label);
+    texts
+        .iter()
+        .any(|text| text.name().is_some_and(|name| name.contains(words)))
 }
 
 fn fill(harness: &mut App, field: &str, value: &str) {
@@ -78,7 +88,10 @@ fn a_new_device_is_set_up_with_what_its_profile_proposes() {
         (&sent["folderPath"], &sent["playlistFolderPath"]),
         (&json!("Music"), &json!("Lists"))
     );
-    assert_eq!(sent["folderArtwork"], json!({ "enabled": true }));
+    assert_eq!(
+        sent["folderArtwork"],
+        json!({ "enabled": true, "maxSize": 512 })
+    );
     wait(&mut harness, "the new device", |app| {
         app.desk().devices.device_id() == Some("new")
     });
@@ -335,6 +348,93 @@ fn a_wrong_number_is_told_where_it_is() {
     harness.click(Role::Button, "Save profile");
     harness.frame();
     assert_eq!(daemon.called("device_profiles.create"), 0);
+}
+
+#[test]
+fn the_size_of_covers_and_thumbnails_is_chosen_in_a_profile() {
+    let daemon = Arc::new(Fake::default());
+    let mut harness = manage(&daemon);
+    harness.click(Role::Button, "Mine");
+    wait(&mut harness, "the profile", |app| {
+        app.manager().unwrap().id() == "mine"
+    });
+    let promise = "without a cover get the server";
+    assert!(!says(&harness, promise), "covers are left alone");
+    choose(&mut harness, "Maximum cover size", "256 × 256");
+    harness.frame();
+    assert!(says(&harness, promise));
+    harness.click(Role::Button, "Default folders");
+    harness.frame();
+    scroll_to(
+        &mut harness,
+        Role::CheckBox,
+        "Create folder.jpg thumbnails by default",
+    );
+    assert!(named(&harness, Role::ComboBox, "Maximum thumbnail size").is_empty());
+    harness.click(Role::CheckBox, "Create folder.jpg thumbnails by default");
+    harness.frame();
+    scroll_to(&mut harness, Role::ComboBox, "Maximum thumbnail size");
+    choose(&mut harness, "Maximum thumbnail size", "1024 × 1024");
+    harness.click(Role::Button, "Save profile");
+    wait(&mut harness, "the save", |app| !app.manager().unwrap().busy);
+    let sent = &daemon.last("device_profiles.update")["profile"];
+    assert_eq!(sent["embeddedCoverMaxSize"], 256);
+    assert_eq!(sent["defaultFolderArtworkMaxSize"], 1024);
+}
+
+#[test]
+fn the_cover_size_of_the_programs_own_profiles_is_only_shown() {
+    let daemon = Arc::new(Fake::default());
+    let mut harness = manage(&daemon);
+    harness.click(Role::Button, "Garmin");
+    wait(&mut harness, "the profile", |app| {
+        app.manager().unwrap().id() == "garmin"
+    });
+    assert_eq!(
+        named(&harness, Role::ComboBox, "Maximum cover size").len(),
+        1
+    );
+    harness.click(Role::ComboBox, "Maximum cover size");
+    harness.frame();
+    assert!(named(&harness, Role::ListBoxOption, "256 × 256").is_empty());
+}
+
+#[test]
+fn the_cover_size_can_be_chosen_beside_rules_that_cannot_be_shown() {
+    let daemon = Arc::new(Fake::default());
+    let mut odd = profile("mine", "Mine", "custom");
+    odd["deviceProfile"] = json!({ "FutureAudioRule": 1, "TranscodingProfiles": [
+        { "Container": "mp3", "AudioCodec": "mp3", "Type": "Audio" }] });
+    let rules = odd["deviceProfile"].clone();
+    daemon.world.devices.lock().unwrap().profiles = vec![odd];
+    let mut harness = manage(&daemon);
+    choose(&mut harness, "Maximum cover size", "Keep original size");
+    harness.click(Role::Button, "Save profile");
+    wait(&mut harness, "the save", |app| !app.manager().unwrap().busy);
+    let sent = &daemon.last("device_profiles.update")["profile"];
+    assert_eq!(
+        (&sent["embeddedCoverMaxSize"], &sent["deviceProfile"]),
+        (&json!(0), &rules)
+    );
+}
+
+#[test]
+fn the_thumbnail_size_of_a_device_is_chosen_with_its_thumbnails() {
+    let daemon = Arc::new(Fake::default());
+    let mut harness = library(&daemon);
+    open_settings(&mut harness);
+    assert!(named(&harness, Role::ComboBox, "Maximum thumbnail size").is_empty());
+    scroll_to(&mut harness, Role::CheckBox, "Add thumbnail");
+    harness.click(Role::CheckBox, "Add thumbnail");
+    harness.frame();
+    scroll_to(&mut harness, Role::ComboBox, "Maximum thumbnail size");
+    choose(&mut harness, "Maximum thumbnail size", "128 × 128");
+    harness.click(Role::Button, "Save");
+    over(&mut harness);
+    assert_eq!(
+        daemon.last("device.update_manifest")["folderArtwork"],
+        json!({ "enabled": true, "maxSize": 128 })
+    );
 }
 
 #[test]

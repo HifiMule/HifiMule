@@ -74,6 +74,7 @@ macro_rules! daemon_log {
 
 mod api;
 mod auto_fill;
+mod covers;
 mod db;
 mod device;
 pub mod device_io;

@@ -87,7 +87,7 @@ impl Basket {
             server_id: item.server_id.clone(),
             artist: None,
             child_count: item.count,
-            size_ticks: 0,
+            size_ticks: item.ticks,
             size_bytes: item.size,
             cover: item.cover.clone(),
         });

@@ -183,6 +183,9 @@ pub struct FolderArtworkRecord {
     /// Adapter-owned evidence, checked before reusing or retiring native state.
     #[serde(default)]
     pub native: std::collections::BTreeMap<String, String>,
+    /// The maximum size when `folder.jpg` was made. None: made before it could be chosen, counted as 512.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -231,6 +234,9 @@ pub struct DeviceManifest {
     pub folder_artwork: FolderArtwork,
     #[serde(default, rename = "folderArtworkRecords", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub folder_artwork_records: std::collections::BTreeMap<String, FolderArtworkRecord>,
+    /// Not in `folder_artwork`: earlier versions refuse unknown fields there.
+    #[serde(default, rename = "folderArtworkMaxSize", skip_serializing_if = "Option::is_none")]
+    pub folder_artwork_max_size: Option<u32>,
     #[serde(default, rename = "audiobookExports", skip_serializing_if = "AudiobookExports::is_empty")]
     pub audiobook_exports: AudiobookExports,
     pub device_id: String,
@@ -322,6 +328,12 @@ impl DeviceManifest {
 
     fn has_interrupted_sync_evidence(&self) -> bool {
         self.dirty || !self.pending_item_ids.is_empty()
+    }
+
+    /// The largest side of `folder.jpg`.
+    pub fn thumbnail_size(&self) -> u32 {
+        self.folder_artwork_max_size
+            .unwrap_or(crate::covers::DEFAULT_THUMBNAIL)
     }
 
     pub fn needs_transcoding_profile_rewrite(&self) -> bool {
@@ -460,6 +472,7 @@ impl DeviceManifest {
             auto_sync_on_connect: self.auto_sync_on_connect,
             reconcile_before_sync: self.reconcile_before_sync,
             folder_artwork: self.folder_artwork.clone(),
+            folder_artwork_max_size: self.folder_artwork_max_size,
             rockbox: self.rockbox.clone(),
             last_sync_at: self.last_sync_at,
             auto_fill: self.auto_fill.clone(),
@@ -2522,6 +2535,7 @@ impl DeviceManager {
             rockbox: Default::default(),
             folder_artwork,
             folder_artwork_records: Default::default(),
+            folder_artwork_max_size: None,
             audiobook_exports: Default::default(),
             reconcile_before_sync,
             auto_sync_on_connect: false,

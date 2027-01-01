@@ -2,7 +2,7 @@
 
 use cpui::{ButtonVariant, IconName, Theme, Ui};
 
-use super::device::{hint, rockbox_fields};
+use super::device::{artwork_size, hint, pixels, rockbox_fields};
 use super::{Action, dialog, rule};
 use crate::state::manager::{Manager, Next};
 use crate::state::profiles::{self, BITRATE, FORMATS, LIMITS, Mode};
@@ -175,6 +175,7 @@ fn editor(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
             .children(|ui| {
                 audio(ui, manager, text);
             });
+        covers(ui, manager, text);
         folders(ui, manager, text);
         let Some(draft) = &mut manager.draft else {
             return;
@@ -278,6 +279,25 @@ fn audio(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
     manager.open[0] = open;
 }
 
+/// The size of the covers inside audio files. Rules that cannot be shown have no say in it.
+fn covers(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
+    let Some(draft) = &mut manager.draft else {
+        return;
+    };
+    let mut choices = vec![(0, text.get("cover_size.original"))];
+    let sizes = manager.constraints.sizes().into_iter();
+    choices.extend(sizes.map(|size| (size, pixels(size, text))));
+    let mut size = draft.shown_cover_size(&manager.constraints);
+    let field = ui.field(text.get("profiles.cover_size"));
+    let field = field.description(text.get(match size {
+        0 => "profiles.cover_size_kept",
+        _ => "profiles.cover_size_help",
+    }));
+    if field.children(|ui| ui.select(&mut size, &choices).w_fill().changed()) {
+        draft.cover_size = Some(size);
+    }
+}
+
 /// A number with what it can be, or with what is wrong with it.
 fn number(ui: &mut Ui<'_>, manager: &mut Manager, key: &'static str, text: &Strings) {
     let rules = manager.rules(key);
@@ -339,6 +359,13 @@ fn folders(ui: &mut Ui<'_>, manager: &mut Manager, text: &Strings) {
             }
             ui.checkbox(&mut draft.artwork, text.get("profiles.artwork"));
             hint(ui, &text.get("profiles.artwork_help"));
+            if draft.artwork {
+                let constraints = &manager.constraints;
+                let mut size = draft.artwork_size.unwrap_or(constraints.thumbnail());
+                if artwork_size(ui, &mut size, &constraints.sizes(), text) {
+                    draft.artwork_size = Some(size);
+                }
+            }
         });
     });
 }

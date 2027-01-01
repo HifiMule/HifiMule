@@ -1700,6 +1700,7 @@ async fn test_dirty_manifest_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2031,6 +2032,7 @@ async fn test_write_manifest_creates_files() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2084,6 +2086,7 @@ async fn test_write_manifest_overwrites_existing() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2128,6 +2131,7 @@ async fn test_write_manifest_overwrites_existing() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2189,6 +2193,7 @@ async fn test_get_discrepancies_missing_file() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2241,6 +2246,7 @@ async fn test_get_discrepancies_orphaned_file() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2345,6 +2351,7 @@ async fn test_get_discrepancies_no_issues() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2428,6 +2435,7 @@ async fn test_prune_items() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2497,6 +2505,7 @@ async fn test_relink_item() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2550,6 +2559,7 @@ async fn test_relink_item_path_traversal() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2591,6 +2601,7 @@ async fn test_clear_dirty_flag() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -2643,6 +2654,7 @@ async fn test_clear_dirty_flag_with_orphaned_files() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3547,6 +3559,7 @@ async fn test_save_basket_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3619,6 +3632,7 @@ async fn test_handle_device_detected_preserves_local_auto_sync_setting() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3670,6 +3684,7 @@ async fn test_auto_sync_on_connect_roundtrip() {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -3723,6 +3738,7 @@ fn make_manifest(device_id: &str, name: &str) -> DeviceManifest {
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -4382,6 +4398,7 @@ fn test_synced_item_provider_metadata_serializes_camel_case_and_builds_context()
         basket_items: vec![],
         rockbox: Default::default(),
         folder_artwork: Default::default(),
+        folder_artwork_max_size: None,
         folder_artwork_records: Default::default(),
         audiobook_exports: Default::default(),
         reconcile_before_sync: false,
@@ -5517,7 +5534,7 @@ fn folder_artwork_legacy_defaults_and_compressed_ownership_roundtrip() {
     manifest.folder_artwork.enabled=true;
     manifest.folder_artwork_records.insert("Music/Artist/Album".into(), FolderArtworkRecord {
         source:Some(FolderArtworkSource {server_id:Some("source".into()),entity_id:"album".into(),artist:false,cover_id:Some("cover".into())}),
-        jpeg_hash:Some("hash".into()),native:std::collections::BTreeMap::from([("kde".into(),"token".into())]),
+        jpeg_hash:Some("hash".into()),native:std::collections::BTreeMap::from([("kde".into(),"token".into())]), max_size: None,
     });
     let decoded: DeviceManifest=manifest_codec::decode_test_manifest(&manifest_codec::encode(&manifest).unwrap()).unwrap();
     assert_eq!(decoded.folder_artwork,manifest.folder_artwork);
@@ -5612,4 +5629,26 @@ fn rockbox_settings_survive_compressed_manifest_storage() {
     manifest.rockbox=crate::rockbox::Settings{enabled:true,import_ratings:true,format:"3.15".into(),path_prefix:"/<HDD0>".into()};
     let bytes=super::manifest_codec::encode(&manifest).unwrap();
     assert_eq!(super::manifest_codec::decode(&bytes).unwrap().rockbox,manifest.rockbox);
+}
+
+#[test]
+fn thumbnail_size_is_kept_outside_folder_artwork() {
+    let mut manifest = DeviceManifest {
+        device_id: "artwork".into(),
+        version: "1.0".into(),
+        folder_artwork: FolderArtwork { enabled: true },
+        ..Default::default()
+    };
+    assert_eq!(manifest.thumbnail_size(), 512);
+    let stored = serde_json::to_value(&manifest).unwrap();
+    assert!(stored.get("folderArtworkMaxSize").is_none());
+    manifest.folder_artwork_max_size = Some(128);
+    let stored = serde_json::to_value(&manifest).unwrap();
+    // An earlier version refuses a manifest with anything else in there.
+    assert_eq!(stored["folderArtwork"], serde_json::json!({"enabled": true}));
+    assert_eq!(stored["folderArtworkMaxSize"], 128);
+    let encoded = manifest_codec::encode(&manifest).unwrap();
+    let decoded: DeviceManifest = manifest_codec::decode_test_manifest(&encoded).unwrap();
+    assert_eq!(decoded.thumbnail_size(), 128);
+    assert_eq!(decoded.polling_metadata().thumbnail_size(), 128);
 }

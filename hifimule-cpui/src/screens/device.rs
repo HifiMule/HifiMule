@@ -6,7 +6,7 @@ use super::basket::device_icon;
 use super::servers::buttons;
 use super::{Action, dialog, pick_icon};
 use crate::state::devices::Rockbox;
-use crate::state::profiles::Profile;
+use crate::state::profiles::{Profile, SIZES};
 use crate::state::scan::{Scan, Stage as ScanStage};
 use crate::state::setup::{Form, ICONS, Purpose, Setup, Stage};
 use crate::text::Strings;
@@ -183,6 +183,9 @@ fn fields(ui: &mut Ui<'_>, form: &mut Form, user: &str, text: &Strings, actions:
     hint(ui, &text.get("basket.device.reconcile_hint"));
     ui.checkbox(&mut form.values.artwork, text.get("basket.device.artwork"));
     hint(ui, &text.get("basket.device.artwork_hint"));
+    if form.values.artwork {
+        artwork_size(ui, &mut form.values.artwork_size, &SIZES, text);
+    }
     let over_mtp = matches!(form.purpose, Purpose::Change { over_mtp: true, .. });
     let rockbox = &mut form.values.rockbox;
     rockbox_fields(ui, rockbox, &mut form.rockbox_open, over_mtp, text);
@@ -218,6 +221,22 @@ fn buttons_when(
         ui.button(text.get(confirm)).primary().disabled(true);
         (cancel, false)
     })
+}
+
+/// The size of thumbnails. Returns whether another was chosen.
+pub(super) fn artwork_size(ui: &mut Ui<'_>, size: &mut u32, sizes: &[u32], text: &Strings) -> bool {
+    let choices: Vec<_> = sizes
+        .iter()
+        .map(|size| (*size, pixels(*size, text)))
+        .collect();
+    let field = ui.field(text.get("artwork_size.label"));
+    field
+        .description(text.get("artwork_size.help"))
+        .children(|ui| ui.select(size, &choices).w_fill().changed())
+}
+
+pub(super) fn pixels(size: u32, text: &Strings) -> String {
+    text.with("cover_size.pixels", &[("size", &size.to_string())])
 }
 
 pub(super) fn hint(ui: &mut Ui<'_>, words: &str) {
