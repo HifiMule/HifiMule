@@ -22,6 +22,7 @@ use std::time::Instant;
 
 use cpui::{App, AppControl, Bitmap, Options, Response, Ui, Window};
 use hifimule_lifecycle::LifecycleState;
+use image::imageops::FilterType;
 use serde_json::Value;
 
 use crate::client::RpcError;
@@ -274,8 +275,28 @@ fn hub_size(work: (f32, f32)) -> (f32, f32) {
     )
 }
 
+/// Windows and Linux draw it from 16 to 48 pixels wide, and shrink a large one badly.
+const ICON_SIDE: u32 = 64;
+
+/// What the title bar and the taskbar show. Each window has to be given it.
+fn window_icon() -> Option<Bitmap> {
+    let drawn = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?;
+    let icon = drawn.resize_exact(ICON_SIDE, ICON_SIDE, FilterType::Lanczos3);
+    Bitmap::from_rgba(ICON_SIDE, ICON_SIDE, icon.into_rgba8().into_raw())
+}
+
+fn hub_options(text: &Strings, size: (f32, f32)) -> Options {
+    let mut options = Options::new(TITLE)
+        .size(size.0, size.1)
+        .min_size(900, 640)
+        .centered()
+        .app_id("hifimule")
+        .locale(text.locale());
+    options.icon = window_icon();
+    options
+}
+
 pub fn splash_options(text: &Strings) -> Options {
-    let icon = Bitmap::from_png(include_bytes!("../assets/icon.png")).ok();
     let mut options = Options::new("HifiMule Starting...")
         .size(400, 500)
         .centered()
@@ -287,7 +308,7 @@ pub fn splash_options(text: &Strings) -> Options {
         .locale(text.locale())
         .theme(theme::theme())
         .fonts(theme::fonts());
-    options.icon = icon;
+    options.icon = window_icon();
     options
 }
 
@@ -519,13 +540,7 @@ impl App for HifiMule {
         self.receive();
         if self.is_hub() && !self.hub_opened {
             self.hub_opened = true;
-            let options = Options::new(TITLE)
-                .size(self.hub_size.0, self.hub_size.1)
-                .min_size(900, 640)
-                .centered()
-                .app_id("hifimule")
-                .locale(self.text.locale());
-            app.open_window(hub_window(), options);
+            app.open_window(hub_window(), hub_options(&self.text, self.hub_size));
             app.close_window(Window::MAIN);
             return;
         }
@@ -553,7 +568,19 @@ impl Drop for HifiMule {
 
 #[cfg(test)]
 mod tests {
-    use super::hub_size;
+    use super::{ICON_SIDE, hub_options, hub_size, splash_options};
+    use crate::text::Strings;
+
+    #[test]
+    fn every_window_has_the_icon_at_a_size_a_title_bar_can_show() {
+        let text = Strings::new("en");
+        for options in [splash_options(&text), hub_options(&text, (1280.0, 860.0))] {
+            let icon = options.icon.expect("no icon");
+            assert_eq!(icon.size(), (ICON_SIDE, ICON_SIDE), "{}", options.title);
+            let drawn = icon.rgba().chunks(4).filter(|pixel| pixel[3] > 0).count();
+            assert!(drawn > 1000, "{drawn} pixels are drawn");
+        }
+    }
 
     #[test]
     fn the_window_fits_the_screen_but_never_the_other_way_round() {
