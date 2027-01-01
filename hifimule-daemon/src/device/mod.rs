@@ -1,4 +1,5 @@
 pub(crate) mod manifest_codec;
+mod apple;
 pub mod mtp;
 
 use crate::auto_fill::AutoFillPipeline;
@@ -352,6 +353,14 @@ impl DeviceManifest {
             self.mode = DeviceMode::Default;
         }
         self.rockbox = settings;
+    }
+
+    fn mode_without_apple(&self) -> DeviceMode {
+        if self.rockbox.enabled {
+            DeviceMode::Rockbox
+        } else {
+            DeviceMode::Default
+        }
     }
 
     /// The largest side of `folder.jpg`.
@@ -964,7 +973,18 @@ pub struct ConnectedDevice {
     pub manifest: DeviceManifest,
     pub device_io: std::sync::Arc<dyn crate::device_io::DeviceIO>,
     pub device_class: DeviceClass,
+    pub apple: Option<apple::AppleDeviceInfo>,
     observation_token: u64,
+}
+
+impl ConnectedDevice {
+    /// The mode to work in. A stored `apple` stays in the manifest, for when the device is recognized again.
+    fn mode(&self) -> DeviceMode {
+        match self.manifest.mode {
+            DeviceMode::Apple if self.apple.is_none() => self.manifest.mode_without_apple(),
+            mode => mode,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -1021,6 +1041,7 @@ pub struct UnrecognizedDeviceState {
     pub path: PathBuf,
     pub io: std::sync::Arc<dyn crate::device_io::DeviceIO>,
     pub friendly_name: Option<String>,
+    pub apple: Option<apple::AppleDeviceInfo>,
     pub observation_token: u64,
 }
 
@@ -1284,6 +1305,14 @@ impl DeviceManager {
             }
         }
         let device_class = device_class_from_path(&path);
+        let apple = apple::recognize(&path, &device_class).await;
+        if manifest.mode == DeviceMode::Apple && apple.is_none() {
+            daemon_log!(
+                "[Device] {:?} is set to apple mode but is not a recognized Apple device; using {:?} instead",
+                path,
+                manifest.mode_without_apple()
+            );
+        }
 
         // Story 2.13: reconcile manifest server_id tags (2.11 machine-local UUID or
         // pre-2.11 composite) onto the deterministic portable id, so a device synced
@@ -1350,6 +1379,7 @@ impl DeviceManager {
                 manifest: dirty_manifest.clone(),
                 device_io: std::sync::Arc::clone(&device_io),
                 device_class: device_class.clone(),
+                apple: apple.clone(),
                 observation_token,
             };
             {
@@ -1394,6 +1424,7 @@ impl DeviceManager {
             manifest: manifest.clone(),
             device_io,
             device_class,
+            apple,
             observation_token,
         };
         {
@@ -1455,6 +1486,7 @@ impl DeviceManager {
         friendly_name: Option<String>,
     ) -> crate::DaemonState {
         let path_str = path.to_string_lossy().to_string();
+        let apple = apple::recognize(&path, &device_class_from_path(&path)).await;
         let observed = self
             .state
             .read()
@@ -1507,6 +1539,7 @@ impl DeviceManager {
                     path: path.clone(),
                     io: device_io,
                     friendly_name,
+                    apple,
                     observation_token,
                 },
             );
@@ -1536,6 +1569,7 @@ impl DeviceManager {
             path: pending.path.clone(),
             io: std::sync::Arc::clone(&pending.io),
             friendly_name: pending.friendly_name.clone(),
+            apple: pending.apple.clone(),
             observation_token: pending.observation_token,
         })
     }
@@ -1552,6 +1586,7 @@ impl DeviceManager {
                 path: entry.path.clone(),
                 io: std::sync::Arc::clone(&entry.io),
                 friendly_name: entry.friendly_name.clone(),
+                apple: entry.apple.clone(),
                 observation_token: entry.observation_token,
             })
             .collect();
@@ -1815,7 +1850,7 @@ impl DeviceManager {
         include_manifest: bool,
     ) -> (
         Option<serde_json::Value>,
-        Vec<(PathBuf, DeviceManifest, DeviceClass)>,
+        Vec<(PathBuf, DeviceManifest, DeviceClass, Option<apple::AppleDeviceInfo>)>,
         Option<PathBuf>,
     ) {
         let state = self.state.read().await;
@@ -1825,14 +1860,17 @@ impl DeviceManager {
             .and_then(|path| state.connected_devices.get(path))
             .map(|connected| {
                 if include_manifest {
-                    return serde_json::to_value(&connected.manifest)
+                    let mut manifest = serde_json::to_value(&connected.manifest)
                         .expect("manifest serialization");
+                    manifest["mode"] = serde_json::json!(connected.mode());
+                    return manifest;
                 }
                 let manifest = &connected.manifest;
                 let (selected, autofill) = manifest.synced_byte_totals();
                 let mut metadata = serde_json::to_value(manifest.polling_metadata())
                     .expect("metadata serialization");
                 let object = metadata.as_object_mut().unwrap();
+                object.insert("mode".into(), serde_json::json!(connected.mode()));
                 for field in [
                     "synced_items",
                     "pending_item_ids",
@@ -1861,6 +1899,7 @@ impl DeviceManager {
                     path.clone(),
                     device.manifest.polling_metadata(),
                     device.device_class.clone(),
+                    device.apple.clone(),
                 )
             })
             .collect();
@@ -2218,7 +2257,16 @@ impl DeviceManager {
         }
         let observation_token = connected.observation_token;
         let mut previous_manifest = connected.manifest.clone();
-        if let Err(error) = mutation(&mut connected.manifest) {
+        let changed = mutation(&mut connected.manifest).and_then(|()| {
+            anyhow::ensure!(
+                connected.manifest.mode != DeviceMode::Apple
+                    || previous_manifest.mode == DeviceMode::Apple
+                    || connected.apple.is_some(),
+                "apple mode needs a recognized Apple device"
+            );
+            Ok(())
+        });
+        if let Err(error) = changed {
             connected.manifest = previous_manifest;
             return Err(error);
         }
@@ -2427,6 +2475,7 @@ impl DeviceManager {
                     path: pending.path.clone(),
                     io: std::sync::Arc::clone(&pending.io),
                     friendly_name: pending.friendly_name.clone(),
+                    apple: pending.apple.clone(),
                     observation_token: pending.observation_token,
                 },
                 initialization,
@@ -2458,6 +2507,7 @@ impl DeviceManager {
         let observation_token = pending.observation_token;
         let device_root = pending.path;
         let device_io = pending.io;
+        let apple = pending.apple;
         let device_class = device_class_from_path(&device_root);
         let device_path = device_root.to_string_lossy().to_string();
 
@@ -2634,6 +2684,7 @@ impl DeviceManager {
                     manifest: manifest.clone(),
                     device_class,
                     device_io,
+                    apple,
                     observation_token,
                 },
             );

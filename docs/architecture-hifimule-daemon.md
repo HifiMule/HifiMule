@@ -48,7 +48,7 @@ Mutating methods acquire a `MutationGuard` from `SyncOperationManager` (shutdown
 
 ## Device and sync
 
-`device/mod.rs` defines `DeviceManifest`, `BasketItem`, `SyncedItem`, `MediaRole`, and `DeviceManager`. The manifest at the device root (`.hifimule.json.zst`) is authoritative for MSC; MTP uses the local `manifests/<device_id>.json.zst` cache. `device/manifest_codec.rs` streams typed fields into column arrays compressed in a checksummed Zstd level 9 frame. `device_music_scan.rs` provides read-only music discovery on connected devices.
+`device/mod.rs` defines `DeviceManifest`, `BasketItem`, `SyncedItem`, `MediaRole`, and `DeviceManager`. The manifest at the device root (`.hifimule.json.zst`) is authoritative for MSC; MTP uses the local `manifests/<device_id>.json.zst` cache. `device/manifest_codec.rs` streams typed fields into column arrays compressed in a checksummed Zstd level 9 frame. `device/apple.rs` recognizes iPods through the `rpodlib` submodule when a mounted device connects. `device_music_scan.rs` provides read-only music discovery on connected devices.
 
 `folder_icons.rs` publishes album artwork as folder icons/thumbnails on mounted devices (KDE `.directory`, Windows `desktop.ini`, macOS `.VolumeIcon.icns`) with symlink-safe path validation and atomic staging.
 

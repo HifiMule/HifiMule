@@ -3,4 +3,4 @@
 	url = https://github.com/HifiMule/ffmpeg-runtime.git
 [submodule "dependencies/rpodlib"]
 	path = dependencies/rpodlib
-	url = git@github.com:HifiMule/rpodlib.git
+	url = https://github.com/HifiMule/rpodlib.git

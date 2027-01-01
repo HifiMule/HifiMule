@@ -91,6 +91,7 @@ MSYS2 UCRT64 and CMake on Windows, and NASM/GnuPG on Unix.
 hifimule/
 ├── Cargo.toml                 Cargo workspace root
 ├── dependencies/ffmpeg-runtime/  Pinned native audio build recipes (submodule)
+├── dependencies/rpodlib/         iPod library used by the daemon (submodule, needed by every cargo command)
 ├── hifimule-daemon/       Rust backend
 ├── hifimule-i18n/         Shared localization crate
 ├── hifimule-lifecycle/    Shared daemon/UI ownership and launch contract

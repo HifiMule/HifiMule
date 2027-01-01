@@ -64,7 +64,20 @@ pub struct DeviceManifest {
 `rockbox.enabled` is true, otherwise as `default`; the other Rockbox settings are kept. A stored `mode` always wins, and
 any other value is refused. Until the mode can be chosen in device setup, turning **Maintain database after sync** on or
 off through `device_initialize` or `device.update_manifest` sets `rockbox` or `default`. Sync does not read `mode` yet:
-it still follows the Rockbox settings. Nothing sets `apple` yet, nor checks that the device is an Apple one.
+it still follows the Rockbox settings. No method sets `apple` yet.
+
+Changing `mode` to `apple` is refused unless the connected device is a recognized Apple one. A stored `apple` on a device
+that is not recognized, for example because its files are damaged, stays in the manifest, but the daemon reports and uses
+`rockbox` or `default`, following `rockbox.enabled`, and says so in the log.
+
+A device is recognized when it is mounted, not MTP, has an `iPod_Control` folder, and one of:
+
+- `iPod_Control/Device/SysInfoExtended` is readable and holds a serial number or FireWire identifier. The model is
+  looked up from the serial number, then from `SysInfo`, and may stay unknown.
+- There is no `SysInfoExtended`, and `ModelNumStr` in `iPod_Control/Device/SysInfo` is a model that `rpodlib` knows.
+
+A damaged `SysInfoExtended` is refused even beside a good `SysInfo`. Files over 1 MiB, or with more than 512 lists, are refused. Recognition only reads,
+once per connection; its result is not stored.
 
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the

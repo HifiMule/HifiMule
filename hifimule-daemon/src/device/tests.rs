@@ -585,7 +585,7 @@ fn a_stored_mode_round_trips_and_wins_over_the_rockbox_switch() {
     }
 }
 
-/// Story 18.3 adds the refusal of `apple` on other devices; until then only unknown modes are refused.
+/// `apple` on a device that is not one is refused by the device manager: the codec cannot know.
 #[test]
 fn unknown_modes_are_refused() {
     for mode in [

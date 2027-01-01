@@ -4320,6 +4320,8 @@ async fn handle_get_daemon_state_snapshot(
     let pending_devices: Vec<_> = pending_device_snapshots.iter().map(|pending| serde_json::json!({
         "pendingId": pending.pending_id,
         "name": pending.friendly_name.clone().unwrap_or_else(|| "Unconfigured device".to_string()),
+        "isAppleDevice": pending.apple.is_some(),
+        "appleModel": pending.apple.as_ref().and_then(|apple| apple.model_name()),
     })).collect();
 
     let auto_sync_on_connect = mapping.as_ref().is_some_and(|m| m.auto_sync_on_connect);
@@ -4400,7 +4402,7 @@ async fn handle_get_daemon_state_snapshot(
     let selected_device_path = selected_path_buf.map(|p| p.to_string_lossy().to_string());
     let connected_devices_json: Vec<_> = connected_devices_snapshot
         .iter()
-        .map(|(p, m, class)| {
+        .map(|(p, m, class, apple)| {
             serde_json::json!({
                 "path": p.to_string_lossy(),
                 "deviceId": m.device_id,
@@ -4414,6 +4416,8 @@ async fn handle_get_daemon_state_snapshot(
                 "reconcileBeforeSync": m.reconcile_before_sync,
                 "folderArtwork": folder_artwork_json(m),
                 "rockbox": m.rockbox,
+                "isAppleDevice": apple.is_some(),
+                "appleModel": apple.as_ref().and_then(|apple| apple.model_name()),
                 "deviceClass": match class {
                     crate::device::DeviceClass::Msc => "msc",
                     crate::device::DeviceClass::Mtp => "mtp",
@@ -15793,6 +15797,88 @@ mod tests {
                 assert!(manifest.folder_artwork_records.is_empty());
                 assert!(manifest.synced_items.is_empty());
             }
+        }
+    }
+
+    fn write_sysinfo(root: &std::path::Path) {
+        let folder = root.join("iPod_Control/Device");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SysInfo"), "ModelNumStr: MA146\n").unwrap();
+    }
+
+    #[tokio::test]
+    async fn apple_devices_are_announced_before_and_after_setup_and_may_use_apple_mode() {
+        for apple in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let model = if apple { json!("Video (Black)") } else { Value::Null };
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            assert_eq!(shown["pendingDevices"][0]["isAppleDevice"], apple);
+            assert_eq!(shown["pendingDevices"][0]["appleModel"], model);
+
+            let pending_id = shown["pendingDevices"][0]["pendingId"].clone();
+            handle_device_initialize(&state, Some(json!({
+                "pendingId": pending_id, "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "profileId": "listener", "name": "Player",
+            }))).await.unwrap();
+            for reconnected in [false, true] {
+                if reconnected {
+                    let manifest = manager.get_current_device().await.unwrap();
+                    manager.handle_device_removed(&dir.path().into()).await;
+                    manager.handle_device_detected(
+                        dir.path().into(), manifest, Arc::new(crate::device_io::MscBackend::new(dir.path().into())),
+                    ).await.unwrap();
+                }
+                let shown = handle_get_daemon_state(&state).await.unwrap();
+                assert_eq!(shown["connectedDevices"][0]["isAppleDevice"], apple, "reconnected={reconnected}");
+                assert_eq!(shown["connectedDevices"][0]["appleModel"], model, "reconnected={reconnected}");
+                let changed = manager.update_manifest(|m| m.mode = crate::device::DeviceMode::Apple).await;
+                assert_eq!(changed.is_ok(), apple, "reconnected={reconnected}");
+                let mode = if apple { "apple" } else { "default" };
+                let persisted: Value = crate::device::manifest_codec::decode_test_manifest(
+                    &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+                ).unwrap();
+                assert_eq!(persisted["mode"], mode);
+                assert_eq!(handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"], mode);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_apple_mode_is_not_used_on_a_device_that_is_not_recognized() {
+        for (rockbox, fallback) in [(false, "default"), (true, "rockbox")] {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = dir.path().join("iPod_Control/Device");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SysInfoExtended"), "damaged").unwrap();
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            let mut manifest = manifest_for_update();
+            manifest.mode = crate::device::DeviceMode::Apple;
+            manifest.rockbox.enabled = rockbox;
+            let io = || Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            manager.handle_device_detected(dir.path().into(), manifest, io()).await.unwrap();
+            for include in [true, false] {
+                let shown = handle_get_daemon_state_params(&state, Some(json!({"includeManifest": include}))).await.unwrap();
+                assert_eq!(shown["currentDevice"]["mode"], fallback, "includeManifest={include}");
+                assert_eq!(shown["connectedDevices"][0]["isAppleDevice"], false);
+            }
+            // The choice is kept for when the file can be read again, and other settings still save.
+            manager.update_manifest(|m| m.name = Some("Renamed".into())).await.unwrap();
+            let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(persisted.mode, crate::device::DeviceMode::Apple);
+            std::fs::remove_file(folder.join("SysInfoExtended")).unwrap();
+            write_sysinfo(dir.path());
+            manager.handle_device_removed(&dir.path().into()).await;
+            manager.handle_device_detected(dir.path().into(), persisted, io()).await.unwrap();
+            assert_eq!(handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"], "apple");
         }
     }
 
