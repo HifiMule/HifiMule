@@ -1,5 +1,6 @@
 pub(crate) mod manifest_codec;
 mod apple;
+pub(crate) mod apple_covers;
 pub(crate) mod apple_library;
 mod apple_snapshot;
 pub(crate) mod apple_sync;

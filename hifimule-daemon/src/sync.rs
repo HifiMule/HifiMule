@@ -5663,7 +5663,8 @@ async fn execute_plan_sync_buffered(
     }
     if let Some(session) = ipod {
         let finish = ipod::Finish { plan: delta, target, devices: &device_manager,
-            operations: &operation_manager, operation: &operation_id, checkpoint };
+            operations: &operation_manager, operation: &operation_id, checkpoint,
+            provider: provider.as_ref(), providers: &providers_by_server };
         match finish.run(session).await {
             Ok(warnings) => for warning in warnings {
                 crate::daemon_log!("{}", warning);

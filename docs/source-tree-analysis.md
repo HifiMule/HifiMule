@@ -50,7 +50,7 @@ hifimule/
 │       ├── transcoding.rs + transcoding/local.rs  Device profiles + FFmpeg local transcode
 │       ├── folder_icons.rs           Folder artwork publisher (KDE/Windows/macOS)
 │       ├── device_music_scan.rs      Read-only device music discovery
-│       ├── device/                   DeviceManifest, DeviceManager, MTP (mtp.rs), iPod recognition (apple.rs), iPod library (apple_library.rs reads, apple_sync.rs writes, apple_snapshot.rs undoes a cut-off write), manifest_codec.rs
+│       ├── device/                   DeviceManifest, DeviceManager, MTP (mtp.rs), iPod recognition (apple.rs), iPod library (apple_library.rs reads, apple_sync.rs writes, apple_covers.rs adds covers, apple_snapshot.rs undoes a cut-off write), manifest_codec.rs
 │       ├── device_io.rs              DeviceIO trait, MSC/MTP backends
 │       ├── domain/models.rs          Provider-neutral DTOs
 │       ├── providers/                MediaProvider trait + jellyfin/subsonic/audiobookshelf adapters

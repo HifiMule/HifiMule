@@ -1,7 +1,9 @@
 //! The end of a sync of an iPod: its playlists and its music database, which take the place of playlist files.
 use super::*;
+use crate::device::apple_covers::{Covers, Found, Plan, Wanted};
 use crate::device::{PlaylistManifestEntry, SyncManifestSession};
 use apple_sync::{PlannedPlaylist, Session};
+use futures::StreamExt;
 
 /// What the end of a sync needs to know about it.
 pub(super) struct Finish<'a> {
@@ -11,7 +13,16 @@ pub(super) struct Finish<'a> {
     pub operations: &'a SyncOperationManager,
     pub operation: &'a str,
     pub checkpoint: &'a SyncManifestSession,
+    /// The server of items that name none, and the others by their id.
+    pub provider: Option<&'a Arc<dyn MediaProvider>>,
+    pub providers: &'a HashMap<String, Arc<dyn MediaProvider>>,
 }
+
+/// How many covers are asked for at once.
+const AT_ONCE: usize = 4;
+/// After so many failures in a row that took this long, a server is not asked any more.
+const SILENCES: usize = 3;
+const SILENCE: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Finish<'_> {
     /// Also runs after errors and when cancelled: the files that were written should play. Then the playlists
@@ -57,8 +68,9 @@ impl Finish<'_> {
             kept.retain(|record| apple_sync::recorded_playlist(&record.filename).is_none());
             (Some(Vec::new()), Some(kept))
         };
+        let known = manifest.clone();
         let updated =
-            tokio::task::spawn_blocking(move || session.update(&manifest, planned.as_deref()));
+            tokio::task::spawn_blocking(move || session.update(&known, planned.as_deref()));
         let updated = updated.await??;
         crate::daemon_log!(
             "[iPod] Music library: written={} described={}",
@@ -71,7 +83,130 @@ impl Finish<'_> {
                 .await?;
         }
         warnings.extend(updated.warnings);
+        if on_ipod && !self.operations.is_cancelled(self.operation).await {
+            // The music is in the library, and plays whatever happens here.
+            match self.covers(manifest, updated.tracks > 0).await {
+                Ok(more) => warnings.extend(more),
+                Err(error) => warnings.push(format!(
+                    "[iPod] The covers could not be completed. The next sync tries again: {error:#}"
+                )),
+            }
+        }
         Ok(warnings)
+    }
+
+    /// Gives the tracks without a cover the one of their server. `is_new`: music was added.
+    async fn covers(&self, manifest: DeviceManifest, is_new: bool) -> Result<Vec<String>> {
+        let root = self.target.path.clone();
+        let plan = tokio::task::spawn_blocking(move || Plan::new(&root, &manifest)).await??;
+        let mut covers = match plan {
+            Plan::Nothing => return Ok(Vec::new()),
+            Plan::LeftOut(why) => {
+                crate::daemon_log!("[iPod] No covers: {why}");
+                // Told with new music only, not at each sync.
+                let warning = is_new.then(|| format!("[iPod] The music has no covers: {why}."));
+                return Ok(warning.into_iter().collect());
+            }
+            Plan::Covers(covers) => covers,
+        };
+        let wanted = std::mem::take(&mut covers.wanted);
+        crate::daemon_log!("[iPod] {} tracks may need a cover", wanted.len());
+        let server = super::covers::Covers::new(covers.size);
+        let silent = Mutex::new(HashMap::new());
+        let mut waiting = wanted.iter();
+        let mut answers = futures::stream::FuturesOrdered::new();
+        let (mut warnings, mut failed, mut changed) = (Vec::new(), Vec::new(), 0);
+        loop {
+            while answers.len() < AT_ONCE
+                && let Some(wanted) = waiting.next()
+            {
+                answers.push_back(self.ask(&server, wanted, &silent));
+            }
+            let next = tokio::select! {
+                next = answers.next() => next,
+                _ = wait_for_operation_cancellation(self.operations, self.operation) => None,
+            };
+            let Some((wanted_track, found)) = next else {
+                break;
+            };
+            let found = found.unwrap_or_else(|problem| {
+                failed.extend(problem.map(|problem| (wanted_track, problem)));
+                Found::Failed
+            });
+            if let Err(error) = covers.take(wanted_track, found) {
+                failed.push((wanted_track, format!("{error:#}")));
+            }
+            match covers.is_part_complete(self.target.io.free_space().await?) {
+                Some(false) => {}
+                Some(true) => {
+                    let result;
+                    (covers, result) = write(covers).await?;
+                    changed += result?;
+                }
+                None => {
+                    covers.give_up(&wanted)?;
+                    warnings.push(
+                        "[iPod] There is no room left for more covers. The music is complete."
+                            .to_owned(),
+                    );
+                    break;
+                }
+            }
+        }
+        changed += write(covers).await?.1?;
+        crate::daemon_log!("[iPod] Covers: changed={changed} failed={}", failed.len());
+        if let Some((first, problem)) = failed.first() {
+            warnings.push(format!(
+                "[iPod] The covers of {} tracks could not be had. The next sync tries again (first: '{}': {problem})",
+                failed.len(),
+                first.item.name
+            ));
+        }
+        Ok(warnings)
+    }
+
+    /// Err: it failed, and why if that is worth telling.
+    async fn ask<'w>(
+        &self,
+        server: &super::covers::Covers,
+        wanted: &'w Wanted,
+        silent: &Mutex<HashMap<Option<String>, usize>>,
+    ) -> (&'w Wanted, Result<Found, Option<String>>) {
+        (wanted, self.found(server, wanted, silent).await)
+    }
+
+    async fn found(
+        &self,
+        server: &super::covers::Covers,
+        wanted: &Wanted,
+        silent: &Mutex<HashMap<Option<String>, usize>>,
+    ) -> Result<Found, Option<String>> {
+        let id = &wanted.item.server_id;
+        let Some(provider) = (match id {
+            Some(id) => self.providers.get(id),
+            None => self.provider,
+        }) else {
+            // Auto-sync knows only the selected one.
+            return Err(None);
+        };
+        let silences = || {
+            silent
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        if silences().get(id).is_some_and(|count| *count >= SILENCES) {
+            return Err(Some("the server does not answer".into()));
+        }
+        let asked = std::time::Instant::now();
+        let found = server
+            .ask_server(provider.as_ref(), &described(&wanted.item))
+            .await;
+        if found.is_ok() {
+            silences().remove(id);
+        } else if asked.elapsed() >= SILENCE {
+            *silences().entry(id.clone()).or_default() += 1;
+        }
+        Ok(found.map_err(Some)?.map_or(Found::Nothing, Found::Cover))
     }
 
     fn playlists(
@@ -181,6 +316,44 @@ impl Finish<'_> {
             .await?;
         }
         Ok(kept)
+    }
+}
+
+/// Takes the covers along, since writing them is slow.
+async fn write(mut covers: Covers) -> Result<(Covers, Result<usize>)> {
+    let work = move || {
+        let result = covers.write();
+        (covers, result)
+    };
+    Ok(tokio::task::spawn_blocking(work).await?)
+}
+
+/// What is known about an item of the device, for the search of its cover.
+fn described(item: &crate::device::SyncedItem) -> SyncAddItem {
+    SyncAddItem {
+        artwork: None,
+        source_audio: Default::default(),
+        disc_number: None,
+        duration_seconds: 0,
+        media_role: item.media_role,
+        jellyfin_id: item.jellyfin_id.clone(),
+        name: item.name.clone(),
+        album: item.album.clone(),
+        artist: item.artist.clone(),
+        album_artist: None,
+        size_bytes: item.size_bytes,
+        etag: item.etag.clone(),
+        provider_album_id: item.provider_album_id.clone(),
+        provider_content_type: item.provider_content_type.clone(),
+        provider_suffix: item.provider_suffix.clone(),
+        original_bitrate: item.original_bitrate,
+        track_number: item.track_number,
+        reason_code: None,
+        reason: None,
+        server_id: item.server_id.clone(),
+        tier: None,
+        is_auto_fill: item.is_auto_fill,
+        max_bitrate_override_kbps: None,
     }
 }
 

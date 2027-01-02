@@ -424,3 +424,92 @@ async fn files_of_itunes_are_neither_taken_over_nor_offered_for_removal() {
         .unwrap();
     assert_eq!((wanted.adds.len(), wanted.id_changes.len()), (1, 0));
 }
+
+/// The server answers for the album of all tracks, and has this picture.
+async fn cover(bench: &mut Bench, level: Option<u8>) -> Vec<mockito::Mock> {
+    use mockito::Matcher::UrlEncoded;
+    let album = serde_json::json!({"subsonic-response": {"status": "ok", "version": "1.16.1",
+        "album": {"id": "album1", "name": "Album", "coverArt": "cover1", "song": []}}});
+    let album = bench
+        .server
+        .mock("GET", "/rest/getAlbum.view")
+        .match_query(UrlEncoded("id".into(), "album1".into()))
+        .with_header("content-type", "application/json")
+        .with_body(album.to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let picture = bench
+        .server
+        .mock("GET", "/rest/getCoverArt.view")
+        .match_query(UrlEncoded("id".into(), "cover1".into()));
+    let picture = match level {
+        Some(level) => {
+            let pixels = ::image::RgbImage::from_pixel(300, 300, ::image::Rgb([level; 3]));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            let format = ::image::ImageFormat::Png;
+            pixels.write_to(&mut bytes, format).unwrap();
+            picture
+                .with_header("content-type", "image/png")
+                .with_body(bytes.into_inner())
+        }
+        None => picture.with_status(500),
+    };
+    vec![album, picture.expect(1).create_async().await]
+}
+
+fn covered(bench: &Bench) -> usize {
+    let bytes = std::fs::read(bench.path().join(DATABASE)).unwrap();
+    let database = rpodlib::ItunesDb::parse(&bytes).unwrap();
+    database
+        .tracks
+        .iter()
+        .filter(|track| track.has_thumbnails())
+        .count()
+}
+
+#[tokio::test]
+async fn covers_come_with_the_music_and_to_what_was_synced_before() {
+    let mut bench = bench(DeviceMode::Apple).await;
+    let adds = vec![bench.serve("1").await, bench.serve("2").await];
+    // The server fails to give it: the music arrives all the same.
+    let failing = cover(&mut bench, None).await;
+    let errors = bench.sync(delta(adds, &["1"])).await.unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    for mock in &failing {
+        mock.assert_async().await;
+        mock.remove_async().await;
+    }
+    assert_eq!((bench.library().0.len(), covered(&bench)), (5, 0));
+
+    // With nothing to transfer, they still get it. An album is asked for once.
+    let working = cover(&mut bench, Some(90)).await;
+    let mut same = again(&bench.manifest().await);
+    assert!(same.adds.is_empty() && same.deletes.is_empty());
+    same.playlists = delta(vec![], &["1"]).playlists;
+    assert!(bench.sync(same.clone()).await.unwrap().is_empty());
+    for mock in &working {
+        mock.assert_async().await;
+    }
+    assert_eq!(covered(&bench), 2);
+    assert!(bench.exists("iPod_Control/Artwork/F1029_1.ithmb"));
+    // And then neither ask nor write.
+    let before = std::fs::read(bench.path().join(DATABASE)).unwrap();
+    assert!(bench.sync(same).await.unwrap().is_empty());
+    for mock in &working {
+        mock.assert_async().await;
+    }
+    assert_eq!(std::fs::read(bench.path().join(DATABASE)).unwrap(), before);
+
+    // In another mode, nothing of this stays.
+    bench
+        .devices
+        .update_manifest(|manifest| manifest.mode = DeviceMode::Default)
+        .await
+        .unwrap();
+    let errors = bench.sync(again(&bench.manifest().await)).await.unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(covered(&bench), 0);
+    assert!(!bench.exists("iPod_Control/iTunes/hifimule-covers"));
+    assert!(!bench.exists("iPod_Control/Artwork/F1029_1.ithmb"));
+}

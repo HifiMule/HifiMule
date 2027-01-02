@@ -114,11 +114,29 @@ repeated transfer replaces its own file. `SyncedItem.local_path` with such a nam
 - Files and entries of other programs are neither changed, adopted, nor proposed for removal.
 - Playlists are entries of the database, not `.m3u` files: in `PlaylistManifestEntry.filename` they are
   `itunesdb:<16 hexadecimal digits>`, the id in the database. They are left alone when a sync is cancelled.
-- Folder images are not made. Covers inside files are not copied to the iPod's own `ArtworkDB`.
+- Folder images are not made. Covers go into the iPod's own list, as described below.
 - When the mode changes, the next sync moves the files, and removes the entries or `.m3u` files of the other mode. The empty
   file `iTunes/hifimule-listed` says that the database may still hold such entries; it goes once they are removed.
 - Auto-sync compares the database with the manifest when it has nothing to transfer, so that a sync that was cut off
   before its end is completed.
+
+**Covers on an iPod.** An iPod shows only the images its `iPod_Control/Artwork/ArtworkDB` lists, in the sizes of its model,
+and not the pictures inside files. `device/apple_covers.rs` adds them after the music is in the library:
+
+- The server is asked once for each album, four at a time. After three slow failures in a row it is not asked again in
+  that sync. A failure is a warning, never a failed sync.
+- `iTunes/hifimule-covers` (JSON) has an entry for each file: `cover`, the start of the image's BLAKE3 hash, absent if the
+  server has none, and `ask`: `now` for a file that was transferred again, `retry` after a failure. A file without an entry,
+  with `now`, or whose images are missing needs a cover, and auto-sync starts a sync for it. For `retry` it does not. All
+  tracks of the album are then asked for. The record goes with the library when the iPod is restored.
+- Images are written in parts of at most 64 MB, while the iPod has room for them and for what a write needs beside them.
+  A model that can share images (iPod classic, Nano from the third generation) has one for each cover, others one for
+  each track: 100,000 bytes on a fifth-generation iPod.
+- An iPod whose model is unknown, or whose `ArtworkDB` `rpodlib` would not write again byte for byte, gets no covers. The
+  sync says so when it adds music. One without a color screen gets none either, and nothing is said.
+- `hifimule-saved` has a copy of `ArtworkDB` too. It is put back if the one on the iPod cannot be read.
+- Gaps left by removed images are closed by a write of the library when the iPod has room for the copies, at most 64 MB each.
+- Auto-fill leaves room for covers.
 
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the

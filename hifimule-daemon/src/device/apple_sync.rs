@@ -1,5 +1,6 @@
 //! Keeps the music database of an iPod in step with the files HifiMule puts on it. An iPod plays only what
 //! its database lists. Entries and playlists of other programs are kept as they are.
+use super::apple_covers as covers;
 use super::apple_library::{device_file, on_the_go, open, read_bounded};
 use super::apple_snapshot as snapshot;
 use super::{DeviceManifest, DeviceMode, MediaRole, SyncedItem};
@@ -21,7 +22,6 @@ const ID_LENGTH: usize = 12;
 const DEFAULT_FOLDERS: usize = 20;
 /// Before the name of a playlist in the manifest that is in the database rather than in a file.
 const PLAYLIST: &str = "itunesdb:";
-const MAX_ARTWORK_BYTES: u64 = 256 * 1024 * 1024;
 const MEDIA_TYPE_MUSIC: u32 = 1;
 /// What the database was before HifiMule first changed it.
 const BACKUP: &str = "before-hifimule";
@@ -56,7 +56,7 @@ pub fn is_ours(path: &str) -> bool {
 }
 
 /// FAT and HFS+ do not tell capitals apart.
-fn key(path: &str) -> String {
+pub(super) fn key(path: &str) -> String {
     path.replace('\\', "/").trim_matches('/').to_lowercase()
 }
 
@@ -153,6 +153,11 @@ impl Session {
         let fresh: HashSet<_> = self.tags.keys().cloned().collect();
         let mut changed = compare(database, &self.root, &files, &self.files, &fresh);
         let pending = database.tracks_number_nontransferred();
+        let new = { database.tracks.iter() }.filter(|track| !track.transferred);
+        let new = new.filter_map(track_path).collect::<HashSet<_>>();
+        if let Err(error) = covers::forget(&self.root, &new) {
+            crate::daemon_log!("[iPod] Covers may stay as they were: {error:#}");
+        }
         crate::daemon_log!("[iPod] {pending} files to describe in the music library");
         let warnings = self.describe(database, &files)?;
         if let Some(playlists) = playlists {
@@ -167,6 +172,9 @@ impl Session {
                 .context("The music library of this iPod could not be written")?;
         }
         if manifest.mode != DeviceMode::Apple && playlists.is_some() && listed.exists() {
+            if let Err(error) = covers::remove_record(&self.root) {
+                crate::daemon_log!("[iPod] The record of covers stays: {error:#}");
+            }
             std::fs::remove_file(listed)?;
         }
         Ok(Updated {
@@ -240,12 +248,16 @@ pub fn is_out_of_step(root: &Path, manifest: &DeviceManifest) -> Result<bool> {
     if snapshot::exists(&itunes(root)?) {
         return Ok(true);
     }
-    let mut database = load(root)?.database;
+    let mut loaded = load(root)?;
+    if covers::are_missing(root, manifest, &loaded)? {
+        return Ok(true);
+    }
+    let database = &mut loaded.database;
     let missing = recorded_playlists(manifest)
         .iter()
         .any(|id| !database.playlist_exists(*id));
     let none = HashSet::new();
-    Ok(missing || compare(&mut database, root, &managed(manifest), &none, &none))
+    Ok(missing || compare(database, root, &managed(manifest), &none, &none))
 }
 
 /// Whether the database concerns this device: in apple mode, and until what that mode left is gone.
@@ -263,7 +275,8 @@ pub fn usable_space(free: u64, root: &Path, manifest: &DeviceManifest) -> u64 {
     let space = itunes(root).map_or(0, |itunes| snapshot::space(&itunes));
     // A track of one megabyte is a short one.
     let free = free.saturating_sub(space);
-    free - free / (1024 * 1024 / ENTRY_BYTES)
+    let free = free - free / (1024 * 1024 / ENTRY_BYTES);
+    free - covers::space(root, free)
 }
 
 /// What the entries of new files need, besides the reserve of the session.
@@ -271,7 +284,7 @@ pub fn entries_space(files: usize) -> u64 {
     files as u64 * ENTRY_BYTES
 }
 
-fn itunes(root: &Path) -> Result<PathBuf> {
+pub(super) fn itunes(root: &Path) -> Result<PathBuf> {
     rpodlib::get_itunes_dir(root).context("there is no iTunes folder")
 }
 
@@ -302,15 +315,15 @@ fn music_folders(root: &Path) -> Result<usize> {
     Ok(count)
 }
 
-struct Managed<'a> {
+pub(super) struct Managed<'a> {
     path: &'a str,
-    item: &'a SyncedItem,
+    pub(super) item: &'a SyncedItem,
     /// The number of this chapter, for an item in several files.
     chapter: Option<usize>,
 }
 
 /// The files of the manifest that are where the iPod looks for them.
-fn managed(manifest: &DeviceManifest) -> HashMap<String, Managed<'_>> {
+pub(super) fn managed(manifest: &DeviceManifest) -> HashMap<String, Managed<'_>> {
     let mut files = HashMap::new();
     let mut add = |path, item, chapter| {
         let key = key(path);
@@ -336,8 +349,10 @@ fn managed(manifest: &DeviceManifest) -> HashMap<String, Managed<'_>> {
     files
 }
 
-struct Loaded {
-    database: ItunesDb,
+pub(super) struct Loaded {
+    pub(super) database: ItunesDb,
+    /// Those that can be read.
+    pub(super) covers: Vec<Arc<rpodlib::artwork::Artwork>>,
     /// Files with playlists made on the iPod, now in the database.
     otg: Vec<PathBuf>,
     /// Such files that cannot be read.
@@ -346,7 +361,7 @@ struct Loaded {
 
 /// Reads the database with what the iPod noted beside it: plays and ratings, and the playlists made on it. Both
 /// speak of tracks by their position, so they must come first.
-fn load(root: &Path) -> Result<Loaded> {
+pub(super) fn load(root: &Path) -> Result<Loaded> {
     let (_, mut database) = open(root)?;
     let folder = itunes(root)?;
     let mut unusable = Vec::new();
@@ -373,19 +388,61 @@ fn load(root: &Path) -> Result<Loaded> {
     {
         crate::daemon_log!("[iPod] The play counts cannot be used: {error:#}");
     }
+    let mut covers = Vec::new();
     if let Some(path) = rpodlib::get_artworkdb_path(root).filter(|path| path.exists()) {
-        let covers = read_bounded(&path, MAX_ARTWORK_BYTES)
+        match read_bounded(&path, covers::MAX_ARTWORK_BYTES)
             .and_then(|bytes| Ok(rpodlib::artworkdb::parse_photo_db(&bytes)?))
-            .context("ArtworkDB cannot be used")?;
-        database.associate_artwork_ids(&covers.photos);
+        {
+            Ok(artwork) => {
+                database.associate_artwork_ids(&artwork.photos);
+                covers = artwork.photos;
+            }
+            // The music can do without.
+            Err(error) => crate::daemon_log!("[iPod] ArtworkDB cannot be used: {error:#}"),
+        }
     }
     database.mountpoint = Some(root.to_owned());
     database.sysinfo = FlatSysInfo::read(root);
     Ok(Loaded {
         database,
+        covers,
         otg,
         unusable,
     })
+}
+
+/// What the files of an iPod say about its model.
+pub(super) struct Model {
+    generation: rpodlib::IpodGeneration,
+    extended: Option<SysInfoProperties>,
+}
+
+impl Model {
+    pub(super) fn of(root: &Path, database: &ItunesDb) -> Result<Model> {
+        let device = rpodlib::get_device_dir(root);
+        let extended = device.and_then(|device| rpodlib::resolve_path(&device, ["SysInfoExtended"]));
+        let extended = extended.map(SysInfoProperties::from_file).transpose()?;
+        let known = database.sysinfo.as_ref();
+        let info = rpodlib::resolve_ipod_info(
+            known.and_then(|info| info.get("SerialNumber")),
+            known.and_then(|info| info.get("ModelNumStr")),
+        );
+        Ok(Model {
+            generation: info.generation,
+            extended,
+        })
+    }
+
+    pub(super) fn is_known(&self) -> bool {
+        self.extended.is_some() || self.generation != rpodlib::IpodGeneration::Unknown
+    }
+
+    pub(super) fn capabilities(&self) -> DeviceCapabilities<'_> {
+        match &self.extended {
+            Some(extended) => DeviceCapabilities::with_sysinfo(self.generation, extended),
+            None => DeviceCapabilities::new(self.generation),
+        }
+    }
 }
 
 /// Later iPods ignore a database without the signature of their model: then nothing would play any more.
@@ -393,18 +450,10 @@ fn can_be_written(root: &Path, database: &ItunesDb) -> Result<()> {
     let folder = itunes(root)?;
     let device = rpodlib::get_device_dir(root);
     let in_device = |name: &str| rpodlib::resolve_path(device.as_ref()?, [name]);
-    let extended = in_device("SysInfoExtended")
-        .map(SysInfoProperties::from_file)
-        .transpose()?;
     let known = database.sysinfo.as_ref();
-    let model = rpodlib::resolve_ipod_info(
-        known.and_then(|info| info.get("SerialNumber")),
-        known.and_then(|info| info.get("ModelNumStr")),
-    );
-    let model = match &extended {
-        Some(extended) => DeviceCapabilities::with_sysinfo(model.generation, extended),
-        None => DeviceCapabilities::new(model.generation),
-    };
+    let model = Model::of(root, database)?;
+    let extended = &model.extended;
+    let model = model.capabilities();
     ensure!(
         !model.is_iphone_family(),
         "only iPods with a disk or a click wheel are supported"
@@ -435,7 +484,7 @@ fn can_be_written(root: &Path, database: &ItunesDb) -> Result<()> {
     Ok(())
 }
 
-fn track_path(track: &Track) -> Option<String> {
+pub(super) fn track_path(track: &Track) -> Option<String> {
     let file = device_file(track.ipod_path.as_deref()?, track.size)?;
     Some(key(&file.path))
 }
@@ -656,11 +705,12 @@ fn set_playlists(
     changed
 }
 
-fn write(root: &Path, loaded: Loaded) -> Result<()> {
+pub(super) fn write(root: &Path, loaded: Loaded) -> Result<()> {
     let Loaded {
         mut database,
         otg,
         unusable,
+        ..
     } = loaded;
     let waiting = database.tracks_number_nontransferred();
     ensure!(waiting == 0, "{waiting} tracks have no file yet");
@@ -683,6 +733,10 @@ fn write(root: &Path, loaded: Loaded) -> Result<()> {
             .for_each(|track| track.has_artwork = 2);
     }
     let itunes = itunes(root)?;
+    // Gaps between images are closed when there is room, but never at the cost of the library.
+    let free = super::get_storage_info_free_bytes(root).unwrap_or(0);
+    let room = free.saturating_sub(snapshot::space(&itunes)) / 4;
+    database.artwork_compaction_limit = Some(room.min(covers::PART_BYTES));
     snapshot::save(&itunes)?;
     // Kept, because what cannot be read here is not worthless, and rpodlib removes such files.
     for file in &unusable {

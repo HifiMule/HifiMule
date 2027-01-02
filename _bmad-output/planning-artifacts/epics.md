@@ -5171,7 +5171,7 @@ Add a per-device **mode** recorded in the `.hifimule.json` manifest, chosen once
 
 **Dependencies:** Epic 1/2 device detection and manifest; Epic 4 sync engine; Epic 10 device setup UI.
 
-**Out of scope:** MTP transport for iPods (apple mode uses the MSC mount), ArtworkDB/artwork sync in the initial slice, any change to rockbox-mode behavior.
+**Out of scope:** MTP transport for iPods (apple mode uses the MSC mount), ArtworkDB/artwork sync in the initial slice (added later as Story 18.7), any change to rockbox-mode behavior.
 
 ### Story 18.1: Persist device mode in the manifest
 
@@ -5214,3 +5214,10 @@ As a listener, I want plays recorded on my iPod to reach my media server when ru
 So that my play history stays consistent between the iPod and the server.
 
 **Acceptance Criteria:** Play Counts / iTunesStats / PlayCounts.plist are discovered and merged with libgpod priority rules via rpodlib; completed plays are reported to the server without duplication; rockbox `.scrobbler.log` behavior is unchanged.
+
+### Story 18.7: Show covers on the iPod
+
+As a portable-listening user, I want the covers of my music, audiobooks and podcasts on my iPod in apple mode,
+So that it shows them while I browse and play, as after a sync with iTunes.
+
+**Acceptance Criteria:** Each synced track gets its server's cover through `ArtworkDB` in the sizes of the model; tracks synced before get theirs without being transferred again; a missing cover never fails a sync of music; an iPod of unknown model gets its music and an explanation; covers of other programs are kept; an interrupted write is recovered.

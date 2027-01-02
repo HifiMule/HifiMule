@@ -54,7 +54,9 @@ The indexes add 2.4 s in a debug build to writing 20,000 tracks (0.3 s before, 2
 
 **Confirmed on the iPod:** three more songs (MP3, AAC, Apple Lossless) and a playlist were added to the library that the
 other program had written. The corrected version wrote the whole library again, and the user reports that they all play.
-Not tried on the iPod: a sync started from HifiMule itself, covers, a large library, and other models.
+The user then ran a whole sync from HifiMule on the emptied iPod: an artist with several albums, a playlist, an audiobook
+and a podcast (109 tracks in its library). All play. No covers are shown, as `ArtworkDB` is not written (see the rulings).
+Not tried: a large library and other models.
 
 ## Rulings
 

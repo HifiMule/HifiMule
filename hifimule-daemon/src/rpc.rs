@@ -8440,17 +8440,24 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
         None => true,
     };
     let local_book_work = delta.adds.is_empty() && crate::sync::audiobook::needs_metadata_sync(manifest);
-    let selected_provider = if needs_provider_routing || local_book_work {
+    let on_ipod = manifest.mode == crate::device::DeviceMode::Apple;
+    let selected_provider = if needs_provider_routing {
         None
+    } else if local_book_work {
+        // The covers of an iPod come from the server, but the rest does not need it.
+        if on_ipod { require_provider(state).await.ok() } else { None }
     } else {
         Some(require_provider(state).await?)
     };
 
     let mut artwork_providers = std::collections::HashMap::new();
-    if manifest.folder_artwork.enabled && !delta.adds.is_empty() {
+    if on_ipod || (manifest.folder_artwork.enabled && !delta.adds.is_empty()) {
         let mut ids: std::collections::BTreeSet<String> = add_servers.iter().cloned().collect();
         ids.extend(manifest.folder_artwork_records.values().filter_map(|r|r.source.as_ref().and_then(|s|s.server_id.clone())));
         ids.extend(selected_for_exec.iter().cloned());
+        if on_ipod {
+            ids.extend(manifest.synced_items.iter().filter_map(|item| item.server_id.clone()));
+        }
         for id in ids {
             // Artwork-only server availability never blocks audio admission.
             if let Ok(Ok(provider)) = tokio::time::timeout(std::time::Duration::from_secs(10), get_provider_by_server_id_for(state, &id)).await {

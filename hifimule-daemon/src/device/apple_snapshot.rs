@@ -8,6 +8,8 @@ const SAVED: &str = "hifimule-saved";
 const UNFINISHED: &str = "hifimule-unfinished";
 /// Later iPods keep a second form of the database in this folder.
 const COMPANIONS: &str = "iTunes Library.itlp";
+/// In the Artwork folder, and beside the other files in the copy.
+const ARTWORK: &str = "ArtworkDB";
 const DATABASES: [&str; 2] = ["iTunesDB", "iTunesCDB"];
 /// Where rpodlib prepares several files, and what it keeps there while it replaces them.
 const STAGE: &str = ".rpodlib-stage-";
@@ -41,12 +43,19 @@ fn files(itunes: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// The list of covers, which is outside of the iTunes folder.
+fn artwork(itunes: &Path) -> Option<PathBuf> {
+    rpodlib::resolve_path(itunes.parent()?, ["Artwork", ARTWORK]).filter(|path| path.is_file())
+}
+
 /// What a write needs at most: a copy of these files and the new ones, and the first backup.
 pub(super) fn space(itunes: &Path) -> u64 {
     let files = files(itunes).unwrap_or_default();
     let sizes = files
         .iter()
         .filter_map(|file| std::fs::metadata(itunes.join(file)).ok());
+    let covers = artwork(itunes).and_then(|path| std::fs::metadata(path).ok());
+    let sizes = sizes.chain(covers);
     3 * sizes.map(|data| data.len()).sum::<u64>() + 1024 * 1024
 }
 
@@ -71,6 +80,9 @@ pub(super) fn save(itunes: &Path) -> Result<()> {
         std::fs::create_dir_all(to.parent().unwrap_or(&unfinished))?;
         copy(&itunes.join(&file), &to)?;
     }
+    if let Some(covers) = artwork(itunes) {
+        copy(&covers, &unfinished.join(ARTWORK))?;
+    }
     Ok(std::fs::rename(&unfinished, itunes.join(SAVED))?)
 }
 
@@ -78,6 +90,9 @@ pub(super) fn save(itunes: &Path) -> Result<()> {
 pub(super) fn finish(itunes: &Path) -> Result<()> {
     for file in files(itunes)? {
         sync(&itunes.join(file))?;
+    }
+    if let Some(covers) = artwork(itunes) {
+        sync(&covers)?;
     }
     forget(itunes)
 }
@@ -147,10 +162,43 @@ pub(super) fn recover(itunes: &Path, is_readable: impl Fn() -> bool) -> Result<(
             std::fs::rename(&temporary, &to)?;
         }
     }
+    recover_covers(itunes, &saved, &stages)?;
     for stage in stages {
         remove(&stage)?;
     }
     forget(itunes)
+}
+
+/// A new list that is complete stays, whichever library it was made for: tracks without their cover get it again.
+fn recover_covers(itunes: &Path, saved: &Path, stages: &[PathBuf]) -> Result<()> {
+    let saved = saved.join(ARTWORK);
+    let is_readable = |path: PathBuf| {
+        std::fs::read(path).is_ok_and(|bytes| rpodlib::artworkdb::parse_photo_db(&bytes).is_ok())
+    };
+    let current = artwork(itunes);
+    if current.clone().is_some_and(is_readable) {
+        return Ok(());
+    }
+    if !saved.exists() {
+        // There was none before.
+        return Ok(current.map_or(Ok(()), std::fs::remove_file)?);
+    }
+    let folder = itunes.with_file_name("Artwork");
+    std::fs::create_dir_all(&folder)?;
+    // The old list may name images that were already taken away for the new one.
+    for stage in stages {
+        let backup = std::fs::read_dir(stage.join(STAGE_BACKUP));
+        for image in backup.into_iter().flatten() {
+            let image = image?;
+            let to = folder.join(image.file_name());
+            if to.extension().is_some_and(|end| end == "ithmb") && !to.exists() {
+                std::fs::rename(image.path(), to)?;
+            }
+        }
+    }
+    let temporary = folder.join("hifimule.tmp");
+    copy(&saved, &temporary)?;
+    Ok(std::fs::rename(&temporary, folder.join(ARTWORK))?)
 }
 
 fn stages(itunes: &Path) -> Result<Vec<PathBuf>> {
