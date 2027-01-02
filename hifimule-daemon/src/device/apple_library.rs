@@ -1,4 +1,5 @@
-//! Reads the music database of an iPod in apple mode: its tracks and playlists. Never writes.
+//! Reads the music database of an iPod in apple mode: its tracks and playlists. Never writes:
+//! that is up to `apple_sync`.
 use crate::device_io::FileEntry;
 use crate::domain::models::{Playlist, Song};
 use anyhow::{Context, Result, ensure};
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// A track takes about 1 KiB, so this is far more than an iPod holds.
-const MAX_DATABASE_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const MAX_DATABASE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ON_THE_GO_BYTES: u64 = 1024 * 1024;
 /// Set in the header when what follows it is compressed.
 const COMPRESSED: usize = 0xa8;
@@ -48,7 +49,7 @@ pub struct AppleLibrary {
 }
 
 /// Tells whether another program has replaced the database since it was read.
-type FileVersion = (PathBuf, Option<SystemTime>, u64);
+pub(super) type FileVersion = (PathBuf, Option<SystemTime>, u64);
 
 impl AppleLibrary {
     /// Whether it still is what the device holds.
@@ -57,12 +58,8 @@ impl AppleLibrary {
     }
 }
 
-pub(super) fn read(root: &Path) -> Result<AppleLibrary> {
-    let version = find_database(root)?;
-    let name = version.0.file_name().unwrap_or_default().to_string_lossy();
-    let mut db = read_bounded(&version.0, MAX_DATABASE_BYTES)
-        .and_then(|bytes| parse(bytes, rpodlib::tzinfo::timezone_for_mountpoint(root)))
-        .with_context(|| format!("{name} cannot be used"))?;
+pub(crate) fn read(root: &Path) -> Result<AppleLibrary> {
+    let (version, mut db) = open(root)?;
 
     let mut tracks_of = Vec::new();
     for playlist in &db.playlists {
@@ -75,7 +72,7 @@ pub(super) fn read(root: &Path) -> Result<AppleLibrary> {
         let id = playlist.id.to_string();
         tracks_of.push((id, playlist.name.clone(), kind, playlist.track_ids.clone()));
     }
-    for (number, tracks) in on_the_go(&mut db, root) {
+    for (number, tracks) in on_the_go(&mut db, root, &mut Vec::new()) {
         let (id, name) = (format!("otg-{number}"), format!("On-The-Go {number}"));
         tracks_of.push((id, name, PlaylistKind::OnTheGo, tracks));
     }
@@ -120,13 +117,23 @@ pub(super) fn read(root: &Path) -> Result<AppleLibrary> {
     })
 }
 
-fn find_database(root: &Path) -> Result<FileVersion> {
+/// The database as it is stored, without what the iPod noted beside it.
+pub(super) fn open(root: &Path) -> Result<(FileVersion, ItunesDb)> {
+    let version = find_database(root)?;
+    let name = version.0.file_name().unwrap_or_default().to_string_lossy();
+    let db = read_bounded(&version.0, MAX_DATABASE_BYTES)
+        .and_then(|bytes| parse(bytes, rpodlib::tzinfo::timezone_for_mountpoint(root)))
+        .with_context(|| format!("{name} cannot be used"))?;
+    Ok((version, db))
+}
+
+pub(super) fn find_database(root: &Path) -> Result<FileVersion> {
     let path = rpodlib::get_itunesdb_path(root).context("there is no iTunesDB")?;
     let data = std::fs::metadata(&path).context("iTunesDB cannot be read")?;
     Ok((path, data.modified().ok(), data.len()))
 }
 
-fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     bounded(std::fs::File::open(path)?, limit)
 }
 
@@ -297,7 +304,12 @@ fn check_playlist(list: &Span, start: usize) -> Result<usize> {
 }
 
 /// The playlists made on the iPod itself, each in its own file, as their number and track ids.
-fn on_the_go(db: &mut ItunesDb, root: &Path) -> Vec<(usize, Vec<u32>)> {
+/// Files that cannot be used are added to `unusable`.
+pub(super) fn on_the_go(
+    db: &mut ItunesDb,
+    root: &Path,
+    unusable: &mut Vec<PathBuf>,
+) -> Vec<(usize, Vec<u32>)> {
     let mut found = Vec::new();
     let Some(folder) = rpodlib::get_itunes_dir(root) else {
         return found;
@@ -310,7 +322,10 @@ fn on_the_go(db: &mut ItunesDb, root: &Path) -> Vec<(usize, Vec<u32>)> {
         match read_on_the_go(db, &path) {
             Ok(tracks) if tracks.is_empty() => {}
             Ok(tracks) => found.push((found.len() + 1, tracks)),
-            Err(error) => crate::daemon_log!("[Device] {path:?} cannot be used: {error:#}"),
+            Err(error) => {
+                crate::daemon_log!("[Device] {path:?} cannot be used: {error:#}");
+                unusable.push(path);
+            }
         }
         file = format!("OTGPlaylistInfo_{number}");
     }
@@ -373,7 +388,7 @@ fn device_track(track: &Track) -> DeviceTrack {
 }
 
 /// The file of a track, unless its path could lead out of the device.
-fn device_file(ipod_path: &str, size: u32) -> Option<FileEntry> {
+pub(super) fn device_file(ipod_path: &str, size: u32) -> Option<FileEntry> {
     let path = rpodlib::filename_ipod_to_fs(ipod_path);
     let path = path.trim_start_matches('/');
     let safe = |part: &str| !matches!(part, "" | "." | "..") && !part.contains('\\');

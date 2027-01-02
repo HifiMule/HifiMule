@@ -407,7 +407,7 @@ impl Incremental {
         checkpoint: &crate::device::SyncManifestSession,
     ) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
-        let folders = if manifest.folder_artwork.enabled {
+        let folders = if manifest.keeps_folder_artwork() {
             match grouped_folders(
                 &mut manifest,
                 io.as_ref(),
@@ -429,7 +429,7 @@ impl Incremental {
             BTreeMap::new()
         };
         let mut identities = HashMap::new();
-        if manifest.folder_artwork.enabled {
+        if manifest.keeps_folder_artwork() {
             for folder in folders.keys().chain(manifest.folder_artwork_records.keys()) {
                 if let Ok(Some(identity)) = io.folder_identity(folder).await {
                     identities.entry(identity).or_insert_with(|| folder.clone());
@@ -473,7 +473,7 @@ impl Incremental {
         operation: &str,
         checkpoint: &crate::device::SyncManifestSession,
     ) -> Vec<String> {
-        if !self.manifest.folder_artwork.enabled {
+        if !self.manifest.keeps_folder_artwork() {
             return Vec::new();
         }
         let path = normalized_device_folder(&item.local_path);

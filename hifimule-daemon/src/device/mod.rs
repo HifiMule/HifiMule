@@ -1,6 +1,8 @@
 pub(crate) mod manifest_codec;
 mod apple;
 pub(crate) mod apple_library;
+mod apple_snapshot;
+pub(crate) mod apple_sync;
 pub mod mtp;
 
 use crate::auto_fill::AutoFillPipeline;
@@ -373,6 +375,11 @@ impl DeviceManifest {
         }
     }
 
+    /// An iPod shows no images from folders.
+    pub fn keeps_folder_artwork(&self) -> bool {
+        self.folder_artwork.enabled && self.mode != DeviceMode::Apple
+    }
+
     /// The largest side of `folder.jpg`.
     pub fn thumbnail_size(&self) -> u32 {
         self.folder_artwork_max_size
@@ -479,6 +486,9 @@ impl DeviceManifest {
     pub fn recovery_scan_roots(&self) -> Vec<String> {
         let mut roots: std::collections::BTreeSet<String> =
             self.managed_paths.iter().cloned().collect();
+        if self.mode == DeviceMode::Apple {
+            roots.insert(apple_sync::MUSIC.to_string());
+        }
         roots.extend(self.audiobook_path.iter().cloned());
         roots.extend(self.podcast_path.iter().cloned());
         roots.extend(self.resolved_playlist_path().map(str::to_string));
@@ -541,13 +551,18 @@ impl DeviceManifest {
             })
     }
     /// Device-relative music folder. Setup stores no managed path when the user
-    /// chose the entire device, so that case is the device root (`""`).
+    /// chose the entire device, so that case is the device root (`""`). In apple mode everything is where
+    /// the iPod looks for it, and the folders of the settings wait for another mode.
     pub fn music_folder(&self) -> &str {
+        if self.mode == DeviceMode::Apple {
+            return apple_sync::MUSIC;
+        }
         self.managed_paths.first().map_or("", String::as_str)
     }
 
     pub fn media_path(&self, role: MediaRole) -> Option<&str> {
         let override_path = match role {
+            _ if self.mode == DeviceMode::Apple => None,
             MediaRole::Music => None,
             MediaRole::Audiobook => self.audiobook_path.as_deref(),
             MediaRole::Podcast => self.podcast_path.as_deref(),
@@ -555,6 +570,14 @@ impl DeviceManifest {
         override_path
             .filter(|path| !path.trim().is_empty())
             .or_else(|| Some(self.music_folder()))
+    }
+
+    /// Whether a file is where the mode and the settings want it. A file named for an iPod belongs nowhere
+    /// else, even when the whole device is the music folder.
+    pub fn is_in_place(&self, path: &str, role: MediaRole) -> bool {
+        let folder = self.media_path(role).unwrap_or_default();
+        crate::sync::device_path_in_or_equal(path, folder)
+            && (self.mode == DeviceMode::Apple || !apple_sync::is_ours(path))
     }
 
     pub fn media_paths(&self) -> Vec<&str> {
@@ -3003,6 +3026,8 @@ impl DeviceManager {
         let orphaned: Vec<DiscrepancyItem> = on_disk_files
             .iter()
             .filter(|path| !manifest_paths.contains(path.as_str()))
+            // The other files of an iPod belong to the program that listed them in its database.
+            .filter(|path| manifest.mode != DeviceMode::Apple || apple_sync::is_ours(path))
             // Only music can be relinked; leave out photos, trash and system files.
             .filter(|path| {
                 !whole_device

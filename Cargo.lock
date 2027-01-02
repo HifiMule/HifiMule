@@ -4174,7 +4174,7 @@ dependencies = [
 
 [[package]]
 name = "rpodlib"
-version = "2.1.6"
+version = "2.1.7"
 dependencies = [
  "flate2",
  "icu_collator",

@@ -1,10 +1,16 @@
 use super::*;
+use crate::device::apple_sync;
 use crate::device::{ChapterMember, MediaRole, PendingChapter, SyncManifestSession};
 use crate::device_io::DeviceIO;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub(crate) fn needs_metadata_sync(manifest: &DeviceManifest) -> bool {
+    if manifest.mode == crate::device::DeviceMode::Apple {
+        // Playlists are in the database of the iPod: only files of another mode are still to go.
+        let exports = &manifest.audiobook_exports;
+        return !exports.playlists.is_empty() || !exports.pending_playlists.is_empty();
+    }
     if !manifest.audiobook_exports.is_empty() {
         return true;
     }
@@ -151,6 +157,7 @@ pub(super) async fn chapter_destinations(
         .context("Chapter target extension missing")?;
     let part = track.add_item.track_number.unwrap_or(0);
     let id = &track.add_item.jellyfin_id;
+    let on_ipod = apple_sync::is_ours(&track.rel_path);
     let hash = blake3::hash(id.as_bytes()).to_hex();
     let mut used = HashSet::new();
     let mut members = Vec::new();
@@ -160,7 +167,7 @@ pub(super) async fn chapter_destinations(
             .iter()
             .map(|chapter| chapter.title.as_deref()),
     );
-    for (chapter, chapter_name) in track.chapters.iter().zip(chapter_names) {
+    for (number, (chapter, chapter_name)) in track.chapters.iter().zip(chapter_names).enumerate() {
         let stem = format!("{part:02} - {chapter_name}");
         let mut selected = None;
         for attempt in 0..1024 {
@@ -169,7 +176,12 @@ pub(super) async fn chapter_destinations(
             } else {
                 format!(" [{}-{attempt}]", &hash[..8])
             };
-            let filename = bounded_filename(&device.join(folder), &stem, &suffix, extension)?;
+            let filename = if on_ipod {
+                let identity = (&track.add_item.server_id, id, number, attempt);
+                apple_sync::file_name(1, &identity, extension)[4..].to_owned()
+            } else {
+                bounded_filename(&device.join(folder), &stem, &suffix, extension)?
+            };
             let path = format!("{folder}/{filename}");
             let key = MusicDestinations::key(&path);
             if used.contains(&key) {

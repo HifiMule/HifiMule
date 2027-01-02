@@ -1793,6 +1793,23 @@ fn load_auto_sync_transcoding_profile(
     })
 }
 
+/// After an interrupted sync, an iPod holds files that its music library does not list yet, or the other way round.
+async fn is_ipod_out_of_step(root: &std::path::Path, manifest: &device::DeviceManifest) -> bool {
+    if manifest.mode != device::DeviceMode::Apple {
+        return device::apple_sync::is_needed(root, manifest);
+    }
+    let (root, manifest) = (root.to_path_buf(), manifest.clone());
+    let result = tokio::task::spawn_blocking(move || device::apple_sync::is_out_of_step(&root, &manifest));
+    match result.await.unwrap_or_else(|error| Err(error.into())) {
+        Ok(out_of_step) => out_of_step,
+        Err(error) => {
+            // The sync says what is wrong with it.
+            daemon_log!("[AutoSync] The music library of this iPod cannot be compared: {:#}", error);
+            true
+        }
+    }
+}
+
 /// Provider-based auto-sync: resolves basket items via MediaProvider, runs auto-fill if needed,
 /// then executes sync via execute_provider_sync.
 async fn run_auto_sync_via_provider(
@@ -1857,7 +1874,8 @@ async fn run_auto_sync_logged(
     let mut playlist_sync_items: Vec<sync::PlaylistSyncItem> = Vec::new();
 
     if manifest.basket_items.is_empty() && !manifest.auto_fill.enabled_for(server_id.as_deref()) {
-        if manifest.synced_items.is_empty() && !sync::audiobook::needs_metadata_sync(manifest) {
+        if manifest.synced_items.is_empty() && !sync::audiobook::needs_metadata_sync(manifest)
+            && !is_ipod_out_of_step(&target.path, manifest).await {
             daemon_log!("[AutoSync] No basket items and no synced items, skipping");
             let _ = state_tx.send(DaemonState::Idle);
             return Ok(());
@@ -1889,7 +1907,8 @@ async fn run_auto_sync_logged(
         let capacity_manifest = sync::capacity_manifest_with_existing_files(manifest, target.io.as_ref()).await?;
         let synced_bytes = capacity_manifest.synced_items.iter().map(|item| item.size_bytes).fold(0, u64::saturating_add);
         let basket_size = sync::planned_selection_bytes(&desired_items, &capacity_manifest, transcoding_profile.as_ref(), target.io.preferred_audio_container());
-        let available = target.io.free_space().await?.saturating_add(synced_bytes).saturating_sub(basket_size);
+        let free = device::apple_sync::usable_space(target.io.free_space().await?, &target.path, manifest);
+        let available = free.saturating_add(synced_bytes).saturating_sub(basket_size);
         let auto_fill_budget = manifest.auto_fill.max_bytes_for(server_id.as_deref()).map(|limit| limit.min(available)).unwrap_or(available);
         if auto_fill_budget > 0 {
             let exclude_item_ids: Vec<String> = desired_items
@@ -1985,6 +2004,7 @@ async fn run_auto_sync_logged(
     if !auto_sync_delta_has_work(&delta, total_files)
         && manifest.folder_artwork_records.is_empty()
         && !manifest.rockbox.active()
+        && !is_ipod_out_of_step(&target.path, manifest).await
         && !sync::audiobook::needs_metadata_sync(manifest)
     {
         terminal = "noop";

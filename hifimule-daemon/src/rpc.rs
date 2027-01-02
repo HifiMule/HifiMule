@@ -5691,11 +5691,12 @@ async fn provider_artist_albums_to_sync_items(
 }
 
 async fn free_bytes_for_sync_device(state: &AppState, device_id: &str) -> Option<u64> {
-    let (_, _, io, _) = state
+    let (root, manifest, io, _) = state
         .device_manager
         .get_sync_target_for_device(device_id)
         .await?;
-    io.free_space().await.ok()
+    let free = io.free_space().await.ok()?;
+    Some(crate::device::apple_sync::usable_space(free, &root, &manifest))
 }
 
 fn planned_manual_selection_bytes(items: &[crate::sync::DesiredItem], manifest: &crate::device::DeviceManifest,
@@ -6102,7 +6103,8 @@ async fn publish_sync_delta(state: &AppState, mut delta: crate::sync::SyncDelta,
     summary["selectedBytes"] = serde_json::json!(selected_size.reserved_bytes);
     summary["selectedExpectedBytes"] = serde_json::json!(selected_size.expected_bytes);
     summary["selectedReserveBytes"] = serde_json::json!(selected_size.reserve_bytes());
-    summary["availableBytes"] = serde_json::json!(target.io.free_space().await.ok());
+    summary["availableBytes"] = serde_json::json!(target.io.free_space().await.ok()
+        .map(|free| crate::device::apple_sync::usable_space(free, &target.path, &target.manifest)));
     summary["outputSizeEstimated"] = serde_json::json!(profile.is_some());
     let manager = Arc::downgrade(&state.sync_operation_manager);
     let expiry_id=id.clone();
@@ -9325,9 +9327,8 @@ fn apply_manifest_settings_update(
         .synced_items
         .iter()
         .filter(|item| {
-            manifest
-                .media_path(item.media_role)
-                .is_some_and(|folder| !path_in_or_equal(&item.local_path, folder))
+            manifest.media_path(item.media_role).is_some()
+                && !manifest.is_in_place(&item.local_path, item.media_role)
         })
         .collect();
     let tracks_to_remove = moved_items.len();
@@ -9502,6 +9503,7 @@ async fn handle_device_update_manifest(
     state
         .device_manager
         .update_manifest_for_device(device_id, |manifest| {
+            let was_apple = manifest.mode == crate::device::DeviceMode::Apple;
             if let Some((settings, max_size)) = folder_artwork {
                 manifest.folder_artwork = settings;
                 manifest.folder_artwork_max_size = max_size.or(manifest.folder_artwork_max_size);
@@ -9521,6 +9523,11 @@ async fn handle_device_update_manifest(
                 podcast_folder_path,
                 playlist_folder_path,
             );
+            // An iPod has its own folders.
+            if was_apple != (manifest.mode == crate::device::DeviceMode::Apple) {
+                outcome.relocation_required = true;
+                outcome.playlists_to_remove = manifest.playlists.len();
+            }
         })
         .await
         .map_err(|e| {
@@ -9985,7 +9992,9 @@ async fn handle_device_initialize(
     if let Some((_, _, io, _))=state.device_manager.get_sync_target_for_device(&manifest.device_id).await {
         let folder=manifest.media_path(crate::device::MediaRole::Music).unwrap_or("");
         let files=io.list_files(folder).await.map_err(sync_plan_error)?;
-        if files.iter().any(|f|crate::device_music_scan::audio_file(&f.path)) {
+        // An iPod's own files belong to the program that listed them in its database.
+        if manifest.mode != crate::device::DeviceMode::Apple
+            && files.iter().any(|f|crate::device_music_scan::audio_file(&f.path)) {
             let provider=require_provider(state).await?;
             let server=current_server_portable_id(state)?.ok_or_else(||stale_plan_error("No active server"))?;
             let (_,observation)=state.device_manager.get_basket_target(&manifest.device_id).await.ok_or_else(||stale_plan_error("Device disconnected"))?;
@@ -16093,6 +16102,10 @@ mod tests {
             for next in ["rockbox", "apple", "default"] {
                 let before = handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"].clone();
                 let answer = handle_device_update_manifest(&state, Some(json!({"deviceId": device, "mode": next}))).await;
+                if let Ok(answer) = &answer {
+                    let moves = (before == "apple") != (next == "apple");
+                    assert_eq!(answer["relocationRequired"], moves, "{before} to {next}");
+                }
                 if next == "apple" && !apple {
                     assert_eq!(answer.unwrap_err().code, ERR_INVALID_PARAMS, "{case}");
                     check(&before, &case).await;

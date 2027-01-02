@@ -192,7 +192,10 @@ fn the_apple_mode_is_offered_for_ipods_only() {
     for ipod in [true, false] {
         let daemon = with_new_device(false);
         if ipod {
-            daemon.world.devices.lock().unwrap().apples = vec!["p1".into()];
+            let mut devices = daemon.world.devices.lock().unwrap();
+            devices.apples = vec!["p1".into()];
+            let own = profile("system:apple-ipod", "Apple iPod", "system");
+            devices.profiles.push(own);
         }
         let mut harness = library(&daemon);
         open_setup(&mut harness);
@@ -205,9 +208,19 @@ fn the_apple_mode_is_offered_for_ipods_only() {
         let picked = if ipod { "Apple" } else { "Rockbox" };
         harness.click(Role::ListBoxOption, picked);
         assert_eq!(says(&harness, "Rockbox database"), !ipod);
+        let inputs = harness.all(Role::TextInput);
+        let mut inputs = inputs.iter().filter_map(|input| input.name());
+        let folders = inputs.any(|name| name.contains("older"));
+        assert_eq!(folders, !ipod, "an iPod has its own folders");
         harness.click(Role::Button, "Confirm");
         over(&mut harness);
         let sent = daemon.last("device_initialize");
+        let profile = if ipod {
+            "system:apple-ipod"
+        } else {
+            "passthrough"
+        };
+        assert_eq!(sent["transcodingProfileId"], profile);
         assert_eq!(sent["mode"], if ipod { "apple" } else { "rockbox" });
     }
 }

@@ -160,6 +160,7 @@ async fn m4b_audiobookshelf_preview_and_managed_transfer() {
             ("pocketbook-audiobooks", true, false),
             ("android-voice-audiobooks", true, false),
             ("garmin-music", true, false),
+            ("apple-ipod", true, false),
             ("passthrough", true, false),
             ("modern-dap-lossless", false, false),
             ("sony-walkman-aac-flac", false, false),

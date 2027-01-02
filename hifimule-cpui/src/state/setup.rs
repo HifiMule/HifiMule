@@ -16,6 +16,9 @@ pub const ICONS: [(&str, &str); 6] = [
     ("music-note-list", "basket.icon.music_player"),
 ];
 
+/// The daemon's profile for iPods with Apple's own firmware.
+const IPOD: &str = "apple-ipod";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     /// A device that has no settings yet.
@@ -64,6 +67,8 @@ pub struct Form {
     pub rockbox_open: bool,
     /// An iPod: it can be used with Apple's own firmware.
     pub apple: bool,
+    /// The profile for iPods was picked because of the mode.
+    ipod_profile: bool,
     pub profiles: Vec<Profile>,
 }
 
@@ -87,6 +92,7 @@ impl Form {
             originals: false,
             rockbox_open: false,
             apple,
+            ipod_profile: false,
             profiles,
         };
         form.choose(PASSTHROUGH.into());
@@ -143,6 +149,7 @@ impl Form {
             originals: false,
             rockbox_open: false,
             apple: device.is_apple_device,
+            ipod_profile: false,
             profiles,
         }
     }
@@ -166,6 +173,7 @@ impl Form {
     pub fn choose(&mut self, id: String) {
         self.profile = id;
         self.originals = false;
+        self.ipod_profile = false;
         let Some(profile) = profiles::find(&self.profiles, &self.profile) else {
             return;
         };
@@ -236,6 +244,24 @@ impl Form {
             None => self.profiles.insert(0, profile),
         }
         self.choose(id);
+    }
+
+    /// Goes with the mode just picked: an iPod does not play every format, so files are no longer copied as
+    /// they are. A profile picked by hand stays.
+    pub fn follow_mode(&mut self) {
+        let apple = self.values.mode == Mode::Apple;
+        let profile = if apple && self.profile == PASSTHROUGH {
+            profiles::built_in(&self.profiles, IPOD).map(|profile| profile.id.clone())
+        } else if !apple && self.ipod_profile {
+            Some(PASSTHROUGH.into())
+        } else {
+            None
+        };
+        if let Some(profile) = profile {
+            self.profile = profile;
+            self.originals = false;
+            self.ipod_profile = apple;
+        }
     }
 
     pub fn is_ready(&self) -> bool {
@@ -506,6 +532,32 @@ mod tests {
         form.values.mode = Mode::Apple;
         form.choose("system:ipod:2".into());
         assert_eq!(form.values.mode, Mode::Apple, "chosen by hand");
+    }
+
+    #[test]
+    fn the_profile_for_ipods_comes_and_goes_with_the_mode() {
+        let mut form = new();
+        form.values.mode = Mode::Apple;
+        form.follow_mode();
+        assert_eq!(form.profile, PASSTHROUGH, "a daemon without that profile");
+        form.profiles.push(Profile {
+            id: "system:apple-ipod:2".into(),
+            system: true,
+            ..Profile::default()
+        });
+        form.follow_mode();
+        assert_eq!(form.profile, "system:apple-ipod:2");
+        form.values.mode = Mode::Default;
+        form.follow_mode();
+        assert_eq!(form.profile, PASSTHROUGH);
+        // Picked by hand, in either mode.
+        form.choose("system:apple-ipod:2".into());
+        form.follow_mode();
+        assert_eq!(form.profile, "system:apple-ipod:2");
+        form.choose("system:ipod:2".into());
+        form.values.mode = Mode::Apple;
+        form.follow_mode();
+        assert_eq!(form.profile, "system:ipod:2");
     }
 
     #[test]

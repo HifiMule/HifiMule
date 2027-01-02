@@ -63,8 +63,8 @@ pub struct DeviceManifest {
 `mode` says what the player's firmware expects. A manifest written before it existed decodes as `rockbox` when
 `rockbox.enabled` is true, otherwise as `default`; the other Rockbox settings are kept. A stored `mode` always wins, and
 any other value is refused. `device_initialize` and `device.update_manifest` store `mode` and `rockbox.enabled` together:
-either one sent alone changes the other, and `mode` decides when both are sent. Sync does not read `mode` yet: it still
-follows the Rockbox settings, so `apple` syncs as `default` does.
+either one sent alone changes the other, and `mode` decides when both are sent. Sync follows `mode` for `apple`, see below,
+and the Rockbox settings otherwise.
 
 Changing `mode` to `apple` is refused unless the connected device is a recognized Apple one. A stored `apple` on a device
 that is not recognized, for example because its files are damaged, stays in the manifest, but the daemon reports and uses
@@ -84,14 +84,41 @@ once per connection; its result is not stored.
 
 **The library of an iPod.** In `apple` mode, `device/apple_library.rs` reads `iTunesCDB`, or `iTunesDB`, when the device is
 mounted, and again when it is asked for after the file changed. It is kept in memory with the connected device, never in
-the manifest, and nothing is written to the iPod. A library that cannot be read is logged and does not stop the device.
+the manifest. Only a sync writes to the iPod. A library that cannot be read is logged and does not stop the device.
 
 - The structure of the file is checked before `rpodlib` parses it, because `rpodlib` trusts the counts it reads, and leaves
   out what follows a damaged track. A damaged file is refused whole. The limit is 256 MiB.
 - A smart playlist has the tracks that iTunes last stored in it. Its rules are not worked out again: they may name
   playlists that are not on the iPod, and `rpodlib` judges empty fields and orders names differently.
 - On-The-Go playlists come from the `OTGPlaylistInfo` files. A damaged one is logged and left out.
-- Play counts are those of the last sync with iTunes: the iPod's own file is not read yet.
+- Play counts are those last written into the database: what the iPod counted since then is taken over by the next sync
+  that changes the database, and is not shown before.
+
+**Sync to an iPod.** In `apple` mode, files go to `iPod_Control/Music/Fnn/hifimule<12 hexadecimal digits>.<extension>`,
+whatever the folders in the settings, which wait for another mode. The name comes from the server and the item, so a
+repeated transfer replaces its own file. `SyncedItem.local_path` with such a name tells what was synced in this mode.
+`device/apple_sync.rs` then makes the database list these files:
+
+- The database, and whether it can be written for this model, are checked before anything is transferred. A model that
+  needs a signature HifiMule cannot make is refused, as are iPhones and the iPod touch.
+- At the end, also after an error or when cancelled, the database is read again and compared with the manifest. Missing
+  entries are added as not transferred, described, then finalized. Entries whose file HifiMule removed go, also from
+  playlists. An existing entry keeps its plays and rating. If nothing differs, nothing is written.
+- Before the first change, the database is copied to `iTunesDB.before-hifimule` beside it. That copy is never replaced.
+- Each write first saves what it replaces in `iTunes/hifimule-saved` (`device/apple_snapshot.rs`), and removes that folder
+  once the new files are on the disk. If the folder is still there, the last write was cut off: the next sync puts the old
+  files back, unless the new database is complete. A write left unfinished by another program is refused, not guessed at.
+- The space for these copies is kept free, and is not offered to auto-fill.
+- What the iPod noted since the last sync is merged when the database is written: its `Play Counts` file, which becomes
+  `Play Counts.bak`, and On-The-Go playlists, which become ordinary ones named "On-The-Go 1" and so on.
+- Files and entries of other programs are neither changed, adopted, nor proposed for removal.
+- Playlists are entries of the database, not `.m3u` files: in `PlaylistManifestEntry.filename` they are
+  `itunesdb:<16 hexadecimal digits>`, the id in the database. They are left alone when a sync is cancelled.
+- Folder images are not made. Covers inside files are not copied to the iPod's own `ArtworkDB`.
+- When the mode changes, the next sync moves the files, and removes the entries or `.m3u` files of the other mode. The empty
+  file `iTunes/hifimule-listed` says that the database may still hold such entries; it goes once they are removed.
+- Auto-sync compares the database with the manifest when it has nothing to transfer, so that a sync that was cut off
+  before its end is completed.
 
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the

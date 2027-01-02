@@ -51,8 +51,7 @@ impl Profile {
         let mut description = text_of(&entry["description"]).unwrap_or_default();
         // The daemon's own profiles are in English. What someone else wrote is shown as it is.
         if system || id == PASSTHROUGH {
-            let bare = id.strip_prefix("system:").unwrap_or(&id);
-            let bare = bare.split(':').next().unwrap_or(bare);
+            let bare = bare(&id);
             let (named, described) = if bare == PASSTHROUGH {
                 let named = "basket.profile.no_transcoding";
                 (named.to_owned(), format!("{named}_desc"))
@@ -107,6 +106,18 @@ pub fn read_list(list: &Value, text: &Strings) -> Vec<Profile> {
         .collect();
     list.sort_by_key(|profile| profile.system);
     list
+}
+
+/// What the daemon calls a profile of its own, without what makes its id unique.
+fn bare(id: &str) -> &str {
+    let id = id.strip_prefix("system:").unwrap_or(id);
+    id.split(':').next().unwrap_or(id)
+}
+
+/// The daemon's own profile of this name.
+pub fn built_in<'a>(profiles: &'a [Profile], name: &str) -> Option<&'a Profile> {
+    let own = |profile: &&Profile| profile.system && bare(&profile.id) == name;
+    profiles.iter().find(own)
 }
 
 /// The profile a device names, which can be by a name it had before.

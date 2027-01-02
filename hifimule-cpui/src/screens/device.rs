@@ -179,16 +179,17 @@ fn fields(ui: &mut Ui<'_>, form: &mut Form, user: &str, text: &Strings, actions:
     keeping(ui, form, text, actions);
     let over_mtp = matches!(form.purpose, Purpose::Change { over_mtp: true, .. });
     mode(ui, form, over_mtp, text);
-    folders(ui, form, text);
-    let reconcile = text.get("basket.device.reconcile_before_sync");
-    ui.checkbox(&mut form.reconcile, reconcile);
-    hint(ui, &text.get("basket.device.reconcile_hint"));
-    ui.checkbox(&mut form.values.artwork, text.get("basket.device.artwork"));
-    hint(ui, &text.get("basket.device.artwork_hint"));
-    if form.values.artwork {
-        artwork_size(ui, &mut form.values.artwork_size, &SIZES, text);
-    }
+    // An iPod has its own places for everything, and a library of its own.
     if form.values.mode != Mode::Apple {
+        folders(ui, form, text);
+        let reconcile = text.get("basket.device.reconcile_before_sync");
+        ui.checkbox(&mut form.reconcile, reconcile);
+        hint(ui, &text.get("basket.device.reconcile_hint"));
+        ui.checkbox(&mut form.values.artwork, text.get("basket.device.artwork"));
+        hint(ui, &text.get("basket.device.artwork_hint"));
+        if form.values.artwork {
+            artwork_size(ui, &mut form.values.artwork_size, &SIZES, text);
+        }
         let rockbox = &mut form.values.rockbox;
         let open = &mut form.rockbox_open;
         rockbox_fields(ui, rockbox, open, false, over_mtp, text);
@@ -307,7 +308,9 @@ fn mode(ui: &mut Ui<'_>, form: &mut Form, over_mtp: bool, text: &Strings) {
     field.children(|ui| {
         let select = ui.select(&mut form.values.mode, &modes).w_fill();
         let off: &[Mode] = if over_mtp { &[Mode::Rockbox] } else { &[] };
-        select.disabled_options(off);
+        if select.disabled_options(off).changed() {
+            form.follow_mode();
+        }
     });
 }
 
