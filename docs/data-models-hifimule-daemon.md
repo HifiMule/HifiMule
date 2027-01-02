@@ -82,6 +82,9 @@ A device is recognized when it is mounted, not MTP, has an `iPod_Control` folder
 A damaged `SysInfoExtended` is refused even beside a good `SysInfo`. Files over 1 MiB, or with more than 512 lists, are refused. Recognition only reads,
 once per connection; its result is not stored.
 
+At the same moment `device/apple_report.rs` writes what it finds in `iPod_Control` to the log, for bug reports, also when the
+device is not recognized. See [Reporting issues](./reporting-issues.md#ipods-with-apples-software).
+
 **The library of an iPod.** In `apple` mode, `device/apple_library.rs` reads `iTunesCDB`, or `iTunesDB`, when the device is
 mounted, and again when it is asked for after the file changed. It is kept in memory with the connected device, never in
 the manifest. Only a sync writes to the iPod. A library that cannot be read is logged and does not stop the device.

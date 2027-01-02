@@ -3,6 +3,7 @@ mod apple;
 pub(crate) mod apple_covers;
 pub(crate) mod apple_library;
 pub(crate) mod apple_plays;
+mod apple_report;
 mod apple_snapshot;
 pub(crate) mod apple_sync;
 pub mod mtp;
@@ -3305,6 +3306,55 @@ fn get_storage_info(path: &Path) -> Option<StorageInfo> {
     }
 }
 
+/// The name of the file system, for the log.
+#[cfg(target_os = "macos")]
+fn file_system(path: &Path) -> Option<String> {
+    let name = mount_stat(path)?.f_fstypename;
+    let bytes = name.iter().map(|&c| c as u8).take_while(|&c| c != 0);
+    String::from_utf8(bytes.collect()).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn file_system(path: &Path) -> Option<String> {
+    let path = path.canonicalize().ok()?;
+    let mounts = std::fs::read_to_string("/proc/self/mounts").ok()?;
+    let mounts = mounts.lines().filter_map(|line| {
+        let mut fields = line.split(' ');
+        // Spaces in names are written as octal codes.
+        let folder = fields.nth(1)?.replace("\\040", " ");
+        Some((folder, fields.next()?))
+    });
+    mounts
+        .filter(|(folder, _)| path.starts_with(folder))
+        .max_by_key(|(folder, _)| folder.len())
+        .map(|(_, name)| name.to_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn file_system(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    // The function only takes the root of a drive.
+    let root = path.ancestors().last()?;
+    let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut name = [0u16; 64];
+    // SAFETY: both texts end with a zero and live through the call, which is told the size of `name`.
+    let found = unsafe {
+        GetVolumeInformationW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    let end = name.iter().position(|&c| c == 0)?;
+    (found != 0).then(|| String::from_utf16_lossy(&name[..end]))
+}
+
 /// Public helper used by `MscBackend::free_space()`.
 pub fn get_storage_info_free_bytes(path: &std::path::Path) -> anyhow::Result<u64> {
     get_storage_info(path)
@@ -4113,7 +4163,7 @@ fn windows_mounts_from_mask(
 }
 
 #[cfg(target_os = "macos")]
-fn mount_flags(path: &Path) -> Option<u32> {
+fn mount_stat(path: &Path) -> Option<libc::statfs> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -4123,7 +4173,12 @@ fn mount_flags(path: &Path) -> Option<u32> {
         return None;
     }
     // SAFETY: a successful statfs call initialized stat.
-    Some(unsafe { stat.assume_init() }.f_flags)
+    Some(unsafe { stat.assume_init() })
+}
+
+#[cfg(target_os = "macos")]
+fn mount_flags(path: &Path) -> Option<u32> {
+    Some(mount_stat(path)?.f_flags)
 }
 
 #[cfg(target_os = "macos")]

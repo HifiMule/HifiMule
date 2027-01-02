@@ -203,9 +203,9 @@ fn the_apple_mode_is_offered_for_ipods_only() {
         harness.click(Role::ComboBox, "Device mode");
         let offered = harness.all(Role::ListBoxOption);
         let offered: Vec<_> = offered.iter().filter_map(|option| option.name()).collect();
-        let all = ["Standard", "Rockbox", "Apple"];
+        let all = ["Standard", "Rockbox", "Apple (alpha)"];
         assert_eq!(offered, all[..if ipod { 3 } else { 2 }]);
-        let picked = if ipod { "Apple" } else { "Rockbox" };
+        let picked = if ipod { "Apple (alpha)" } else { "Rockbox" };
         harness.click(Role::ListBoxOption, picked);
         assert_eq!(says(&harness, "Rockbox database"), !ipod);
         let inputs = harness.all(Role::TextInput);

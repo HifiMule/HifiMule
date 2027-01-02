@@ -25,6 +25,41 @@ If you explicitly configured `HIFIMULE_APP_DATA_DIR`, look for `daemon.log` in t
 
 If a log is missing, mention that in the issue and include whichever logs are available.
 
+### iPods with Apple's software
+
+Support for these iPods is at the alpha stage, so the details of yours matter. Each time an iPod is connected, `daemon.log` gets a block like this one:
+
+```text
+[iPod] Details for bug reports:
+  HifiMule: 0.24.0 on macos aarch64
+  Model: A147 Video (Black), Video (1st Gen.), 60 GB
+  ModelNumStr: xA147
+  End of the serial number: V9K
+  Board: missing
+  Firmware: 1.62
+  SysInfo: 210 bytes
+  SysInfoExtended: missing
+  Signature: None, FirewireGuid present, HashInfo missing
+  Cover sizes: 2
+  iTunes files: iTunesDB (182644 bytes), Play Counts (2940 bytes)
+  Artwork files: ArtworkDB (48816 bytes)
+  Database: version 0x30, header of 244 bytes, signature 0, not compressed
+  Music folders: 50
+  Storage: msdos, 41.7 GB free of 59.9 GB
+```
+
+Copy the latest block into your issue. It leaves out the serial number, except for its last three characters, which all iPods of one model and color can share, and the FireWire identifier. Around it, the log has lines starting with `[iPod]` or `[Device]` that say what happened next: include them too, after checking them for the name of your iPod and the titles of songs.
+
+Also say:
+
+- What happened on the iPod itself: does it play, does it show the covers, is anything missing?
+- Whether iTunes, Finder or another program has put music on it, and whether you restored it recently.
+- Whether its disk was replaced, for example by an SD card.
+
+**If there is no such block,** HifiMule found no `iPod_Control` folder. Check that the iPod appears as a drive in Finder, Explorer or your file manager. If it does not, say so in the issue, with the model and version shown on the iPod under **Settings → About**. An iPod set up on a Mac may use a format that Windows cannot read.
+
+**If the library of the iPod is damaged,** keep a copy of the folder `iPod_Control/iTunes` before you restore it, and say that you have it. Do not attach it to a public issue: it holds your whole music list.
+
 ### Remove personal information before sharing
 
 **Issues and attachments may be public. Review the logs before posting them.**

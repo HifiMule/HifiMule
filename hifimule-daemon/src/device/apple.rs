@@ -30,7 +30,13 @@ pub(super) async fn recognize(path: &Path, class: &DeviceClass) -> Option<AppleD
         return None;
     }
     let root = path.to_path_buf();
-    let result = tokio::task::spawn_blocking(move || detect_apple_device(&root))
+    let examine = move || {
+        if let Some(report) = super::apple_report::describe(&root) {
+            crate::daemon_log!("{report}");
+        }
+        detect_apple_device(&root)
+    };
+    let result = tokio::task::spawn_blocking(examine)
         .await
         .unwrap_or_else(|error| Err(error.into()));
     match result {
@@ -95,7 +101,7 @@ fn detect_apple_device(root: &Path) -> Result<Option<AppleDeviceInfo>> {
     Ok(Some(AppleDeviceInfo { model }))
 }
 
-fn read_extended(path: &Path) -> Result<SysInfoProperties> {
+pub(super) fn read_extended(path: &Path) -> Result<SysInfoProperties> {
     let xml = String::from_utf8(read_bounded(path)?)?;
     // Comments and odd spacing make the real depth hard to tell, but it cannot exceed the total.
     let lists = xml
@@ -134,7 +140,7 @@ fn check_database(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_bounded(path: &Path) -> Result<Vec<u8>> {
+pub(super) fn read_bounded(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(MAX_FILE_BYTES + 1)
