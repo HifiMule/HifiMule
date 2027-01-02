@@ -4,7 +4,7 @@ baseline_commit: a6e7b0cd
 
 # Story 18.7: Show covers on the iPod
 
-Status: review
+Status: done
 
 ## Story
 

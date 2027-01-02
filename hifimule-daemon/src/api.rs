@@ -917,17 +917,6 @@ impl JellyfinClient {
         bounded_jellyfin_json::<JellyfinItemsResponse>(response).await
     }
 
-    pub async fn report_item_played(
-        &self,
-        url: &str,
-        token: &str,
-        user_id: &str,
-        item_id: &str,
-    ) -> Result<()> {
-        self.report_item_played_at(url, token, user_id, item_id, None)
-            .await
-    }
-
     pub async fn report_item_played_at(
         &self,
         url: &str,

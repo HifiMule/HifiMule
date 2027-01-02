@@ -52,7 +52,9 @@ Its real library and manifest (109 tracks, 24 albums), with empty stand-ins for 
 - With the `ArtworkDB` that another program (iOpenPod) had once left on this iPod, covers are refused and the file stays
   as it is.
 
-NOT VERIFIED: covers on the screen of a real iPod; the speed on one; other models; Windows and Linux.
+VERIFIED BY THE USER on 2027-01-02: covers show on a real iPod (Video, 5th generation) after a sync.
+
+NOT VERIFIED: the speed on a real iPod; other models; Windows and Linux.
 
 ## Rulings
 

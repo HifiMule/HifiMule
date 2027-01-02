@@ -137,6 +137,7 @@ The interface is responsible for:
 - Matches tracks to provider items by artist+title+duration where possible
 - Submits plays through the active provider (`PlayedItems` for Jellyfin, `scrobble` for Subsonic/OpenSubsonic)
 - Deduplicates against `scrobble_history` SQLite table
+- Reports the songs an iPod in `apple` mode counted as played, each once
 
 ### Transcoding
 - Optional per-device transcoding profiles stored in `device-profiles.json`

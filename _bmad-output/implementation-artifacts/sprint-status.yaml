@@ -241,6 +241,6 @@ development_status:
   18-3-detect-apple-devices-and-gate-apple-mode: review
   18-4-read-the-ipod-itunesdb-in-apple-mode: review
   18-5-sync-media-to-the-ipod-through-itunesdb-paths: review
-  18-6-read-playback-info-from-the-ipod-and-report-plays: ready-for-dev
-  18-7-show-covers-on-the-ipod: review
+  18-6-read-playback-info-from-the-ipod-and-report-plays: review
+  18-7-show-covers-on-the-ipod: done
   epic-18-retrospective: optional

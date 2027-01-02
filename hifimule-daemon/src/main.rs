@@ -80,6 +80,7 @@ mod device;
 pub mod device_io;
 mod device_music_scan;
 mod folder_icons;
+mod ipod_plays;
 // Provider catalog models are part of the multi-provider contract, even while
 // the current daemon binary only uses the sync-facing subset.
 #[allow(dead_code)]
@@ -544,31 +545,61 @@ pub fn start_daemon_core(
                             };
                             let auto_sync_enabled = device_mapping.auto_sync_on_connect;
 
-                            // Spawn background scrobbler task
-                            if let Ok((url, token, Some(user_id))) =
-                                api::CredentialManager::get_credentials()
+                            // An iPod counts plays in its own way. They are taken over before a sync can
+                            // remove the songs, which drops `plays_counted`.
+                            let ipod = if device_manager.is_apple_device(&manifest_device_id).await
+                                && scrobble_manifest.mode == device::DeviceMode::Apple
                             {
+                                Some(path.clone())
+                            } else {
+                                None
+                            };
+                            let (plays_counted, plays_are_counted) = tokio::sync::oneshot::channel::<()>();
+
+                            // Spawn background scrobbler task
+                            let credentials = match api::CredentialManager::get_credentials() {
+                                Ok((url, token, Some(user_id))) => Some((url, token, user_id)),
+                                _ => None,
+                            };
+                            if credentials.is_some() || ipod.is_some() {
                                 let db_scrobble = Arc::clone(&db);
                                 let client_scrobble = Arc::clone(&jellyfin_client);
                                 let scrobbler_result_clone = Arc::clone(&last_scrobbler_result);
                                 let scrobble_device_id = manifest_device_id.clone();
                                 let scrobble_manifest = Arc::clone(&scrobble_manifest);
                                 let scrobble_admission = som_events.try_admit_mutation();
+                                let scrobble_operations = Arc::clone(&som_events);
                                 tokio::spawn(async move {
                                     let Some(_scrobble_admission) = scrobble_admission else {
                                         return;
                                     };
-                                    let result = scrobbler::process_device_scrobbles(
-                                        scrobble_device_io,
-                                        scrobble_device_id,
-                                        Some(scrobble_manifest),
-                                        db_scrobble,
-                                        client_scrobble,
-                                        &url,
-                                        &token,
-                                        &user_id,
-                                    )
-                                    .await;
+                                    let on_ipod = match ipod {
+                                        Some(root) => {
+                                            let (db, manifest) = (Arc::clone(&db_scrobble), Arc::clone(&scrobble_manifest));
+                                            Some(ipod_plays::collect_logged(db, root, manifest).await)
+                                        }
+                                        None => None,
+                                    };
+                                    drop(plays_counted);
+                                    let mut result = scrobbler::ScrobblerResult::default();
+                                    if let Some((url, token, user_id)) = credentials {
+                                        result = scrobbler::process_device_scrobbles(
+                                            scrobble_device_io,
+                                            scrobble_device_id.clone(),
+                                            Some(scrobble_manifest),
+                                            Arc::clone(&db_scrobble),
+                                            client_scrobble,
+                                            &url,
+                                            &token,
+                                            &user_id,
+                                        )
+                                        .await;
+                                    }
+                                    if let Some(problems) = on_ipod {
+                                        result.add(ipod_plays::report(&db_scrobble, &scrobble_device_id, problems, || {
+                                            scrobble_operations.try_admit_mutation().is_none()
+                                        }).await);
+                                    }
                                     daemon_log!("[Scrobbler] Result: {:?}", result);
                                     let mut guard = scrobbler_result_clone.write().await;
                                     *guard = Some(result);
@@ -592,6 +623,8 @@ pub fn start_daemon_core(
                                             local_encoding_servers.insert(String::new());
                                         }
                                         tokio::spawn(async move {
+                                            // Fails once they are counted, or when there is nothing to count.
+                                            let _ = plays_are_counted.await;
                                             daemon_log!("[AutoSync] Starting auto-sync via provider");
                                             if let Err(e) = run_auto_sync_via_provider(
                                                 provider, server_id, local_encoding_servers, dm, som, state_tx_sync, device_id,

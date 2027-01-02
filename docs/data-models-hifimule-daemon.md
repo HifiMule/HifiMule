@@ -110,7 +110,7 @@ repeated transfer replaces its own file. `SyncedItem.local_path` with such a nam
   files back, unless the new database is complete. A write left unfinished by another program is refused, not guessed at.
 - The space for these copies is kept free, and is not offered to auto-fill.
 - What the iPod noted since the last sync is merged when the database is written: its `Play Counts` file, which becomes
-  `Play Counts.bak`, and On-The-Go playlists, which become ordinary ones named "On-The-Go 1" and so on.
+  `Play Counts.bak` (`PlayCounts.plist` becomes `PlayCounts.bak`), and On-The-Go playlists, which become ordinary ones named "On-The-Go 1" and so on.
 - Files and entries of other programs are neither changed, adopted, nor proposed for removal.
 - Playlists are entries of the database, not `.m3u` files: in `PlaylistManifestEntry.filename` they are
   `itunesdb:<16 hexadecimal digits>`, the id in the database. They are left alone when a sync is cancelled.
@@ -143,6 +143,25 @@ no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image
 server did not have it any more; absent counts as 512.
 
 **Valid icon values:** `"usb-drive"`, `"phone-fill"`, `"watch"`, `"sd-card"`, `"headphones"`, `"music-note-list"`
+
+**Plays on an iPod.** When a registered iPod in `apple` mode connects, its plays go to the servers (`ipod_plays.rs`):
+
+- An iPod counts plays in `Play Counts`, `iTunesStats` or `PlayCounts.plist`, the first that exists, until a program adds
+  them to the totals in the library. `device/apple_plays.rs` takes the sum of both, which grows by one with each play.
+- What exceeds the number taken over before is new. That number is in the SQLite table `ipod_plays_counted` and, for other
+  computers, in `iTunes/hifimule-plays` (persistent track id → plays). The larger one counts.
+- New plays go into the table `ipod_plays_waiting` in the same transaction, before auto-sync may remove the song. They
+  are sent from there, so plays survive a server that is away; they are tried again when the iPod next connects.
+- A play leaves the queue before it is sent and returns only if the server surely did not count it. When the answer is lost,
+  the play is given up rather than reported twice.
+- A song that fails waits for the next connection, behind the others. One the server does not have is given up after 30
+  connections, because a server without its music disk says the same.
+- Only the last play of a song has a time. Those before are dated one length of the song earlier each.
+- Podcasts and audiobooks are not reported: an iPod counted an episode as played after 25 seconds. Songs of other programs,
+  and of servers this computer does not know, are left alone.
+- A write of the library that was cut off is undone before plays are counted.
+- Unreadable counts are an error in `ScrobblerResult` and the log. They never stop a sync. If a sync then writes the
+  library without them, the total falls below what was taken over, and plays up to the next connection are missed.
 
 ---
 
@@ -565,11 +584,15 @@ Result of a scrobble submission, stored in `AppState.last_scrobbler_result`.
 
 ```rust
 pub struct ScrobblerResult {
-    pub status: String,         // "success" | "partial" | "error" | "none"
-    pub message: String,
-    pub submitted: u32,
-    pub skipped: u32,
-    pub errors: u32,
+    pub total_entries: usize,
+    pub submitted: usize,
+    pub skipped_rating: usize,
+    pub skipped_duplicate: usize,
+    pub unmatched: usize,       // not on the server
+    pub failed: usize,
+    pub errors: Vec<String>,
+    pub device_id: String,
+    pub total_scrobbled: i64,   // from this device, ever
 }
 ```
 

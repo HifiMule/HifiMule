@@ -23,7 +23,13 @@ fn files(itunes: &Path) -> Result<Vec<PathBuf>> {
         let name = entry.file_name();
         let known = name.to_str().is_some_and(|name| {
             let name = name.to_lowercase();
-            let counts = ["itunessd", "play counts", "itunesstats", "itunesshuffle"];
+            let counts = [
+                "itunessd",
+                "play counts",
+                "itunesstats",
+                "itunesshuffle",
+                "playcounts.plist",
+            ];
             DATABASES.iter().any(|known| name == known.to_lowercase())
                 || counts.contains(&&*name)
                 || name.starts_with("otgplaylistinfo")

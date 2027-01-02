@@ -115,9 +115,11 @@ impl Session {
     /// Makes sure that the database can be read and written, before anything is transferred.
     pub fn open(root: &Path, manifest: &DeviceManifest) -> Result<Session> {
         let itunes = itunes(root)?;
+        let library = super::apple_plays::lock();
         let db = snapshot::recover(&itunes, || open(root).is_ok())
             .and_then(|()| load(root))
             .context("The music library of this iPod cannot be used")?;
+        drop(library);
         can_be_written(root, &db.database)
             .context("The music library of this iPod cannot be changed")?;
         let folders = if manifest.mode == DeviceMode::Apple {
@@ -706,6 +708,7 @@ fn set_playlists(
 }
 
 pub(super) fn write(root: &Path, loaded: Loaded) -> Result<()> {
+    let _library = super::apple_plays::lock();
     let Loaded {
         mut database,
         otg,
@@ -746,6 +749,10 @@ pub(super) fn write(root: &Path, loaded: Loaded) -> Result<()> {
         // Nothing was replaced, or only a part: the iPod is still here to put that right.
         snapshot::recover(&itunes, || open(root).is_ok())?;
         return Err(error.into());
+    }
+    // Its plays are in the library now. rpodlib retires the other such files itself.
+    if let Some(counts) = rpodlib::resolve_path(&itunes, ["PlayCounts.plist"]) {
+        std::fs::rename(&counts, counts.with_extension("bak"))?;
     }
     for file in otg.iter().filter(|file| file.exists()) {
         std::fs::remove_file(file)?;

@@ -409,6 +409,26 @@ fn what_was_done_on_the_ipod_is_taken_over_before_tracks_move() {
 }
 
 #[test]
+fn plays_in_a_plist_are_added_to_the_library_once() {
+    let root = ipod(&database());
+    let root = root.path();
+    let (dbid, before) = {
+        let track = &stored(root).tracks[0];
+        (track.dbid as i64, track.play_count)
+    };
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>tracks</key><array><dict><key>persistentID</key><integer>{dbid}</integer><key>playCount</key><integer>4</integer></dict></array></dict></plist>"#
+    );
+    put(root, "iPod_Control/iTunes/PlayCounts.plist", plist.as_bytes());
+    for id in ["one", "two"] {
+        let manifest = manifest(root, vec![item(id, MediaRole::Music)]);
+        assert!(update(root, &manifest, None).written);
+        assert_eq!(stored(root).tracks[0].play_count, before + 4);
+    }
+    assert!(root.join("iPod_Control/iTunes/PlayCounts.bak").exists());
+}
+
+#[test]
 fn a_library_that_needs_an_unknown_signature_is_not_touched() {
     let root = ipod(&database());
     let root = root.path();

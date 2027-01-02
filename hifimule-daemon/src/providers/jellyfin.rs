@@ -907,11 +907,34 @@ impl MediaProvider for JellyfinProvider {
 
     async fn scrobble(&self, request: ScrobbleRequest) -> Result<(), ProviderError> {
         match request.submission {
-            ScrobbleSubmission::Played => self
-                .client
-                .report_item_played(self.url(), self.token(), self.user_id(), &request.song_id)
-                .await
-                .map_err(Self::map_error),
+            ScrobbleSubmission::Played => {
+                let song = &request.song_id;
+                let played_at = request.played_at_unix_seconds;
+                let mut date = played_at.and_then(|at| {
+                    chrono::DateTime::from_timestamp(i64::try_from(at).ok()?, 0)
+                });
+                // Jellyfin only adds a play that has a date, and takes that date for the last play even when
+                // it knows a later one.
+                if date.is_some()
+                    && let Ok(known) = self.get_song(song).await
+                    && let Some(last) = known.last_played_at
+                    && let Ok(last) = chrono::DateTime::parse_from_rfc3339(&last)
+                {
+                    date = date.max(Some(last.to_utc()));
+                }
+                let date =
+                    date.map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                self.client
+                    .report_item_played_at(
+                        self.url(),
+                        self.token(),
+                        self.user_id(),
+                        song,
+                        date.as_deref(),
+                    )
+                    .await
+                    .map_err(Self::map_error)
+            }
             ScrobbleSubmission::Playing => Err(ProviderError::UnsupportedCapability(
                 "Jellyfin now-playing scrobble is not implemented by the existing client"
                     .to_string(),

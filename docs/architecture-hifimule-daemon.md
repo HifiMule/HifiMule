@@ -48,7 +48,7 @@ Mutating methods acquire a `MutationGuard` from `SyncOperationManager` (shutdown
 
 ## Device and sync
 
-`device/mod.rs` defines `DeviceManifest`, `BasketItem`, `SyncedItem`, `MediaRole`, and `DeviceManager`. The manifest at the device root (`.hifimule.json.zst`) is authoritative for MSC; MTP uses the local `manifests/<device_id>.json.zst` cache. `device/manifest_codec.rs` streams typed fields into column arrays compressed in a checksummed Zstd level 9 frame. `device/apple.rs` recognizes iPods through the `rpodlib` submodule when a mounted device connects. In `apple` mode, `device/apple_library.rs` reads its music database, and `device/apple_sync.rs` with `sync/ipod.rs` updates it at the end of a sync, followed by its covers (`device/apple_covers.rs`, see [data models](data-models-hifimule-daemon.md)). `device_music_scan.rs` provides read-only music discovery on connected devices.
+`device/mod.rs` defines `DeviceManifest`, `BasketItem`, `SyncedItem`, `MediaRole`, and `DeviceManager`. The manifest at the device root (`.hifimule.json.zst`) is authoritative for MSC; MTP uses the local `manifests/<device_id>.json.zst` cache. `device/manifest_codec.rs` streams typed fields into column arrays compressed in a checksummed Zstd level 9 frame. `device/apple.rs` recognizes iPods through the `rpodlib` submodule when a mounted device connects. In `apple` mode, `device/apple_library.rs` reads its music database, and `device/apple_sync.rs` with `sync/ipod.rs` updates it at the end of a sync, followed by its covers (`device/apple_covers.rs`, see [data models](data-models-hifimule-daemon.md)). When an iPod connects, `ipod_plays.rs` reports the songs it counted as played. `device_music_scan.rs` provides read-only music discovery on connected devices.
 
 `folder_icons.rs` publishes album artwork as folder icons/thumbnails on mounted devices (KDE `.directory`, Windows `desktop.ini`, macOS `.VolumeIcon.icns`) with symlink-safe path validation and atomic staging.
 
@@ -83,4 +83,4 @@ asked for again. If the server is not connected, the old one is kept and tried a
 
 ## Database
 
-`db.rs` defines the SQLite schema: `devices`, `server_config` (multi-server with portable `server_id`, ABS `provider_library_id/role`), `scrobble_history`, `autofill_history`, `autofill_rotation`, `autofill_pity`, `rockbox_ratings`, and `rockbox_rating_backfills`. Credentials live in a separate encrypted vault (`vault.rs`, ChaCha20-Poly1305 + secrecy).
+`db.rs` defines the SQLite schema: `devices`, `server_config` (multi-server with portable `server_id`, ABS `provider_library_id/role`), `scrobble_history`, `ipod_plays_counted`, `ipod_plays_waiting`, `autofill_history`, `autofill_rotation`, `autofill_pity`, `rockbox_ratings`, and `rockbox_rating_backfills`. Credentials live in a separate encrypted vault (`vault.rs`, ChaCha20-Poly1305 + secrecy).

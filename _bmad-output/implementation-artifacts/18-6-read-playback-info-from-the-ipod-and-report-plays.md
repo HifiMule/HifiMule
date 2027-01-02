@@ -1,10 +1,10 @@
 ---
-baseline_commit: NO_VCS
+baseline_commit: e936cc1d
 ---
 
 # Story 18.6: Read playback info from the iPod and report plays
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -21,9 +21,9 @@ so that my play history stays consistent between the iPod and the server.
 
 ## Tasks / Subtasks
 
-- [ ] Add play-count discovery/merge through rpodlib in apple mode.
-- [ ] Feed merged play/skip deltas into the existing scrobbler submission path (`scrobbler.rs`, FR18/FR19).
-- [ ] Fixture tests: merge priority between Play Counts/iTunesStats/PlayCounts.plist, deduplication of reported plays, corrupt-file handling.
+- [x] Add play-count discovery/merge through rpodlib in apple mode.
+- [x] Feed merged play/skip deltas into the existing scrobbler submission path (`scrobbler.rs`, FR18/FR19).
+- [x] Fixture tests: merge priority between Play Counts/iTunesStats/PlayCounts.plist, deduplication of reported plays, corrupt-file handling.
 
 ## Dev Notes
 

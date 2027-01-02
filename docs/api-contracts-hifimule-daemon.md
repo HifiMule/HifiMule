@@ -776,17 +776,22 @@ Runs auto-fill and returns ranked tracks. With `serverId` and/or `pipeline`, rou
 
 ### `scrobbler_get_last_result`
 
-Returns the result of the most recent scrobble submission.
+Returns the result of the most recent scrobble submission: of a Rockbox log, and of the plays an iPod in `apple` mode
+counted.
 
 **Params:** none  
 **Returns:**
 ```json
 {
-  "status": "success" | "partial" | "error" | "none",
-  "message": string,
+  "totalEntries": number,
   "submitted": number,
-  "skipped": number,
-  "errors": number
+  "skippedRating": number,
+  "skippedDuplicate": number,
+  "unmatched": number,
+  "failed": number,
+  "errors": string[],
+  "deviceId": string,
+  "totalScrobbled": number
 }
 ```
 or `{ "status": "none", "message": "No scrobble submission has been performed yet." }` if no submission has occurred.
