@@ -279,9 +279,9 @@ Have a device profile that works well with your player? [Share your profile](doc
 
 ## Acknowledgements
 
-- [Jellyfin](https://jellyfin.org/) — Free software media server
-- [Navidrome](https://www.navidrome.org/) — Open source music server, Subsonic-compatible
+- [Jellyfin](https://jellyfin.org/) - Free software media server
+- [Navidrome](https://www.navidrome.org/) - Open source music server, Subsonic-compatible
 - [Audiobookshelf](https://audiobookshelf.org/) - Self-hosted audiobook and podcast server
-- [CPUI](https://github.com/DEEIX-AI/cpui) — Native interface toolkit for Rust
-- [Tauri](https://tauri.app/) and [Shoelace](https://shoelace.style/) — Basis of the interface up to 0.23
+- [CPUI](https://github.com/DEEIX-AI/cpui) - Native interface toolkit for Rust
+- [libgpod](https://sourceforge.net/projects/gtkpod/) - The original library to access iPod content.
 - [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) - Breakthrough Method for Agile Ai Driven Development
