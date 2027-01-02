@@ -934,6 +934,28 @@ mod tests {
         assert_eq!(Profile::read(&own, &french).unwrap().name, stock["name"]);
     }
 
+    /// A profile is translated only while the catalog says in English what the daemon says.
+    #[test]
+    fn the_ipod_profiles_are_translated() {
+        let shipped = include_str!("../../../hifimule-daemon/assets/device-profiles.json");
+        let shipped: Value = serde_json::from_str(shipped).unwrap();
+        let stock = shipped["profiles"].as_array().unwrap().iter();
+        let ipods: Vec<_> = stock
+            .filter(|profile| profile["id"].as_str().unwrap().starts_with("apple-ipod"))
+            .collect();
+        assert_eq!(ipods.len(), 3);
+        for profile in ipods {
+            for language in ["fr", "es", "de"] {
+                let read = Profile::read(profile, &Strings::new(language)).unwrap();
+                assert_ne!(
+                    profile["description"], read.description,
+                    "{language} {}",
+                    read.id
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_profile_is_found_by_an_earlier_name() {
         let list = json!([

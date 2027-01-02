@@ -8,9 +8,9 @@
 
 ## Catalog
 
-- **File:** `catalog.json` (~335 KB, 3,902 lines)
+- **File:** `catalog.json` (~349 KB, 4,026 lines)
 - **Languages:** English (`en`, default), French (`fr`), Spanish (`es`), German (`de`)
-- **Keys:** 1,061 flat dot-namespaced keys per language (parity enforced by tests)
+- **Keys:** 1,092 flat dot-namespaced keys per language (parity enforced by tests)
 - **Largest namespaces:** `playback` (316), `basket` (284), `library` (97), `profiles` (57), `device` (54), `playlist` (44), `lifecycle` (28), `login` (25), `repair` (25), `error` (19), `numeric` (16)
 
 ## API

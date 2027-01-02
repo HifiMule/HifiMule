@@ -4,7 +4,7 @@ baseline_commit: NO_VCS
 
 # Story 18.1: Persist device mode in the manifest
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

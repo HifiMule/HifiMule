@@ -4,7 +4,7 @@ baseline_commit: NO_VCS
 
 # Story 18.2: Mode picker in device setup
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

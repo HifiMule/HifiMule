@@ -4,7 +4,7 @@ baseline_commit: e936cc1d
 
 # Story 18.6: Read playback info from the iPod and report plays
 
-Status: review
+Status: done
 
 ## Story
 

@@ -4,7 +4,7 @@ baseline_commit: NO_VCS
 
 # Story 18.4: Read the iPod iTunesDB in apple mode
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

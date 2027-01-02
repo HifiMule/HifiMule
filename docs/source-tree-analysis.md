@@ -64,7 +64,7 @@ hifimule/
 │       └── rpc/                      playback_export, playback_feedback, playback_selection, tests
 ├── hifimule-i18n/                Shared localization crate
 │   ├── Cargo.toml
-│   ├── catalog.json                 4 languages × 1,061 keys (en/fr/es/de)
+│   ├── catalog.json                 4 languages × 1,092 keys (en/fr/es/de)
 │   └── src/lib.rs                  Translation lookup, language normalization, fallback
 ├── hifimule-lifecycle/           Shared process contract
 │   ├── src/lib.rs (~1,600 lines)    Owner/UI locks, descriptor, health, launch tickets, activation

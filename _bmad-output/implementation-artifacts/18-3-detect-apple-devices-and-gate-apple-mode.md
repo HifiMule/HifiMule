@@ -4,7 +4,7 @@ baseline_commit: NO_VCS
 
 # Story 18.3: Detect Apple devices and gate apple mode
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

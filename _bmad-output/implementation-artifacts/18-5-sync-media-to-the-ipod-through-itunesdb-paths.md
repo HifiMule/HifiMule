@@ -4,7 +4,7 @@ baseline_commit: NO_VCS
 
 # Story 18.5: Sync media to the iPod through iTunesDB paths
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

@@ -368,6 +368,18 @@ The five M4B presets are `modern-dap-lossless-m4b`, `rockbox-audiobooks-m4b`, `a
 
 M4B discovery uses the normal audio scanner. Unix/libmtp sends M4B with its M4A audio type. Windows WPD and its Shell fallback already preserve the original filename and accept generic files, so M4B uses that existing transfer path. These transport choices do not certify device indexing or playback. The focused regression command is `node scripts/build-daemon.mjs test -p hifimule-daemon m4b`; the libmtp mapping test additionally requires a Unix build.
 
+Three presets are for iPods with Apple's own software. All keep to stereo, 16-bit and 48 kHz:
+
+| ID | Copies | Converts the rest to |
+| --- | --- | --- |
+| `apple-ipod` | MP3, AAC, Apple Lossless, M4B, WAV | AAC 256 kbps |
+| `apple-ipod-aac-128` | MP3, AAC and M4B up to 128 kbps | AAC 128 kbps |
+| `apple-ipod-lossless` | MP3, AAC, Apple Lossless, M4B | Apple Lossless |
+
+A preset is translated only while `device.profile.<id>.name` and `.description` in the English catalog equal the text in `device-profiles.json`.
+
+A server that does not know the format asked for may send the original (Navidrome does). When the answer is exactly as long as the original, or its type does not suit the profile, the daemon converts the file itself.
+
 If an unchanged player reports every track as **transcoding profile changed**, open
 **Device Settings** on a mass-storage device with **No transcoding** selected. If you know its existing audio
 was copied without conversion, check **These files were copied without transcoding**

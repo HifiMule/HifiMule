@@ -4261,8 +4261,19 @@ async fn execute_plan_sync_buffered(
                     .clone()
                     .or_else(|| response_format.extension.clone())
             } else if profile.is_some() {
+                let fallback_profile = profile.as_ref().filter(|_| producer_encoding_session.is_some())
+                    .and_then(|p| {
+                        crate::transcoding::local::resolve(
+                            &crate::transcoding::local::normalized_for_source(p, add_item.source_audio),
+                        ).ok()
+                    });
+                // Navidrome answers a format it does not know with the original, whose type the
+                // device may play although the file is over its limits.
+                let original_returned = add_item.source_audio.original_size_bytes
+                    .is_some_and(|size| size > 0 && response.content_length() == Some(size));
                 if !response_format.is_empty()
                     && producer_compatibility.output_is_compatible(&response_format)
+                    && !(original_returned && fallback_profile.is_some())
                 {
                     response_format.extension.clone().or_else(|| {
                         profile
@@ -4276,12 +4287,7 @@ async fn execute_plan_sync_buffered(
                     // instead of the requested output format. Fall back to
                     // local encoding when an encoder is available so the track
                     // still reaches the device in the desired format.
-                    let fallback_profile = profile.as_ref().and_then(|p| {
-                        crate::transcoding::local::resolve(
-                            &crate::transcoding::local::normalized_for_source(p, add_item.source_audio),
-                        ).ok()
-                    });
-                    if producer_encoding_session.is_some() && let Some(target) = fallback_profile.as_ref() {
+                    if let Some(target) = fallback_profile.as_ref() {
                         crate::daemon_log!(
                             "[Sync] Server transcode for '{}' returned unconfirmed/incompatible output; falling back to local encoding",
                             add_item.name
@@ -8121,6 +8127,7 @@ pub(crate) mod tests {
             ("modern-dap-lossless-m4b", true), ("rockbox-audiobooks-m4b", true),
             ("audiobooks-m4b-mp3", true), ("pocketbook-audiobooks", true),
             ("android-voice-audiobooks", true), ("garmin-music", true), ("apple-ipod", true),
+            ("apple-ipod-aac-128", true), ("apple-ipod-lossless", true),
             ("modern-dap-lossless", false), ("sony-walkman-aac-flac", false),
             ("rockbox-mp3-320", false), ("rockbox-mp3-192", false),
             ("generic-mp3-player", false), ("car-usb-mp3", false), ("spoken-word-mp3-96", false),
@@ -8158,6 +8165,60 @@ pub(crate) mod tests {
             media.codec = codec.into(); media.container = container.into();
             let profile = &profiles.iter().find(|p| p["id"] == id).unwrap()["deviceProfile"];
             assert_eq!(sync_direct_media_compatible(Some(profile), None, &media, None), allowed, "{id}/{codec}");
+        }
+    }
+
+    fn shipped_preset(id: &str) -> serde_json::Value {
+        let presets: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../assets/device-profiles.json")).unwrap();
+        let profiles = presets["profiles"].as_array().unwrap();
+        let preset = profiles.iter().find(|preset| preset["id"] == id);
+        preset.unwrap_or_else(|| panic!("missing profile {id}"))["deviceProfile"].clone()
+    }
+
+    #[test]
+    fn apple_presets_copy_what_fits_and_convert_the_rest() {
+        use crate::domain::models::SourceAudioProperties;
+        let compact = shipped_preset("apple-ipod-aac-128");
+        let lossless = shipped_preset("apple-ipod-lossless");
+        // Container, codec, kbps, Hz, bits, and whether each of the two copies it.
+        for (container, codec, kbps, rate, bits, in_compact, in_lossless) in [
+            ("mp3", "mp3", 128, 44100, None, true, true),
+            ("mp3", "mp3", 320, 44100, None, false, true),
+            ("m4a", "aac", 128, 44100, None, true, true),
+            ("m4a", "aac", 256, 44100, None, false, true),
+            ("m4b", "aac", 64, 22050, None, true, true),
+            ("m4a", "alac", 900, 44100, Some(16), false, true),
+            ("m4a", "alac", 2500, 96000, Some(24), false, false),
+            ("flac", "flac", 900, 44100, Some(16), false, false),
+            ("wav", "pcm_s16le", 1411, 44100, Some(16), false, false),
+            ("opus", "opus", 96, 48000, None, false, false),
+            ("ogg", "vorbis", 96, 44100, None, false, false),
+        ] {
+            let media = crate::providers::SyncMediaRepresentation {
+                source_audio: SourceAudioProperties {
+                    audio_bitrate_bps: Some(kbps * 1000), channels: Some(2),
+                    sample_rate_hz: Some(rate), bit_depth: bits, ..Default::default()
+                },
+                codec: codec.into(), container: container.into(), book_tags: None,
+                request: crate::providers::PlaybackRequest {
+                    url: reqwest::Url::parse("https://example.invalid/media").unwrap(),
+                    headers: Default::default(), range_supported: true, cleanup: None,
+                    refresh: None, expected_content_type: None,
+                },
+            };
+            for (preset, copies) in [(&compact, in_compact), (&lossless, in_lossless)] {
+                assert_eq!(sync_direct_media_compatible(Some(preset), None, &media, None), copies,
+                    "{} {container}/{codec} {kbps}", preset["Name"]);
+            }
+        }
+        let target = transcode_profile_from_device_profile(&compact).unwrap();
+        assert_eq!((target.audio_codec.as_deref(), target.max_bitrate_kbps), (Some("aac"), Some(128)));
+        let target = transcode_profile_from_device_profile(&lossless).unwrap();
+        assert_eq!(target.audio_codec.as_deref(), Some("alac"));
+        assert!(target.is_lossless());
+        for preset in [compact, lossless] {
+            crate::transcoding::local::validate_profile(&preset).unwrap();
         }
     }
 
@@ -11023,6 +11084,70 @@ pub(crate) mod tests {
             assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::MP3);
             assert_eq!(synced[0].size_bytes, path.metadata().unwrap().len());
             assert!(operation.warnings.is_empty(), "{:?}", operation.warnings);
+        }
+    }
+
+    /// Navidrome sends the original when it does not know the format asked for. Its type may be one
+    /// the device plays, so that only its size tells.
+    #[tokio::test]
+    async fn an_original_sent_in_place_of_a_conversion_is_converted_here() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (fixture, suffix, content_type) in [
+            ("generated-seek-mp3.mp3", "mp3", "audio/mpeg"),
+            ("generated-seek-aac.m4a", "m4a", "audio/mp4"),
+        ] {
+            let audio = std::fs::read(fixtures.join(fixture)).unwrap();
+            let mut server = mockito::Server::new_async().await;
+            let stream = server
+                .mock("GET", "/rest/stream.view")
+                .match_query(mockito::Matcher::UrlEncoded("maxBitRate".into(), "128".into()))
+                .with_header("content-type", content_type)
+                .with_body(&audio)
+                .expect(1)
+                .create_async()
+                .await;
+            let dir = tempfile::tempdir().unwrap();
+            let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
+            let operations = Arc::new(SyncOperationManager::new());
+            let operation = unique_operation_id("op-original-returned");
+            operations.create_operation(operation.clone(), 1).await;
+            let mut item = add_item_with_provider_format(
+                "song", suffix, content_type, audio.len() as u64);
+            item.original_bitrate = Some(320_000);
+            item.source_audio.original_size_bytes = Some(audio.len() as u64);
+            let delta = SyncDelta {
+                provenance_updates: Default::default(),
+                blocked: vec![],
+                adds: vec![item],
+                deletes: vec![],
+                id_changes: vec![],
+                unchanged: 0,
+                playlists: vec![],
+                pity_fired_servers: vec![],
+            };
+            let (synced, errors) = execute_test_provider_sync(
+                &delta,
+                dir.path(),
+                ProviderSyncSource {
+                    local_encoding_servers: HashSet::new(),
+                    provider: subsonic_provider(server.url()),
+                    transcoding_profile: Some(shipped_preset("apple-ipod-aac-128")),
+                    providers_by_server: Default::default(),
+                },
+                Arc::clone(&operations),
+                operation.clone(),
+                manager,
+                device_io,
+            )
+            .await
+            .unwrap();
+            stream.assert_async().await;
+            assert!(errors.is_empty(), "{fixture}: {errors:?}");
+            assert_eq!(synced.len(), 1, "{fixture}");
+            let path = dir.path().join(&synced[0].local_path);
+            assert!(std::fs::read(&path).unwrap() != audio, "{fixture} was copied as it is");
+            let source = hifimule_daemon::source_audio::SourceDecoder::open(&path).unwrap();
+            assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::AAC);
         }
     }
 

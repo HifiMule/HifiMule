@@ -230,7 +230,7 @@ impl Session {
             ),
             (
                 unplayable,
-                "are in a format iPods do not play: choose the profile \"Apple iPod\" for this device",
+                "are in a format iPods do not play: choose an \"Apple iPod\" profile for this device",
             ),
         ] {
             if let Some(first) = names.first() {

@@ -30,7 +30,7 @@ HifiMule is a **monorepo** containing two cooperating runtime processes and two 
 hifimule/
 ├── hifimule-daemon/     Rust backend — Axum JSON-RPC server, device I/O, sync engine, Rockbox tagcache
 ├── hifimule-cpui/       Desktop interface — Rust + CPUI
-├── hifimule-i18n/       Shared translation catalog crate (en/fr/es/de, 1,061 keys)
+├── hifimule-i18n/       Shared translation catalog crate (en/fr/es/de, 1,092 keys)
 └── hifimule-lifecycle/  Shared process ownership and launch contract
 ```
 

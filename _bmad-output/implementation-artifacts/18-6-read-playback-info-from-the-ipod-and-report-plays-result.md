@@ -29,7 +29,9 @@ Rehearsal on a copy of the user's iPod, 2 January 2027: its library, manifest (1
 made-up `Play Counts` with one play each. 100 plays were taken over; none when connected again; none after a sync that
 removed a song and wrote the library; 99 after one more play each. This was before the corrections after the review.
 
-NOT VERIFIED: plays made on a real iPod arriving at a real server; other models; Windows and Linux.
+VERIFIED BY THE USER on 2027-01-02: songs played on a real iPod (Video, 5th generation) show up on the server.
+
+NOT VERIFIED: other models; Windows and Linux.
 
 ## Rulings
 
