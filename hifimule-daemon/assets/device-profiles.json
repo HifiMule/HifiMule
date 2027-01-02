@@ -167,6 +167,133 @@
       }
     },
     {
+      "id": "apple-ipod",
+      "ownership": "system",
+      "name": "Apple iPod",
+      "description": "For iPods with Apple's own software. Passes through MP3, AAC/M4A, Apple Lossless, M4B audiobooks and WAV directly; transcodes FLAC, OGG, Opus and other formats to AAC 256 kbps.",
+      "defaultMusicFolder": "Music",
+      "defaultPlaylistFolder": "Playlists",
+      "deviceProfile": {
+        "Name": "HifiMule-Apple-iPod",
+        "MaxStreamingBitrate": 9216000,
+        "MusicStreamingTranscodingBitrate": 256000,
+        "MaxAudioChannels": 2,
+        "MaxAudioSampleRate": 48000,
+        "MaxAudioBitDepth": 16,
+        "DirectPlayProfiles": [
+          {
+            "Container": "mp3",
+            "Type": "Audio",
+            "AudioCodec": "mp3"
+          },
+          {
+            "Container": "mp4",
+            "Type": "Audio",
+            "AudioCodec": "aac"
+          },
+          {
+            "Container": "m4a",
+            "Type": "Audio",
+            "AudioCodec": "aac"
+          },
+          {
+            "Container": "m4a",
+            "Type": "Audio",
+            "AudioCodec": "alac"
+          },
+          {
+            "Container": "m4b",
+            "Type": "Audio",
+            "AudioCodec": "aac"
+          },
+          {
+            "Container": "wav",
+            "Type": "Audio",
+            "AudioCodec": "pcm_s16le"
+          }
+        ],
+        "TranscodingProfiles": [
+          {
+            "Container": "mp4",
+            "Type": "Audio",
+            "AudioCodec": "aac",
+            "Protocol": "http",
+            "EstimateContentLength": true,
+            "EnableMpegtsM2TsMode": false
+          }
+        ],
+        "CodecProfiles": []
+      }
+    },
+    {
+      "id": "apple-ipod-aac-128",
+      "ownership": "system",
+      "name": "Apple iPod — AAC 128 kbps",
+      "description": "For iPods with Apple's own software and little storage. Copies MP3 and AAC up to 128 kbps, including M4B audiobooks; converts everything else to AAC 128 kbps.",
+      "defaultMusicFolder": "Music",
+      "defaultPlaylistFolder": "Playlists",
+      "deviceProfile": {
+        "Name": "HifiMule-Apple-iPod-AAC-128",
+        "MaxStreamingBitrate": 128000,
+        "MusicStreamingTranscodingBitrate": 128000,
+        "MaxAudioChannels": 2,
+        "MaxAudioSampleRate": 48000,
+        "MaxAudioBitDepth": 16,
+        "DirectPlayProfiles": [
+          { "Container": "mp3", "Type": "Audio", "AudioCodec": "mp3" },
+          { "Container": "mp4", "Type": "Audio", "AudioCodec": "aac" },
+          { "Container": "m4a", "Type": "Audio", "AudioCodec": "aac" },
+          { "Container": "m4b", "Type": "Audio", "AudioCodec": "aac" }
+        ],
+        "TranscodingProfiles": [
+          {
+            "Container": "mp4",
+            "Type": "Audio",
+            "AudioCodec": "aac",
+            "Protocol": "http",
+            "EstimateContentLength": true,
+            "EnableMpegtsM2TsMode": false
+          }
+        ],
+        "CodecProfiles": []
+      }
+    },
+    {
+      "id": "apple-ipod-lossless",
+      "ownership": "system",
+      "name": "Apple iPod — Apple Lossless",
+      "description": "For iPods with Apple's own software and plenty of storage. Copies MP3, AAC, Apple Lossless and M4B audiobooks; converts FLAC, WAV and other formats to Apple Lossless, 16-bit and up to 48 kHz.",
+      "defaultMusicFolder": "Music",
+      "defaultPlaylistFolder": "Playlists",
+      "deviceProfile": {
+        "Name": "HifiMule-Apple-iPod-Lossless",
+        "MaxStreamingBitrate": 9216000,
+        "MusicStreamingTranscodingBitrate": 9216000,
+        "MaxAudioChannels": 2,
+        "MaxAudioSampleRate": 48000,
+        "MaxAudioBitDepth": 16,
+        "DirectPlayProfiles": [
+          { "Container": "mp3", "Type": "Audio", "AudioCodec": "mp3" },
+          { "Container": "mp4", "Type": "Audio", "AudioCodec": "aac" },
+          { "Container": "m4a", "Type": "Audio", "AudioCodec": "aac" },
+          { "Container": "mp4", "Type": "Audio", "AudioCodec": "alac" },
+          { "Container": "m4a", "Type": "Audio", "AudioCodec": "alac" },
+          { "Container": "m4b", "Type": "Audio", "AudioCodec": "aac" }
+        ],
+        "TranscodingProfiles": [
+          {
+            "Container": "mp4",
+            "Type": "Audio",
+            "AudioCodec": "alac",
+            "Protocol": "http",
+            "EstimateContentLength": true,
+            "EnableMpegtsM2TsMode": false
+          }
+        ],
+        "CodecProfiles": []
+      }
+    },
+    {
       "id": "sony-walkman-aac-flac",
       "ownership": "system",
       "name": "Sony Walkman — AAC / FLAC",

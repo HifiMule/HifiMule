@@ -51,8 +51,7 @@ impl Profile {
         let mut description = text_of(&entry["description"]).unwrap_or_default();
         // The daemon's own profiles are in English. What someone else wrote is shown as it is.
         if system || id == PASSTHROUGH {
-            let bare = id.strip_prefix("system:").unwrap_or(&id);
-            let bare = bare.split(':').next().unwrap_or(bare);
+            let bare = bare(&id);
             let (named, described) = if bare == PASSTHROUGH {
                 let named = "basket.profile.no_transcoding";
                 (named.to_owned(), format!("{named}_desc"))
@@ -107,6 +106,18 @@ pub fn read_list(list: &Value, text: &Strings) -> Vec<Profile> {
         .collect();
     list.sort_by_key(|profile| profile.system);
     list
+}
+
+/// What the daemon calls a profile of its own, without what makes its id unique.
+fn bare(id: &str) -> &str {
+    let id = id.strip_prefix("system:").unwrap_or(id);
+    id.split(':').next().unwrap_or(id)
+}
+
+/// The daemon's own profile of this name.
+pub fn built_in<'a>(profiles: &'a [Profile], name: &str) -> Option<&'a Profile> {
+    let own = |profile: &&Profile| profile.system && bare(&profile.id) == name;
+    profiles.iter().find(own)
 }
 
 /// The profile a device names, which can be by a name it had before.
@@ -921,6 +932,28 @@ mod tests {
         let mut own = stock.clone();
         own["ownership"] = "custom".into();
         assert_eq!(Profile::read(&own, &french).unwrap().name, stock["name"]);
+    }
+
+    /// A profile is translated only while the catalog says in English what the daemon says.
+    #[test]
+    fn the_ipod_profiles_are_translated() {
+        let shipped = include_str!("../../../hifimule-daemon/assets/device-profiles.json");
+        let shipped: Value = serde_json::from_str(shipped).unwrap();
+        let stock = shipped["profiles"].as_array().unwrap().iter();
+        let ipods: Vec<_> = stock
+            .filter(|profile| profile["id"].as_str().unwrap().starts_with("apple-ipod"))
+            .collect();
+        assert_eq!(ipods.len(), 3);
+        for profile in ipods {
+            for language in ["fr", "es", "de"] {
+                let read = Profile::read(profile, &Strings::new(language)).unwrap();
+                assert_ne!(
+                    profile["description"], read.description,
+                    "{language} {}",
+                    read.id
+                );
+            }
+        }
     }
 
     #[test]

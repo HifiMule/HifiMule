@@ -1,4 +1,11 @@
 pub(crate) mod manifest_codec;
+mod apple;
+pub(crate) mod apple_covers;
+pub(crate) mod apple_library;
+pub(crate) mod apple_plays;
+mod apple_report;
+mod apple_snapshot;
+pub(crate) mod apple_sync;
 pub mod mtp;
 
 use crate::auto_fill::AutoFillPipeline;
@@ -49,6 +56,26 @@ pub enum MediaRole {
     Music,
     Audiobook,
     Podcast,
+}
+
+/// What the player's firmware expects on the device. A stored manifest without a mode
+/// takes it from `rockbox.enabled` when decoded.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceMode {
+    #[default]
+    Default,
+    Rockbox,
+    Apple,
+}
+
+impl DeviceMode {
+    /// Sync still reads the Rockbox settings, so a mode that is chosen has to set them too.
+    pub fn apply(self, settings: &mut crate::rockbox::Settings) {
+        settings.enabled = self == DeviceMode::Rockbox;
+        // Ratings are read from the database of Rockbox, which Apple's firmware does not keep.
+        settings.import_ratings &= self != DeviceMode::Apple;
+    }
 }
 
 impl MediaRole {
@@ -229,6 +256,8 @@ impl AudiobookExports {
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct DeviceManifest {
     #[serde(default)]
+    pub mode: DeviceMode,
+    #[serde(default)]
     pub rockbox: crate::rockbox::Settings,
     #[serde(default, rename = "folderArtwork")]
     pub folder_artwork: FolderArtwork,
@@ -328,6 +357,30 @@ impl DeviceManifest {
 
     fn has_interrupted_sync_evidence(&self) -> bool {
         self.dirty || !self.pending_item_ids.is_empty()
+    }
+
+    /// The Rockbox switch and the mode must be stored together: once a mode is written,
+    /// decoding no longer looks at the switch.
+    pub fn set_rockbox(&mut self, settings: crate::rockbox::Settings) {
+        if settings.enabled {
+            self.mode = DeviceMode::Rockbox;
+        } else if self.mode == DeviceMode::Rockbox {
+            self.mode = DeviceMode::Default;
+        }
+        self.rockbox = settings;
+    }
+
+    fn mode_without_apple(&self) -> DeviceMode {
+        if self.rockbox.enabled {
+            DeviceMode::Rockbox
+        } else {
+            DeviceMode::Default
+        }
+    }
+
+    /// An iPod shows no images from folders.
+    pub fn keeps_folder_artwork(&self) -> bool {
+        self.folder_artwork.enabled && self.mode != DeviceMode::Apple
     }
 
     /// The largest side of `folder.jpg`.
@@ -436,6 +489,9 @@ impl DeviceManifest {
     pub fn recovery_scan_roots(&self) -> Vec<String> {
         let mut roots: std::collections::BTreeSet<String> =
             self.managed_paths.iter().cloned().collect();
+        if self.mode == DeviceMode::Apple {
+            roots.insert(apple_sync::MUSIC.to_string());
+        }
         roots.extend(self.audiobook_path.iter().cloned());
         roots.extend(self.podcast_path.iter().cloned());
         roots.extend(self.resolved_playlist_path().map(str::to_string));
@@ -473,6 +529,7 @@ impl DeviceManifest {
             reconcile_before_sync: self.reconcile_before_sync,
             folder_artwork: self.folder_artwork.clone(),
             folder_artwork_max_size: self.folder_artwork_max_size,
+            mode: self.mode,
             rockbox: self.rockbox.clone(),
             last_sync_at: self.last_sync_at,
             auto_fill: self.auto_fill.clone(),
@@ -497,13 +554,18 @@ impl DeviceManifest {
             })
     }
     /// Device-relative music folder. Setup stores no managed path when the user
-    /// chose the entire device, so that case is the device root (`""`).
+    /// chose the entire device, so that case is the device root (`""`). In apple mode everything is where
+    /// the iPod looks for it, and the folders of the settings wait for another mode.
     pub fn music_folder(&self) -> &str {
+        if self.mode == DeviceMode::Apple {
+            return apple_sync::MUSIC;
+        }
         self.managed_paths.first().map_or("", String::as_str)
     }
 
     pub fn media_path(&self, role: MediaRole) -> Option<&str> {
         let override_path = match role {
+            _ if self.mode == DeviceMode::Apple => None,
             MediaRole::Music => None,
             MediaRole::Audiobook => self.audiobook_path.as_deref(),
             MediaRole::Podcast => self.podcast_path.as_deref(),
@@ -511,6 +573,14 @@ impl DeviceManifest {
         override_path
             .filter(|path| !path.trim().is_empty())
             .or_else(|| Some(self.music_folder()))
+    }
+
+    /// Whether a file is where the mode and the settings want it. A file named for an iPod belongs nowhere
+    /// else, even when the whole device is the music folder.
+    pub fn is_in_place(&self, path: &str, role: MediaRole) -> bool {
+        let folder = self.media_path(role).unwrap_or_default();
+        crate::sync::device_path_in_or_equal(path, folder)
+            && (self.mode == DeviceMode::Apple || !apple_sync::is_ours(path))
     }
 
     pub fn media_paths(&self) -> Vec<&str> {
@@ -934,12 +1004,44 @@ fn device_class_from_path(path: &Path) -> DeviceClass {
     }
 }
 
+/// Reads the music library of an iPod, and says in the log what came of it.
+async fn read_apple_library(path: &Path) -> Result<Arc<apple_library::AppleLibrary>> {
+    let root = path.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || apple_library::read(&root))
+        .await
+        .unwrap_or_else(|error| Err(error.into()))
+        .context("The music library of this iPod cannot be read");
+    match &result {
+        Ok(library) => daemon_log!(
+            "[Device] Music library read at {:?}: {} tracks, {} playlists",
+            path,
+            library.tracks.len(),
+            library.playlists.len()
+        ),
+        Err(error) => daemon_log!("[Device] {:?}: {:#}", path, error),
+    }
+    result.map(Arc::new)
+}
+
 /// Bundles the in-memory manifest with its IO backend for a connected device.
 pub struct ConnectedDevice {
     pub manifest: DeviceManifest,
     pub device_io: std::sync::Arc<dyn crate::device_io::DeviceIO>,
     pub device_class: DeviceClass,
+    pub apple: Option<apple::AppleDeviceInfo>,
+    /// What an iPod in apple mode held when it was last read.
+    library: Option<Arc<apple_library::AppleLibrary>>,
     observation_token: u64,
+}
+
+impl ConnectedDevice {
+    /// The mode to work in. A stored `apple` stays in the manifest, for when the device is recognized again.
+    fn mode(&self) -> DeviceMode {
+        match self.manifest.mode {
+            DeviceMode::Apple if self.apple.is_none() => self.manifest.mode_without_apple(),
+            mode => mode,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -996,6 +1098,7 @@ pub struct UnrecognizedDeviceState {
     pub path: PathBuf,
     pub io: std::sync::Arc<dyn crate::device_io::DeviceIO>,
     pub friendly_name: Option<String>,
+    pub apple: Option<apple::AppleDeviceInfo>,
     pub observation_token: u64,
 }
 
@@ -1259,6 +1362,20 @@ impl DeviceManager {
             }
         }
         let device_class = device_class_from_path(&path);
+        let apple = apple::recognize(&path, &device_class).await;
+        if manifest.mode == DeviceMode::Apple && apple.is_none() {
+            daemon_log!(
+                "[Device] {:?} is set to apple mode but is not a recognized Apple device; using {:?} instead",
+                path,
+                manifest.mode_without_apple()
+            );
+        }
+        // A library that cannot be read does not keep the device from being used: it is read again when asked for.
+        let library = if manifest.mode == DeviceMode::Apple && apple.is_some() {
+            read_apple_library(&path).await.ok()
+        } else {
+            None
+        };
 
         // Story 2.13: reconcile manifest server_id tags (2.11 machine-local UUID or
         // pre-2.11 composite) onto the deterministic portable id, so a device synced
@@ -1325,6 +1442,8 @@ impl DeviceManager {
                 manifest: dirty_manifest.clone(),
                 device_io: std::sync::Arc::clone(&device_io),
                 device_class: device_class.clone(),
+                apple: apple.clone(),
+                library: library.clone(),
                 observation_token,
             };
             {
@@ -1369,6 +1488,8 @@ impl DeviceManager {
             manifest: manifest.clone(),
             device_io,
             device_class,
+            apple,
+            library,
             observation_token,
         };
         {
@@ -1430,6 +1551,7 @@ impl DeviceManager {
         friendly_name: Option<String>,
     ) -> crate::DaemonState {
         let path_str = path.to_string_lossy().to_string();
+        let apple = apple::recognize(&path, &device_class_from_path(&path)).await;
         let observed = self
             .state
             .read()
@@ -1482,6 +1604,7 @@ impl DeviceManager {
                     path: path.clone(),
                     io: device_io,
                     friendly_name,
+                    apple,
                     observation_token,
                 },
             );
@@ -1511,6 +1634,7 @@ impl DeviceManager {
             path: pending.path.clone(),
             io: std::sync::Arc::clone(&pending.io),
             friendly_name: pending.friendly_name.clone(),
+            apple: pending.apple.clone(),
             observation_token: pending.observation_token,
         })
     }
@@ -1527,6 +1651,7 @@ impl DeviceManager {
                 path: entry.path.clone(),
                 io: std::sync::Arc::clone(&entry.io),
                 friendly_name: entry.friendly_name.clone(),
+                apple: entry.apple.clone(),
                 observation_token: entry.observation_token,
             })
             .collect();
@@ -1790,7 +1915,7 @@ impl DeviceManager {
         include_manifest: bool,
     ) -> (
         Option<serde_json::Value>,
-        Vec<(PathBuf, DeviceManifest, DeviceClass)>,
+        Vec<(PathBuf, DeviceManifest, DeviceClass, Option<apple::AppleDeviceInfo>)>,
         Option<PathBuf>,
     ) {
         let state = self.state.read().await;
@@ -1800,14 +1925,17 @@ impl DeviceManager {
             .and_then(|path| state.connected_devices.get(path))
             .map(|connected| {
                 if include_manifest {
-                    return serde_json::to_value(&connected.manifest)
+                    let mut manifest = serde_json::to_value(&connected.manifest)
                         .expect("manifest serialization");
+                    manifest["mode"] = serde_json::json!(connected.mode());
+                    return manifest;
                 }
                 let manifest = &connected.manifest;
                 let (selected, autofill) = manifest.synced_byte_totals();
                 let mut metadata = serde_json::to_value(manifest.polling_metadata())
                     .expect("metadata serialization");
                 let object = metadata.as_object_mut().unwrap();
+                object.insert("mode".into(), serde_json::json!(connected.mode()));
                 for field in [
                     "synced_items",
                     "pending_item_ids",
@@ -1832,10 +1960,13 @@ impl DeviceManager {
             .connected_devices
             .iter()
             .map(|(path, device)| {
+                let mut manifest = device.manifest.polling_metadata();
+                manifest.mode = device.mode();
                 (
                     path.clone(),
-                    device.manifest.polling_metadata(),
+                    manifest,
                     device.device_class.clone(),
+                    device.apple.clone(),
                 )
             })
             .collect();
@@ -1884,6 +2015,43 @@ impl DeviceManager {
                 )
             })
         })
+    }
+
+    pub async fn is_apple_device(&self, device_id: &str) -> bool {
+        let state = self.state.read().await;
+        let mut devices = state.connected_devices.values();
+        devices.any(|device| device.manifest.device_id == device_id && device.apple.is_some())
+    }
+
+    /// The tracks and playlists of an iPod, read again when its database was replaced. `None` when no device
+    /// with this id is connected in apple mode.
+    pub async fn apple_library(&self, device_id: &str) -> Option<Result<Arc<apple_library::AppleLibrary>>> {
+        let (path, known, observation_token) = {
+            let state = self.state.read().await;
+            let (path, device) = state
+                .connected_devices
+                .iter()
+                .find(|(_, device)| device.manifest.device_id == device_id)?;
+            if device.mode() != DeviceMode::Apple {
+                return None;
+            }
+            (path.clone(), device.library.clone(), device.observation_token)
+        };
+        if let Some(library) = known {
+            let root = path.clone();
+            let current = tokio::task::spawn_blocking(move || library.is_current(&root).then_some(library));
+            if let Ok(Some(library)) = current.await {
+                return Some(Ok(library));
+            }
+        }
+        let library = read_apple_library(&path).await;
+        let mut state = self.state.write().await;
+        if let Some(device) = state.connected_devices.get_mut(&path)
+            && device.observation_token == observation_token
+        {
+            device.library = library.as_ref().ok().cloned();
+        }
+        Some(library)
     }
 
     pub async fn select_playback(&self) {
@@ -2193,7 +2361,16 @@ impl DeviceManager {
         }
         let observation_token = connected.observation_token;
         let mut previous_manifest = connected.manifest.clone();
-        if let Err(error) = mutation(&mut connected.manifest) {
+        let changed = mutation(&mut connected.manifest).and_then(|()| {
+            anyhow::ensure!(
+                connected.manifest.mode != DeviceMode::Apple
+                    || previous_manifest.mode == DeviceMode::Apple
+                    || connected.apple.is_some(),
+                "apple mode needs a recognized Apple device"
+            );
+            Ok(())
+        });
+        if let Err(error) = changed {
             connected.manifest = previous_manifest;
             return Err(error);
         }
@@ -2402,6 +2579,7 @@ impl DeviceManager {
                     path: pending.path.clone(),
                     io: std::sync::Arc::clone(&pending.io),
                     friendly_name: pending.friendly_name.clone(),
+                    apple: pending.apple.clone(),
                     observation_token: pending.observation_token,
                 },
                 initialization,
@@ -2433,6 +2611,7 @@ impl DeviceManager {
         let observation_token = pending.observation_token;
         let device_root = pending.path;
         let device_io = pending.io;
+        let apple = pending.apple;
         let device_class = device_class_from_path(&device_root);
         let device_path = device_root.to_string_lossy().to_string();
 
@@ -2520,6 +2699,7 @@ impl DeviceManager {
         }
 
         let manifest = DeviceManifest {
+            mode: Default::default(),
             device_id,
             name: Some(name).filter(|s| !s.is_empty()),
             icon,
@@ -2608,6 +2788,8 @@ impl DeviceManager {
                     manifest: manifest.clone(),
                     device_class,
                     device_io,
+                    apple,
+                    library: None,
                     observation_token,
                 },
             );
@@ -2847,6 +3029,8 @@ impl DeviceManager {
         let orphaned: Vec<DiscrepancyItem> = on_disk_files
             .iter()
             .filter(|path| !manifest_paths.contains(path.as_str()))
+            // The other files of an iPod belong to the program that listed them in its database.
+            .filter(|path| manifest.mode != DeviceMode::Apple || apple_sync::is_ours(path))
             // Only music can be relinked; leave out photos, trash and system files.
             .filter(|path| {
                 !whole_device
@@ -3120,6 +3304,55 @@ fn get_storage_info(path: &Path) -> Option<StorageInfo> {
     } else {
         None
     }
+}
+
+/// The name of the file system, for the log.
+#[cfg(target_os = "macos")]
+fn file_system(path: &Path) -> Option<String> {
+    let name = mount_stat(path)?.f_fstypename;
+    let bytes = name.iter().map(|&c| c as u8).take_while(|&c| c != 0);
+    String::from_utf8(bytes.collect()).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn file_system(path: &Path) -> Option<String> {
+    let path = path.canonicalize().ok()?;
+    let mounts = std::fs::read_to_string("/proc/self/mounts").ok()?;
+    let mounts = mounts.lines().filter_map(|line| {
+        let mut fields = line.split(' ');
+        // Spaces in names are written as octal codes.
+        let folder = fields.nth(1)?.replace("\\040", " ");
+        Some((folder, fields.next()?))
+    });
+    mounts
+        .filter(|(folder, _)| path.starts_with(folder))
+        .max_by_key(|(folder, _)| folder.len())
+        .map(|(_, name)| name.to_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn file_system(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    // The function only takes the root of a drive.
+    let root = path.ancestors().last()?;
+    let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut name = [0u16; 64];
+    // SAFETY: both texts end with a zero and live through the call, which is told the size of `name`.
+    let found = unsafe {
+        GetVolumeInformationW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    let end = name.iter().position(|&c| c == 0)?;
+    (found != 0).then(|| String::from_utf16_lossy(&name[..end]))
 }
 
 /// Public helper used by `MscBackend::free_space()`.
@@ -3930,7 +4163,7 @@ fn windows_mounts_from_mask(
 }
 
 #[cfg(target_os = "macos")]
-fn mount_flags(path: &Path) -> Option<u32> {
+fn mount_stat(path: &Path) -> Option<libc::statfs> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -3940,7 +4173,12 @@ fn mount_flags(path: &Path) -> Option<u32> {
         return None;
     }
     // SAFETY: a successful statfs call initialized stat.
-    Some(unsafe { stat.assume_init() }.f_flags)
+    Some(unsafe { stat.assume_init() })
+}
+
+#[cfg(target_os = "macos")]
+fn mount_flags(path: &Path) -> Option<u32> {
+    Some(mount_stat(path)?.f_flags)
 }
 
 #[cfg(target_os = "macos")]

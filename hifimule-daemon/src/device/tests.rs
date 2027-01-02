@@ -521,6 +521,88 @@ fn compressed_codec_rejects_bad_version_count_types_checksum_truncation_and_extr
     assert!(manifest_codec::decode(&unchecked).is_err());
 }
 
+/// Re-encodes `manifest` after editing its stored metadata, as another version would have written it.
+fn stored_frame(
+    manifest: &DeviceManifest,
+    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+) -> Vec<u8> {
+    let raw = zstd::stream::decode_all(manifest_codec::encode(manifest).unwrap().as_slice()).unwrap();
+    let mut wrapper: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    edit(wrapper["manifest"].as_object_mut().unwrap());
+    let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 9).unwrap();
+    encoder.include_checksum(true).unwrap();
+    serde_json::to_writer(&mut encoder, &wrapper).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn manifests_without_a_mode_take_it_from_the_rockbox_switch() {
+    for (enabled, import_ratings, expected) in [
+        (false, false, DeviceMode::Default),
+        (false, true, DeviceMode::Default),
+        (true, false, DeviceMode::Rockbox),
+        (true, true, DeviceMode::Rockbox),
+    ] {
+        let mut manifest = full_field_codec_manifest();
+        manifest.rockbox = crate::rockbox::Settings {
+            enabled,
+            import_ratings,
+            format: "3.15".into(),
+            path_prefix: "/<HDD0>".into(),
+        };
+        let legacy = stored_frame(&manifest, |metadata| {
+            assert!(metadata.remove("mode").is_some());
+        });
+        let decoded = manifest_codec::decode(&legacy).unwrap();
+        assert_eq!(decoded.mode, expected, "enabled={enabled}");
+        assert_eq!(decoded.rockbox, manifest.rockbox);
+        assert_eq!(decoded.synced_items, manifest.synced_items);
+    }
+    let without_rockbox = stored_frame(&make_manifest("older", "Older"), |metadata| {
+        metadata.remove("mode");
+        metadata.remove("rockbox");
+    });
+    assert_eq!(
+        manifest_codec::decode(&without_rockbox).unwrap().mode,
+        DeviceMode::Default
+    );
+}
+
+#[test]
+fn a_stored_mode_round_trips_and_wins_over_the_rockbox_switch() {
+    for (mode, name) in [
+        (DeviceMode::Default, "default"),
+        (DeviceMode::Rockbox, "rockbox"),
+        (DeviceMode::Apple, "apple"),
+    ] {
+        for enabled in [false, true] {
+            let mut manifest = make_manifest("mode", "Mode");
+            manifest.mode = mode;
+            manifest.rockbox.enabled = enabled;
+            let bytes = stored_frame(&manifest, |metadata| assert_eq!(metadata["mode"], name));
+            assert_eq!(manifest_codec::decode(&bytes).unwrap().mode, mode);
+        }
+    }
+}
+
+/// `apple` on a device that is not one is refused by the device manager: the codec cannot know.
+#[test]
+fn unknown_modes_are_refused() {
+    for mode in [
+        serde_json::json!("ipod"),
+        serde_json::json!("Apple"),
+        serde_json::json!(""),
+        serde_json::json!(1),
+        serde_json::Value::Null,
+    ] {
+        let bytes = stored_frame(&make_manifest("mode", "Mode"), |metadata| {
+            metadata.insert("mode".into(), mode.clone());
+            metadata["rockbox"]["enabled"] = true.into();
+        });
+        assert!(manifest_codec::decode(&bytes).is_err(), "{mode}");
+    }
+}
+
 #[test]
 #[ignore = "Explicit release-mode benchmark and regeneration of inspector fixtures"]
 fn manifest_codec_benchmark_and_rust_fixtures() {

@@ -7,7 +7,8 @@ Device settings and the profile editor include a **Rockbox database** section.
 Both options start disabled. Profile defaults apply during device setup; they do
 not replace preferences on an existing device.
 
-- **Maintain database after sync** creates or updates the Rockbox tagcache after
+- **Maintain database after sync** is a switch in profiles only. For a device, choosing **Rockbox** as its
+  **Device mode** turns it on, and another mode turns it off. It creates or updates the Rockbox tagcache after
   successful manual or automatic media synchronization. It also works when no
   audio transfers are needed. A new database contains successfully synchronized
   HifiMule-managed audio. Existing indexed tracks outside HifiMule's ownership

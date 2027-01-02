@@ -47,10 +47,11 @@ hifimule/
 │       ├── playback/ (~30 modules)   Session, decoder, outputs, book progress, native controls, snapshots
 │       ├── auto_fill/                mod.rs, fetch.rs, pipeline.rs (configurable pipeline engine)
 │       ├── scrobbler.rs              Rockbox .scrobbler.log parser, provider submission
+│       ├── ipod_plays.rs             Queue of plays counted by iPods, provider submission
 │       ├── transcoding.rs + transcoding/local.rs  Device profiles + FFmpeg local transcode
 │       ├── folder_icons.rs           Folder artwork publisher (KDE/Windows/macOS)
 │       ├── device_music_scan.rs      Read-only device music discovery
-│       ├── device/                   DeviceManifest, DeviceManager, MTP (mtp.rs), manifest_codec.rs
+│       ├── device/                   DeviceManifest, DeviceManager, MTP (mtp.rs), iPod recognition (apple.rs), iPod library (apple_library.rs reads, apple_sync.rs writes, apple_covers.rs adds covers, apple_plays.rs reads plays, apple_snapshot.rs undoes a cut-off write), manifest_codec.rs
 │       ├── device_io.rs              DeviceIO trait, MSC/MTP backends
 │       ├── domain/models.rs          Provider-neutral DTOs
 │       ├── providers/                MediaProvider trait + jellyfin/subsonic/audiobookshelf adapters
@@ -63,7 +64,7 @@ hifimule/
 │       └── rpc/                      playback_export, playback_feedback, playback_selection, tests
 ├── hifimule-i18n/                Shared localization crate
 │   ├── Cargo.toml
-│   ├── catalog.json                 4 languages × 1,061 keys (en/fr/es/de)
+│   ├── catalog.json                 4 languages × 1,092 keys (en/fr/es/de)
 │   └── src/lib.rs                  Translation lookup, language normalization, fallback
 ├── hifimule-lifecycle/           Shared process contract
 │   ├── src/lib.rs (~1,600 lines)    Owner/UI locks, descriptor, health, launch tickets, activation

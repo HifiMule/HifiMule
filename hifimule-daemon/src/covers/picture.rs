@@ -23,6 +23,14 @@ pub fn reduce(bytes: &[u8], max: u32) -> Result<Option<Vec<u8>>> {
 
 /// Always a JPEG, at most `max` on each side. Never enlarges.
 pub fn jpeg(bytes: &[u8], max: u32) -> Result<Vec<u8>> {
+    let rgb = rgb(bytes, max)?;
+    let mut output = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, 85).encode_image(&rgb)?;
+    Ok(output)
+}
+
+/// The pixels, at most `max` on each side, on white. Never enlarges.
+pub fn rgb(bytes: &[u8], max: u32) -> Result<image::RgbImage> {
     dimensions(bytes)?;
     let _one = DECODING
         .lock()
@@ -36,16 +44,13 @@ pub fn jpeg(bytes: &[u8], max: u32) -> Result<Vec<u8>> {
     // The new picture does not say how it is to be turned.
     small.apply_orientation(orientation);
     let rgba = small.to_rgba8();
-    let rgb = image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+    Ok(image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
         let p = rgba.get_pixel(x, y);
         let alpha = u32::from(p[3]);
         image::Rgb(
             [0, 1, 2].map(|i| ((u32::from(p[i]) * alpha + 255 * (255 - alpha) + 127) / 255) as u8),
         )
-    });
-    let mut output = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, 85).encode_image(&rgb)?;
-    Ok(output)
+    }))
 }
 
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>> {

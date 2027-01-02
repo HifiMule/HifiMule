@@ -1,4 +1,5 @@
 pub(crate) mod artwork;
+mod ipod;
 mod covers;
 pub(crate) mod audiobook;
 use anyhow::{Context, Result};
@@ -9,6 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use crate::device::apple_sync;
 
 pub(crate) mod protection;
 use tokio::io::AsyncWriteExt;
@@ -1315,6 +1317,24 @@ pub struct PathConstructionResult {
     pub original_name: Option<String>,
 }
 
+/// As [`construct_desired_file_path`], or where an iPod with that many folders looks for it.
+fn construct_destination(
+    ipod_folders: Option<usize>,
+    managed_path: &Path,
+    item: &SyncAddItem,
+    extension_override: Option<&str>,
+) -> Result<PathConstructionResult> {
+    let Some(folders) = ipod_folders else {
+        return construct_desired_file_path(managed_path, item, extension_override);
+    };
+    let extension = extension_override.or(item.provider_suffix.as_deref()).unwrap_or("mp3");
+    let identity = (&item.server_id, &item.jellyfin_id);
+    Ok(PathConstructionResult {
+        path: managed_path.join(apple_sync::file_name(folders, &identity, extension)),
+        original_name: None,
+    })
+}
+
 fn construct_desired_file_path(
     managed_path: &Path,
     item: &SyncAddItem,
@@ -1721,8 +1741,7 @@ pub fn planned_selection_size(items: &[DesiredItem], manifest: &DeviceManifest, 
     if !manifest.needs_transcoding_profile_rewrite() {
         for old in &manifest.synced_items {
             if !owners.contains_key(old.jellyfin_id.as_str())
-                && device_path_in_or_equal(&old.local_path,
-                    &manifest.media_path(old.media_role).map(normalized_device_folder).unwrap_or_default()) {
+                && manifest.is_in_place(&old.local_path, old.media_role) {
                 rekeys.entry(metadata_key(&old.name, &old.album, &old.artist)).or_default().push(old);
             }
         }
@@ -1739,8 +1758,7 @@ pub fn planned_selection_size(items: &[DesiredItem], manifest: &DeviceManifest, 
                 if let Some(item) = measured
                     && item.media_role == i.media_role
                     && bitrate_stale_reason(i.original_bitrate, item.original_bitrate).is_none()
-                    && device_path_in_or_equal(&item.local_path,
-                        &manifest.media_path(i.media_role).map(normalized_device_folder).unwrap_or_default()) {
+                    && manifest.is_in_place(&item.local_path, i.media_role) {
                     return OutputSizeEstimate::exact(item.size_bytes);
                 }
             }
@@ -2478,7 +2496,8 @@ async fn inspect_sync_destination(
     let exists = io.file_length(rel_path).await
         .with_context(|| format!("Failed to inspect destination '{rel_path}'"))?.is_some();
     let untracked = exists && !owned.contains(&normalized_device_folder(rel_path));
-    anyhow::ensure!(!untracked || is_music,
+    // A name made for one item can only hold what an interrupted transfer of it left.
+    anyhow::ensure!(!untracked || is_music || apple_sync::is_ours(rel_path),
         "Destination exists outside manifest ownership for this media type; file preserved");
     Ok(untracked)
 }
@@ -2512,7 +2531,7 @@ fn validate_device_relative_folder(path: &str) -> std::result::Result<String, St
     Ok(normalized)
 }
 
-fn device_path_in_or_equal(path: &str, folder: &str) -> bool {
+pub(crate) fn device_path_in_or_equal(path: &str, folder: &str) -> bool {
     let path = normalized_device_folder(path);
     let folder = normalized_device_folder(folder);
     if folder.is_empty() {
@@ -2618,7 +2637,11 @@ pub fn destructive_cleanup_count(delta: &SyncDelta, manifest: &DeviceManifest) -
         .collect();
     let mut playlist_cleanup_paths = HashSet::new();
 
+    let on_ipod = manifest.mode == crate::device::DeviceMode::Apple;
     for entry in &manifest.playlists {
+        // In the database of the iPod there is no file to replace.
+        if on_ipod && active_ids.contains(entry.jellyfin_id.as_str())
+            && apple_sync::recorded_playlist(&entry.filename).is_some() { continue; }
         let old_path = playlist_manifest_rel_path(&entry.filename, &playlist_subfolder);
         if !active_ids.contains(entry.jellyfin_id.as_str()) {
             playlist_cleanup_paths.insert(old_path);
@@ -3021,6 +3044,7 @@ impl MusicDestinations {
             let path = device.join(&assigned);
             if validate_device_relative_path(&assigned).is_ok()
                 && path.starts_with(root)
+                && apple_sync::is_ours(&assigned) == apple_sync::is_ours(&candidate.path.strip_prefix(device).unwrap_or(root).to_string_lossy())
                 && path.extension().and_then(|ext| ext.to_str()).and_then(clean_audio_extension).as_deref() == Some(extension.as_str()) {
                 self.owners.insert(Self::key(&assigned), owner.clone());
                 self.assignments.remove(&previous_owner);
@@ -3092,7 +3116,12 @@ async fn cleanup_empty_music_dirs(
     device_io: &dyn crate::device_io::DeviceIO,
     before: &DeviceManifest,
 ) -> Result<()> {
-    let folder = normalized_device_folder(before.music_folder());
+    // An iPod keeps its own folders, even empty ones. What another mode left behind is still to go.
+    let folder = before.managed_paths.first().map(|path| normalized_device_folder(path)).unwrap_or_default();
+    let of_ipod = |path: &str| path.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case("iPod_Control"));
+    if of_ipod(&folder) {
+        return Ok(());
+    }
     if !folder.is_empty() {
         return device_io.cleanup_empty_subdirs(&folder).await;
     }
@@ -3107,7 +3136,7 @@ async fn cleanup_empty_music_dirs(
     let folders: std::collections::BTreeSet<String> = before.synced_items.iter()
         .filter(|item| validate_device_relative_path(&item.local_path).is_ok())
         .filter_map(|item| top_level(&item.local_path))
-        .filter(|top| !configured.contains(top))
+        .filter(|top| !configured.contains(top) && !of_ipod(top))
         .collect();
     for folder in folders {
         device_io.cleanup_empty_subdirs(&folder).await?;
@@ -3574,6 +3603,23 @@ async fn execute_plan_sync_buffered(
         let root=target.path.clone();
         Some(tokio::task::spawn_blocking(move||crate::rockbox::Session::open(&root,before)).await??)
     } else {None};
+    let before = device_manager.get_manifest_for_device(&target.manifest.device_id).await;
+    let before = before.filter(|before| apple_sync::is_needed(&target.path, before));
+    let on_ipod = target.manifest.mode == crate::device::DeviceMode::Apple;
+    let mut ipod = match before {
+        Some(before) => {
+            let root = target.path.clone();
+            match tokio::task::spawn_blocking(move || apple_sync::Session::open(&root, &before)).await? {
+                Ok(session) => Some(session),
+                Err(error) if on_ipod => return Err(error),
+                // Another mode works without it. Its entries for removed files then stay.
+                Err(error) => { sync_warnings.push(format!("[iPod] {error:#}")); None }
+            }
+        }
+        _ => None,
+    };
+    let ipod_folders = ipod.as_ref().filter(|_| on_ipod).map(|session| session.folders);
+    let ipod_reserve = ipod.as_ref().map_or(0, |session| session.reserved_bytes + apple_sync::entries_space(delta.adds.len()));
     if target.manifest.rockbox.import_ratings && let Some(session)=&rockbox {
         sync_warnings.extend(session.import_ratings(device_manager.database(),&providers_by_server,&operation_manager,&operation_id).await?);
     }
@@ -3712,7 +3758,7 @@ async fn execute_plan_sync_buffered(
         if let Some(extension) = extension {
             let root = target.manifest.media_path(item.media_role).map(|folder| device_path.join(folder))
                 .unwrap_or_else(|| managed_path.clone());
-            if let Ok(path) = construct_desired_file_path(&root, &item, Some(&extension)) {
+            if let Ok(path) = construct_destination(ipod_folders, &root, &item, Some(&extension)) {
                 candidates.push(((item.server_id.clone(), item.jellyfin_id.clone()), item.name, root, path));
             }
         }
@@ -4215,8 +4261,19 @@ async fn execute_plan_sync_buffered(
                     .clone()
                     .or_else(|| response_format.extension.clone())
             } else if profile.is_some() {
+                let fallback_profile = profile.as_ref().filter(|_| producer_encoding_session.is_some())
+                    .and_then(|p| {
+                        crate::transcoding::local::resolve(
+                            &crate::transcoding::local::normalized_for_source(p, add_item.source_audio),
+                        ).ok()
+                    });
+                // Navidrome answers a format it does not know with the original, whose type the
+                // device may play although the file is over its limits.
+                let original_returned = add_item.source_audio.original_size_bytes
+                    .is_some_and(|size| size > 0 && response.content_length() == Some(size));
                 if !response_format.is_empty()
                     && producer_compatibility.output_is_compatible(&response_format)
+                    && !(original_returned && fallback_profile.is_some())
                 {
                     response_format.extension.clone().or_else(|| {
                         profile
@@ -4230,12 +4287,7 @@ async fn execute_plan_sync_buffered(
                     // instead of the requested output format. Fall back to
                     // local encoding when an encoder is available so the track
                     // still reaches the device in the desired format.
-                    let fallback_profile = profile.as_ref().and_then(|p| {
-                        crate::transcoding::local::resolve(
-                            &crate::transcoding::local::normalized_for_source(p, add_item.source_audio),
-                        ).ok()
-                    });
-                    if producer_encoding_session.is_some() && let Some(target) = fallback_profile.as_ref() {
+                    if let Some(target) = fallback_profile.as_ref() {
                         crate::daemon_log!(
                             "[Sync] Server transcode for '{}' returned unconfirmed/incompatible output; falling back to local encoding",
                             add_item.name
@@ -4301,8 +4353,8 @@ async fn execute_plan_sync_buffered(
                 "[Sync] Preparing '{}': constructing target path",
                 add_item.name
             );
-            let construction = match construct_desired_file_path(
-                &media_root, &add_item, extension_override.as_deref(),
+            let construction = match construct_destination(
+                ipod_folders, &media_root, &add_item, extension_override.as_deref(),
             ).and_then(|path| {
                 if add_item.media_role == crate::device::MediaRole::Music {
                     producer_music_destinations.lock().unwrap_or_else(|p| p.into_inner())
@@ -4904,7 +4956,7 @@ async fn execute_plan_sync_buffered(
             continue;
         }
         let staged = prepared;
-        let local_tags = if target.manifest.rockbox.enabled && members.is_empty() {
+        let local_tags = if (target.manifest.rockbox.enabled || ipod.is_some()) && members.is_empty() {
             let probe_started = std::time::Instant::now();
             let path = staged.staged_path.clone();
             let progress = Arc::new(crate::device_music_scan::Progress::default());
@@ -4934,7 +4986,7 @@ async fn execute_plan_sync_buffered(
         let t_write = std::time::Instant::now();
         // Recheck destination safety after staging and immediately before the atomic write.
         if let Ok(free)=device_io.free_space().await {
-            if staged.staged_size>free {
+            if staged.staged_size.saturating_add(ipod_reserve)>free {
                 errors.push(SyncFileError {jellyfin_id:staged.add_item.jellyfin_id.clone(),filename:staged.rel_path.clone(),error_message:"Insufficient device space for the actual output file".into()});
                 let _=operation_manager.request_cancel(&operation_id).await;
                 let _=tokio::fs::remove_file(&staged.staged_path).await;
@@ -5144,6 +5196,9 @@ async fn execute_plan_sync_buffered(
                     let _ = operation_manager.request_cancel(&operation_id).await;
                     writer_failed = true;
                 } else {
+                    if let (Some(tags), Some(session)) = (&local_tags, ipod.as_mut()) {
+                        session.remember(&staged.rel_path, tags.clone());
+                    }
                     if let (Some(tags), Some(session)) = (local_tags, rockbox.as_mut()) {
                         if let Ok(Some(path)) = device_io.metadata_path(&staged.rel_path).await {
                             if let Ok(metadata) = std::fs::metadata(path) {
@@ -5523,7 +5578,7 @@ async fn execute_plan_sync_buffered(
         "[Sync] Post-transfer playlists begin count={}",
         delta.playlists.len()
     );
-    if !operation_manager.is_cancelled(&operation_id).await
+    if !on_ipod && !operation_manager.is_cancelled(&operation_id).await
         && let Some(mut manifest_snapshot) = device_manager
             .get_manifest_for_device(&operation_device_id)
             .await
@@ -5542,6 +5597,10 @@ async fn execute_plan_sync_buffered(
             && !operation_manager.is_cancelled(&operation_id).await
         {
             let paths: HashMap<String,String> = std::mem::take(&mut manifest_snapshot.synced_items).into_iter().map(|item|(item.jellyfin_id,item.local_path)).collect();
+            // Those of an iPod are in its database and not in files. They stay known until they are gone from there.
+            let (listed, files) = std::mem::take(&mut manifest_snapshot.playlists).into_iter()
+                .partition(|playlist| apple_sync::recorded_playlist(&playlist.filename).is_some());
+            manifest_snapshot.playlists = files;
             let warnings = match generate_plan_m3u_files(delta, device_path, &managed_path, &paths, &mut manifest_snapshot, Arc::clone(&device_io), Arc::clone(&warning_journal)).await {
                 Ok(warnings) => warnings,
                 Err(error) => {
@@ -5553,7 +5612,8 @@ async fn execute_plan_sync_buffered(
             for warning in &warnings {
                 eprintln!("{}", warning);
             }
-            let updated_playlists = manifest_snapshot.playlists;
+            let mut updated_playlists: Vec<_> = listed;
+            updated_playlists.extend(manifest_snapshot.playlists);
             if let Err(e) = checkpoint
                 .stage(0, |m| {
                     m.playlists = updated_playlists;
@@ -5605,6 +5665,21 @@ async fn execute_plan_sync_buffered(
         }.await;
         if let Err(error)=result {
             errors.push(SyncFileError{jellyfin_id:String::new(),filename:"rockbox-database".into(),error_message:format!("{error:#}")});
+        }
+    }
+    if let Some(session) = ipod {
+        let finish = ipod::Finish { plan: delta, target, devices: &device_manager,
+            operations: &operation_manager, operation: &operation_id, checkpoint,
+            provider: provider.as_ref(), providers: &providers_by_server };
+        match finish.run(session).await {
+            Ok(warnings) => for warning in warnings {
+                crate::daemon_log!("{}", warning);
+                if let Err(error) = warning_journal.record(&warning) {
+                    errors.push(SyncFileError { jellyfin_id: String::new(), filename: "sync-warnings".into(), error_message: error.to_string() });
+                }
+                device_warnings.push(warning);
+            },
+            Err(error) => errors.push(SyncFileError { jellyfin_id: String::new(), filename: "iTunesDB".into(), error_message: format!("{error:#}") }),
         }
     }
     if device_warnings.len() > 100 {
@@ -6003,12 +6078,6 @@ pub fn calculate_delta(desired_items: &[DesiredItem], manifest: &DeviceManifest)
     let mut lifecycle = crate::sync_logging::Step::current("delta_calculation");
     let result = (|| {
     let profile_dirty = manifest.needs_transcoding_profile_rewrite();
-    let media_folder = |role| {
-        manifest
-            .media_path(role)
-            .map(normalized_device_folder)
-            .unwrap_or_default()
-    };
     // Pre-index desired items for O(1) lookup — avoids O(N×M) scans in both passes below.
     let desired_by_id: std::collections::HashMap<&str, &DesiredItem> = desired_items
         .iter()
@@ -6023,7 +6092,7 @@ pub fn calculate_delta(desired_items: &[DesiredItem], manifest: &DeviceManifest)
                 return false;
             }
             let outside_music_folder =
-                !device_path_in_or_equal(&i.local_path, &media_folder(i.media_role));
+                !manifest.is_in_place(&i.local_path, i.media_role);
             if outside_music_folder {
                 return false;
             }
@@ -6063,7 +6132,7 @@ pub fn calculate_delta(desired_items: &[DesiredItem], manifest: &DeviceManifest)
                     if item.media_role != i.media_role {
                         return Some("media-role-change");
                     }
-                    if !device_path_in_or_equal(&item.local_path, &media_folder(i.media_role)) {
+                    if !manifest.is_in_place(&item.local_path, i.media_role) {
                         return Some("music-folder-change");
                     }
                     bitrate_stale_reason(i.original_bitrate, item.original_bitrate)
@@ -6122,7 +6191,7 @@ pub fn calculate_delta(desired_items: &[DesiredItem], manifest: &DeviceManifest)
     for item in &manifest.synced_items {
         let stale_for_profile = profile_dirty && desired_ids.contains(item.jellyfin_id.as_str());
         let stale_for_relocation =
-            !device_path_in_or_equal(&item.local_path, &media_folder(item.media_role));
+            !manifest.is_in_place(&item.local_path, item.media_role);
         let stale_for_role = desired_by_id
             .get(item.jellyfin_id.as_str())
             .is_some_and(|desired| desired.media_role != item.media_role);
@@ -8057,7 +8126,8 @@ pub(crate) mod tests {
         for (id, allowed) in [
             ("modern-dap-lossless-m4b", true), ("rockbox-audiobooks-m4b", true),
             ("audiobooks-m4b-mp3", true), ("pocketbook-audiobooks", true),
-            ("android-voice-audiobooks", true), ("garmin-music", true),
+            ("android-voice-audiobooks", true), ("garmin-music", true), ("apple-ipod", true),
+            ("apple-ipod-aac-128", true), ("apple-ipod-lossless", true),
             ("modern-dap-lossless", false), ("sony-walkman-aac-flac", false),
             ("rockbox-mp3-320", false), ("rockbox-mp3-192", false),
             ("generic-mp3-player", false), ("car-usb-mp3", false), ("spoken-word-mp3-96", false),
@@ -8095,6 +8165,60 @@ pub(crate) mod tests {
             media.codec = codec.into(); media.container = container.into();
             let profile = &profiles.iter().find(|p| p["id"] == id).unwrap()["deviceProfile"];
             assert_eq!(sync_direct_media_compatible(Some(profile), None, &media, None), allowed, "{id}/{codec}");
+        }
+    }
+
+    fn shipped_preset(id: &str) -> serde_json::Value {
+        let presets: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../assets/device-profiles.json")).unwrap();
+        let profiles = presets["profiles"].as_array().unwrap();
+        let preset = profiles.iter().find(|preset| preset["id"] == id);
+        preset.unwrap_or_else(|| panic!("missing profile {id}"))["deviceProfile"].clone()
+    }
+
+    #[test]
+    fn apple_presets_copy_what_fits_and_convert_the_rest() {
+        use crate::domain::models::SourceAudioProperties;
+        let compact = shipped_preset("apple-ipod-aac-128");
+        let lossless = shipped_preset("apple-ipod-lossless");
+        // Container, codec, kbps, Hz, bits, and whether each of the two copies it.
+        for (container, codec, kbps, rate, bits, in_compact, in_lossless) in [
+            ("mp3", "mp3", 128, 44100, None, true, true),
+            ("mp3", "mp3", 320, 44100, None, false, true),
+            ("m4a", "aac", 128, 44100, None, true, true),
+            ("m4a", "aac", 256, 44100, None, false, true),
+            ("m4b", "aac", 64, 22050, None, true, true),
+            ("m4a", "alac", 900, 44100, Some(16), false, true),
+            ("m4a", "alac", 2500, 96000, Some(24), false, false),
+            ("flac", "flac", 900, 44100, Some(16), false, false),
+            ("wav", "pcm_s16le", 1411, 44100, Some(16), false, false),
+            ("opus", "opus", 96, 48000, None, false, false),
+            ("ogg", "vorbis", 96, 44100, None, false, false),
+        ] {
+            let media = crate::providers::SyncMediaRepresentation {
+                source_audio: SourceAudioProperties {
+                    audio_bitrate_bps: Some(kbps * 1000), channels: Some(2),
+                    sample_rate_hz: Some(rate), bit_depth: bits, ..Default::default()
+                },
+                codec: codec.into(), container: container.into(), book_tags: None,
+                request: crate::providers::PlaybackRequest {
+                    url: reqwest::Url::parse("https://example.invalid/media").unwrap(),
+                    headers: Default::default(), range_supported: true, cleanup: None,
+                    refresh: None, expected_content_type: None,
+                },
+            };
+            for (preset, copies) in [(&compact, in_compact), (&lossless, in_lossless)] {
+                assert_eq!(sync_direct_media_compatible(Some(preset), None, &media, None), copies,
+                    "{} {container}/{codec} {kbps}", preset["Name"]);
+            }
+        }
+        let target = transcode_profile_from_device_profile(&compact).unwrap();
+        assert_eq!((target.audio_codec.as_deref(), target.max_bitrate_kbps), (Some("aac"), Some(128)));
+        let target = transcode_profile_from_device_profile(&lossless).unwrap();
+        assert_eq!(target.audio_codec.as_deref(), Some("alac"));
+        assert!(target.is_lossless());
+        for preset in [compact, lossless] {
+            crate::transcoding::local::validate_profile(&preset).unwrap();
         }
     }
 
@@ -10960,6 +11084,70 @@ pub(crate) mod tests {
             assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::MP3);
             assert_eq!(synced[0].size_bytes, path.metadata().unwrap().len());
             assert!(operation.warnings.is_empty(), "{:?}", operation.warnings);
+        }
+    }
+
+    /// Navidrome sends the original when it does not know the format asked for. Its type may be one
+    /// the device plays, so that only its size tells.
+    #[tokio::test]
+    async fn an_original_sent_in_place_of_a_conversion_is_converted_here() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (fixture, suffix, content_type) in [
+            ("generated-seek-mp3.mp3", "mp3", "audio/mpeg"),
+            ("generated-seek-aac.m4a", "m4a", "audio/mp4"),
+        ] {
+            let audio = std::fs::read(fixtures.join(fixture)).unwrap();
+            let mut server = mockito::Server::new_async().await;
+            let stream = server
+                .mock("GET", "/rest/stream.view")
+                .match_query(mockito::Matcher::UrlEncoded("maxBitRate".into(), "128".into()))
+                .with_header("content-type", content_type)
+                .with_body(&audio)
+                .expect(1)
+                .create_async()
+                .await;
+            let dir = tempfile::tempdir().unwrap();
+            let (manager, device_io) = setup_provider_sync_device(dir.path()).await;
+            let operations = Arc::new(SyncOperationManager::new());
+            let operation = unique_operation_id("op-original-returned");
+            operations.create_operation(operation.clone(), 1).await;
+            let mut item = add_item_with_provider_format(
+                "song", suffix, content_type, audio.len() as u64);
+            item.original_bitrate = Some(320_000);
+            item.source_audio.original_size_bytes = Some(audio.len() as u64);
+            let delta = SyncDelta {
+                provenance_updates: Default::default(),
+                blocked: vec![],
+                adds: vec![item],
+                deletes: vec![],
+                id_changes: vec![],
+                unchanged: 0,
+                playlists: vec![],
+                pity_fired_servers: vec![],
+            };
+            let (synced, errors) = execute_test_provider_sync(
+                &delta,
+                dir.path(),
+                ProviderSyncSource {
+                    local_encoding_servers: HashSet::new(),
+                    provider: subsonic_provider(server.url()),
+                    transcoding_profile: Some(shipped_preset("apple-ipod-aac-128")),
+                    providers_by_server: Default::default(),
+                },
+                Arc::clone(&operations),
+                operation.clone(),
+                manager,
+                device_io,
+            )
+            .await
+            .unwrap();
+            stream.assert_async().await;
+            assert!(errors.is_empty(), "{fixture}: {errors:?}");
+            assert_eq!(synced.len(), 1, "{fixture}");
+            let path = dir.path().join(&synced[0].local_path);
+            assert!(std::fs::read(&path).unwrap() != audio, "{fixture} was copied as it is");
+            let source = hifimule_daemon::source_audio::SourceDecoder::open(&path).unwrap();
+            assert_eq!(source.decoder().id(), ffmpeg_next::codec::Id::AAC);
         }
     }
 

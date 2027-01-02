@@ -5,11 +5,11 @@ members = [
     "hifimule-daemon",
     "hifimule-cpui",
 ]
-exclude = ["third_party/cpal", "third_party/souvlaki"]
+exclude = ["third_party/cpal", "third_party/souvlaki", "dependencies/rpodlib"]
 resolver = "2"
 
 [workspace.package]
-version = "0.23.0"
+version = "0.24.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "GPL-3.0-or-later"
@@ -35,6 +35,7 @@ ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec
 ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec", "avformat", "swresample"] }
 crossbeam-queue = "=0.3.14"
 souvlaki = "=0.8.3"
+rpodlib = { path = "dependencies/rpodlib" }
 
 [patch.crates-io]
 cpal = { path = "third_party/cpal" }

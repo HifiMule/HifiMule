@@ -1523,6 +1523,59 @@ pub(crate) mod tests {
         bytes[start + 8..].to_vec()
     }
 
+    /// Noise, which fills the bitrate an encoder is allowed.
+    fn noise(path: &Path, rate: u32) {
+        wav_at_rate(path, 3, rate);
+        let mut bytes = std::fs::read(path).unwrap();
+        let mut state = 1u32;
+        for byte in &mut bytes[44..] {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *byte = (state >> 24) as u8;
+        }
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn apple_presets_make_files_an_ipod_plays() {
+        let presets: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../../assets/device-profiles.json")).unwrap();
+        let target = |id: &str| {
+            let presets = presets["profiles"].as_array().unwrap();
+            let preset = presets.iter().find(|preset| preset["id"] == id);
+            let preset = preset.unwrap_or_else(|| panic!("missing profile {id}"));
+            crate::sync::transcode_profile_from_device_profile(&preset["deviceProfile"]).unwrap()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let convert = |input: &Path, output: &str, profile: &TranscodeProfile| {
+            let output = dir.path().join(output);
+            encode(input, &output, profile, &AtomicBool::new(false), 8 << 20).unwrap();
+            output
+        };
+        for (rate, expected) in [(44_100, 44_100), (96_000, 48_000)] {
+            let input = dir.path().join("source.wav");
+            noise(&input, rate);
+            let compact = convert(&input, "compact.mp4", &target("apple-ipod-aac-128"));
+            let lossless = convert(&input, "lossless.mp4", &target("apple-ipod-lossless"));
+            for (path, codec) in [(&compact, codec::Id::AAC), (&lossless, codec::Id::ALAC)] {
+                let source = SourceDecoder::open(path).unwrap();
+                let decoder = source.decoder();
+                assert_eq!(decoder.id(), codec);
+                assert_eq!((decoder.rate(), decoder.channels()), (expected, 2));
+            }
+            let kbps = compact.metadata().unwrap().len() * 8 / 3 / 1000;
+            assert!((110..=145).contains(&kbps), "{kbps} kbps");
+            if rate == expected {
+                let wave = TranscodeProfile {
+                    container: Some("wav".into()),
+                    audio_codec: Some("pcm_s16le".into()),
+                    ..Default::default()
+                };
+                let back = convert(&lossless, "back.wav", &wave);
+                assert!(pcm_bytes(&back) == pcm_bytes(&input), "a sample was changed");
+            }
+        }
+    }
+
     #[test]
     fn m4b_chapterless_fallback_preserves_narration_and_chapters_share_output_cap() {
         let dir = tempfile::tempdir().unwrap();

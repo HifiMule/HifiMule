@@ -27,7 +27,7 @@
 ### `hifimule-i18n`
 
 - **Type:** Shared Rust library crate
-- **Tech Stack:** Rust 2024 translation catalog (en/fr/es/de, 1,061 keys per language)
+- **Tech Stack:** Rust 2024 translation catalog (en/fr/es/de, 1,092 keys per language)
 - **Root:** [hifimule-i18n/](../hifimule-i18n/)
 
 ### `hifimule-lifecycle`
@@ -58,7 +58,7 @@
 
 - [Architecture — Daemon](./architecture-hifimule-daemon.md) — Process model, AppState, ~130 RPC methods, MediaProvider layer, DeviceManager, sync engine, Rockbox tagcache, MTP backends
 - [Architecture — interface](./architecture-hifimule-cpui.md) — Structure, one frame, threads, CPUI specifics, memory compared with the former interface, tests
-- [Architecture — i18n](./architecture-hifimule-i18n.md) — Shared translation catalog (4 languages, 1,061 keys) and language fallback
+- [Architecture — i18n](./architecture-hifimule-i18n.md) — Shared translation catalog (4 languages, 1,092 keys) and language fallback
 - [Architecture — lifecycle](./architecture-hifimule-lifecycle.md) — Ownership locks, launch tickets, authenticated health, UI activation
 
 ### API & Data

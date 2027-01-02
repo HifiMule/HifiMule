@@ -14,6 +14,8 @@ pub struct Devices {
     pub selected: Option<String>,
     /// Id and name of those not set up yet.
     pub pending: Vec<(String, String)>,
+    /// Ids of those among them that are iPods.
+    pub apples: Vec<String>,
     /// By device id: the items, and how often they were saved.
     pub baskets: HashMap<String, (Vec<Value>, u64)>,
     pub total: u64,
@@ -76,6 +78,7 @@ pub fn device(id: &str, name: &str) -> Value {
         "playlistPath": null, "transcodingProfileId": "passthrough",
         "reconcileBeforeSync": false, "folderArtwork": { "enabled": false, "maxSize": 512 },
         "rockbox": null, "deviceClass": "msc",
+        "mode": "default", "isAppleDevice": false, "appleModel": null,
     })
 }
 
@@ -85,6 +88,7 @@ impl Default for Devices {
             connected: vec![device("player", "Player")],
             selected: Some("/player".into()),
             pending: Vec::new(),
+            apples: Vec::new(),
             baskets: HashMap::new(),
             total: 64 * GIB,
             free: 40 * GIB,
@@ -183,7 +187,11 @@ impl Devices {
         places.extend(self.pending.iter().map(|(id, name)| {
             json!({ "kind": "pendingDevice", "pendingId": id, "name": name, "selected": false })
         }));
+        let pending = self.pending.iter().map(|(id, name)| {
+            json!({ "pendingId": id, "name": name, "isAppleDevice": self.apples.contains(id), "appleModel": null })
+        });
         json!({
+            "pendingDevices": pending.collect::<Vec<_>>(),
             "currentDevice": current, "dirtyManifest": self.dirty,
             "autoSyncOnConnect": self.auto_sync,
             "autoFill": { "enabled": false, "maxBytes": null, "pipelines": self.pipelines },

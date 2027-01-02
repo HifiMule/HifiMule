@@ -5,7 +5,7 @@
 <h1 align="center">HifiMule</h1>
 
 <p align="center">
-  Play music, audiobooks, and podcasts from your media servers and sync them to portable devices — DAPs, iPods with Rockbox, USB players, and more.
+  Play music, audiobooks, and podcasts from your media servers and sync them to portable devices — DAPs, iPods, USB players, and more.
 </p>
 
 ---
@@ -29,6 +29,7 @@ HifiMule is a desktop application that bridges self-hosted media servers and por
 - **Auto-sync** — Devices can sync automatically the moment they're connected.
 - **Broad device support** — Built-in profiles for Rockbox players, Garmin smartwatches, modern DAPs, Sony Walkman, generic MP3 players, car USB sticks, and audiobook/podcast devices, plus MTP phones. Transcoding profiles convert audio to a device-compatible format only when needed.
 - **Fast Rockbox database sync** — Build and update the Rockbox tagcache on your computer as part of media sync, much faster than building it on the player. Incremental updates reuse existing metadata and skip unchanged database files while preserving playback history and ratings. When used with Navidrome, it synchronize ratings both ways.
+- **iPods with Apple's software (alpha)** — Sync music, playlists, podcasts, audiobooks and covers straight into the iPod's own library, without iTunes, and send its plays back to your server. [Read this first](#ipods-with-apples-software-alpha).
 - **Device management** — Initialize and edit devices, inspect storage, and configure name, icon, transcoding profile, music folder, and a separate playlist folder.
 - **Manifest tracking** — A lossless `.hifimule.json.zst` manifest tracks synced files with repair, prune, and relink tools. Legacy JSON migrates on successful writes. [Display manifest contents](docs/development-guide.md#inspect-the-manifest) with the read-only Node.js inspector.
 - **Scrobble bridge** — Reads Rockbox playback logs and reports listening history back to your media server.
@@ -211,13 +212,53 @@ HifiMule/
 Skip the long database build on your player: HifiMule creates or updates the Rockbox tagcache on your computer after a successful media sync. It reads newly transferred audio's metadata locally and reuses existing metadata for unchanged tracks, making subsequent updates faster too. Existing indexed tracks outside HifiMule's management, playback history, resume positions, and ratings are preserved.
 
 1. Connect your Rockbox player as a mounted USB mass-storage device.
-2. Open device settings and enable **Rockbox database → Maintain database after sync** (off by default).
+2. Open device settings and choose **Rockbox** as the **Device mode**.
 3. For a new database, select your Rockbox version (**4.0** or **3.15**) and the storage volume's path prefix.
 4. Sync normally. HifiMule maintains the database even when no audio transfers are needed; check the sync result before ejecting.
 
 Optionally enable **Sync ratings when supported** to exchange ratings with Navidrome. Rockbox must already be installed in the standard `.rockbox` location; MTP connections and custom database paths are unsupported. A first build still needs to scan existing audio that has no reusable metadata.
 
 See the [Rockbox database and ratings guide](docs/rockbox-database.md) for storage prefixes, rating behavior, and recovery details.
+
+### iPods with Apple's software (alpha)
+
+HifiMule can sync to an iPod that still runs Apple's own software, without iTunes. Music, playlists, podcasts, audiobooks and covers go into the iPod's own library, and songs played on the iPod are reported to your server.
+
+> **This is alpha software that writes to your iPod's music library.** So far it has been used on one real iPod, a 60 GB iPod video (model A147) on macOS. Other models, Windows and Linux have not been tried. Use an iPod whose content you can put back, and be ready to restore it with Apple's software.
+
+| | |
+|---|---|
+| **May work** | iPods that appear as a drive on your computer. Recent models need a signed library, which has not been tried on a real one. |
+| **Does not work** | iPhone, iPod touch, and iPods that do not appear as a drive |
+
+1. Close iTunes or the Apple Devices app, and connect the iPod. It has to appear as a drive.
+2. In HifiMule, initialize the iPod and choose **Apple (alpha)** as the **Device mode**. It is offered only when HifiMule recognizes the iPod.
+3. Choose a profile: **Apple iPod** (AAC 256 kbps), **AAC 128 kbps** for small iPods, or **Apple Lossless**.
+4. Start with one album. Eject the iPod before unplugging it, then check that it plays.
+
+Music put there by other programs stays. Before its first change, HifiMule keeps a copy of the library on the iPod, as `iPod_Control/iTunes/iTunesDB.before-hifimule`.
+
+**Please tell us how it went**, also when it works: [open an issue](https://github.com/HifiMule/HifiMule/issues) with the details of your iPod, which HifiMule writes to its log each time the iPod is connected. They start with `[iPod] Details for bug reports:`. To print the latest ones, connect the iPod with HifiMule running, then:
+
+macOS, in Terminal:
+
+```bash
+grep -A 15 "Details for bug reports" ~/Library/Application\ Support/HifiMule/daemon.log | tail -16
+```
+
+Linux:
+
+```bash
+grep -A 15 "Details for bug reports" ~/.local/share/HifiMule/daemon.log | tail -16
+```
+
+Windows, in PowerShell:
+
+```powershell
+Select-String "Details for bug reports" "$env:APPDATA\HifiMule\daemon.log" -Context 0,15 | Select-Object -Last 1
+```
+
+They hold the model, firmware and library format, not the serial number. If nothing is printed, or a sync failed, see [reporting a problem with an iPod](docs/reporting-issues.md#ipods-with-apples-software).
 
 ### Listening in HifiMule
 
@@ -238,9 +279,9 @@ Have a device profile that works well with your player? [Share your profile](doc
 
 ## Acknowledgements
 
-- [Jellyfin](https://jellyfin.org/) — Free software media server
-- [Navidrome](https://www.navidrome.org/) — Open source music server, Subsonic-compatible
+- [Jellyfin](https://jellyfin.org/) - Free software media server
+- [Navidrome](https://www.navidrome.org/) - Open source music server, Subsonic-compatible
 - [Audiobookshelf](https://audiobookshelf.org/) - Self-hosted audiobook and podcast server
-- [CPUI](https://github.com/DEEIX-AI/cpui) — Native interface toolkit for Rust
-- [Tauri](https://tauri.app/) and [Shoelace](https://shoelace.style/) — Basis of the interface up to 0.23
+- [CPUI](https://github.com/DEEIX-AI/cpui) - Native interface toolkit for Rust
+- [libgpod](https://sourceforge.net/projects/gtkpod/) - The original library to access iPod content.
 - [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) - Breakthrough Method for Agile Ai Driven Development

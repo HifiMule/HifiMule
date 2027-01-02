@@ -15,7 +15,7 @@ Each draws state and pushes the `Action`s the user asked for. None calls the dae
 | `autofill.rs` | The dialog that sets how a server fills the device. |
 | `basket.rs` | The basket panel: what is chosen, whether it fits, and the device it goes to. |
 | `curation.rs` | A playlist being changed: its artists beside its albums, and its tracks below. |
-| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. `artwork_size()`, the size of thumbnails, is shared with the profiles. |
+| `device.rs` | The dialogs of one device: setting it up, its settings, and looking through its music. `artwork_size()`, the size of thumbnails, is shared with the profiles. The device mode is chosen here; Apple is listed for iPods only; it hides the folders, the reconciliation and the images, which an iPod does not use, and picks the profile "Apple iPod" when files would be copied as they are. |
 | `library.rs` | The library panel: browse tabs, search, path, A–Z bar, and the grid or list of items. |
 | `login.rs` | The form that signs in to a server, in a window of its own at first and in a dialog later. |
 | `player.rs` | The playback bar: what plays, the buttons that change it, and the choice of an output. |

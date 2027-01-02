@@ -916,8 +916,10 @@ impl MediaProvider for SubsonicProvider {
     async fn scrobble(&self, request: ScrobbleRequest) -> Result<(), ProviderError> {
         match request.submission {
             ScrobbleSubmission::Played => {
-                self.client.scrobble(&request.song_id, true).await?;
-                Ok(())
+                let played_at = request.played_at_unix_seconds;
+                self.client
+                    .scrobble(&request.song_id, true, played_at)
+                    .await
             }
             ScrobbleSubmission::Playing => Err(ProviderError::UnsupportedCapability(
                 "Subsonic now-playing scrobble is not implemented by this adapter".to_string(),
@@ -960,7 +962,7 @@ impl MediaProvider for SubsonicProvider {
     }
 
     async fn report_live_completed(&self, song_id: &str) -> Result<(), ProviderError> {
-        self.client.scrobble(song_id, true).await
+        self.client.scrobble(song_id, true, None).await
     }
 
     fn change_metadata(&self, event: &ChangeEvent) -> Option<ProviderChangeMetadata> {
@@ -1652,11 +1654,20 @@ impl SubsonicClient {
         self.get("getStarred2", &[]).await
     }
 
-    async fn scrobble(&self, id: &str, submission: bool) -> Result<(), ProviderError> {
+    async fn scrobble(
+        &self,
+        id: &str,
+        submission: bool,
+        played_at: Option<u64>,
+    ) -> Result<(), ProviderError> {
         let submission = if submission { "true" } else { "false" };
-        let _: NoBody = self
-            .get("scrobble", &[("id", id), ("submission", submission)])
-            .await?;
+        let mut params = vec![("id", id), ("submission", submission)];
+        // In milliseconds. Without it, the server takes the current time.
+        let time = played_at.map(|seconds| seconds.saturating_mul(1000).to_string());
+        if let Some(time) = &time {
+            params.push(("time", time));
+        }
+        let _: NoBody = self.get("scrobble", &params).await?;
         Ok(())
     }
 
@@ -4215,6 +4226,27 @@ mod tests {
                 submission: ScrobbleSubmission::Played,
                 position_seconds: None,
                 played_at_unix_seconds: None,
+            })
+            .await
+            .expect("scrobble");
+    }
+
+    #[tokio::test]
+    async fn scrobble_tells_when_the_song_was_played() {
+        let mut server = Server::new_async().await;
+        let _mock = server
+            .mock("GET", "/rest/scrobble.view")
+            .match_query(Matcher::UrlEncoded("time".into(), "1798588800000".into()))
+            .with_body(r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#)
+            .create_async()
+            .await;
+        let provider = provider(&server).await;
+        provider
+            .scrobble(ScrobbleRequest {
+                song_id: "song1".to_string(),
+                submission: ScrobbleSubmission::Played,
+                position_seconds: None,
+                played_at_unix_seconds: Some(1_798_588_800),
             })
             .await
             .expect("scrobble");

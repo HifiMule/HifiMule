@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.24.0 - 2027-01-02
+
+HifiMule has a **new native interface**. No web browser is hidden inside any more: with the first page of a large library open, the window takes about 54 MB instead of 265–273 MB, measured on macOS without the background program. You can reach everything with the keyboard, and screen readers announce what changes. Your servers, passwords, profiles and devices are kept when you upgrade, but a basket never saved to a device, a language chosen by hand and snapshots still waiting to be sent are not. macOS 13 is the new minimum, and on macOS and Linux you should choose Quit in the tray menu once after upgrading.
+
+You can now try syncing to an **iPod with Apple's own software**, without iTunes. This is at the **alpha** stage: it writes to the iPod's music library, and has been used on a single iPod video on macOS so far, so choose an iPod whose content you can put back. Set its device mode to Apple, and your music, playlists, podcasts, audiobooks and covers go into the iPod's own library, while the songs you play on it are reported to your server. You can pick a profile for AAC 256 kbps, AAC 128 kbps or Apple Lossless. HifiMule writes the details of your iPod to its log, without the serial number, and the README shows how to add them to a report. Please tell us how it goes, even when it works.
+
+Older players skip between songs faster with a **maximum cover size**, which reduces large covers inside the files without touching the audio. Syncing works again when you leave the music folder empty, saving a snapshot to server playlists no longer freezes HifiMule, and the size gauge stays steady while you fill the basket. HifiMule also warns you before it sends a password over unencrypted HTTP, and a device can no longer start a sync or send its playback history on a computer where you have not allowed it.
+
 ## v0.23.0 - 2026-12-25
 
 You can now listen to audiobooks and podcast episodes from **Audiobookshelf 3.x** servers without playback being rejected because of the server version. HifiMule accepts direct-play sessions across both the 2.x and 3.x version lines while keeping its existing checks for supported audio formats and streaming behavior.

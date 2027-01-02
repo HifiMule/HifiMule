@@ -26,7 +26,7 @@ pub struct ScrobblerEntry {
     pub played_position_ticks: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScrobblerResult {
     pub total_entries: usize,
@@ -38,6 +38,21 @@ pub struct ScrobblerResult {
     pub errors: Vec<String>,
     pub device_id: String,
     pub total_scrobbled: i64,
+}
+
+impl ScrobblerResult {
+    /// Adds what was found elsewhere on the same device.
+    pub fn add(&mut self, other: ScrobblerResult) {
+        self.total_entries += other.total_entries;
+        self.submitted += other.submitted;
+        self.skipped_rating += other.skipped_rating;
+        self.skipped_duplicate += other.skipped_duplicate;
+        self.unmatched += other.unmatched;
+        self.failed += other.failed;
+        self.errors.extend(other.errors);
+        self.device_id = other.device_id;
+        self.total_scrobbled = self.total_scrobbled.max(other.total_scrobbled);
+    }
 }
 
 fn seconds_to_jellyfin_ticks(seconds: u64) -> u64 {

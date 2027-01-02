@@ -42,7 +42,7 @@ async fn compact_daemon_state_preserves_metadata_and_capacity_without_track_reco
     let (_dir, state) = sync_plan_test_state().await;
     state.device_manager.update_manifest(|manifest| {
         manifest.synced_items=vec![serde_json::from_value(json!({"providerItemId":"manual","name":"Manual","localPath":"Music/manual.mp3","sizeBytes":123,"syncedAt":"fixture"})).unwrap(),serde_json::from_value(json!({"providerItemId":"auto","name":"Auto","localPath":"Music/auto.mp3","sizeBytes":456,"syncedAt":"fixture","isAutoFill":true})).unwrap()];
-        manifest.pending_item_ids=vec!["pending".into()];manifest.dirty=true;manifest.name=Some("Settings preserved".into());
+        manifest.pending_item_ids=vec!["pending".into()];manifest.dirty=true;manifest.name=Some("Settings preserved".into());manifest.mode=crate::device::DeviceMode::Rockbox;
     }).await.unwrap();
     let full = handle_get_daemon_state(&state).await.unwrap();
     let compact = handle_get_daemon_state_params(&state, Some(json!({"includeManifest":false})))

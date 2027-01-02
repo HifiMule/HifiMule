@@ -36,6 +36,16 @@ impl Default for Rockbox {
     }
 }
 
+/// What the firmware of a player expects on it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Default,
+    Rockbox,
+    Apple,
+}
+
 /// A device that is set up and connected.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -52,6 +62,9 @@ pub struct Device {
     pub reconcile_before_sync: bool,
     pub folder_artwork: Option<Artwork>,
     pub rockbox: Option<Rockbox>,
+    pub mode: Mode,
+    /// Whether the daemon offers the mode for iPods.
+    pub is_apple_device: bool,
     pub device_class: String,
 }
 
@@ -167,6 +180,8 @@ pub struct Devices {
     pub selected_path: Option<String>,
     pub current: Option<Current>,
     pub destinations: Vec<Destination>,
+    /// Ids of the devices not set up yet that are iPods.
+    pub apples: Vec<String>,
     /// Counts the changes of destinations.
     pub revision: String,
     pub issues: Vec<Issue>,
@@ -217,6 +232,8 @@ impl Devices {
             }
         };
         let destinations = state["destinations"].as_array().into_iter().flatten();
+        let pending = state["pendingDevices"].as_array().into_iter().flatten();
+        let apples = pending.filter(|device| device["isAppleDevice"] == true);
         let fill = &state["autoFill"];
         let pipelines = fill["pipelines"].as_object().into_iter().flatten();
         let mut pipelines: BTreeMap<String, Pipeline> = pipelines
@@ -237,6 +254,9 @@ impl Devices {
             selected_path: text(&state["selectedDevicePath"]),
             current,
             destinations: destinations.filter_map(destination).collect(),
+            apples: apples
+                .filter_map(|device| text(&device["pendingId"]))
+                .collect(),
             revision: text(&state["destinationRevision"]).unwrap_or_default(),
             issues: list(&state["deviceDiscoveryIssues"])?,
             pending_name: text(&state["pendingDeviceFriendlyName"]),

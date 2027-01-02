@@ -726,6 +726,9 @@ async fn handler(
         }
         "device.list" => handle_device_list(&state).await,
         "device.select" => handle_device_select(&state, payload.params).await,
+        "device.library.listTracks" => handle_device_library_list_tracks(&state, payload.params).await,
+        "device.library.listPlaylists" => handle_device_library_list_playlists(&state, payload.params).await,
+        "device.library.getPlaylist" => handle_device_library_get_playlist(&state, payload.params).await,
         "destination.select" => handle_destination_select(&state, payload.params).await,
         "server.probe" => handle_server_probe(payload.params).await,
         "daemon.health" => {
@@ -4320,6 +4323,8 @@ async fn handle_get_daemon_state_snapshot(
     let pending_devices: Vec<_> = pending_device_snapshots.iter().map(|pending| serde_json::json!({
         "pendingId": pending.pending_id,
         "name": pending.friendly_name.clone().unwrap_or_else(|| "Unconfigured device".to_string()),
+        "isAppleDevice": pending.apple.is_some(),
+        "appleModel": pending.apple.as_ref().and_then(|apple| apple.model_name()),
     })).collect();
 
     let auto_sync_on_connect = mapping.as_ref().is_some_and(|m| m.auto_sync_on_connect);
@@ -4400,7 +4405,7 @@ async fn handle_get_daemon_state_snapshot(
     let selected_device_path = selected_path_buf.map(|p| p.to_string_lossy().to_string());
     let connected_devices_json: Vec<_> = connected_devices_snapshot
         .iter()
-        .map(|(p, m, class)| {
+        .map(|(p, m, class, apple)| {
             serde_json::json!({
                 "path": p.to_string_lossy(),
                 "deviceId": m.device_id,
@@ -4414,6 +4419,9 @@ async fn handle_get_daemon_state_snapshot(
                 "reconcileBeforeSync": m.reconcile_before_sync,
                 "folderArtwork": folder_artwork_json(m),
                 "rockbox": m.rockbox,
+                "mode": m.mode,
+                "isAppleDevice": apple.is_some(),
+                "appleModel": apple.as_ref().and_then(|apple| apple.model_name()),
                 "deviceClass": match class {
                     crate::device::DeviceClass::Msc => "msc",
                     crate::device::DeviceClass::Mtp => "mtp",
@@ -5683,11 +5691,12 @@ async fn provider_artist_albums_to_sync_items(
 }
 
 async fn free_bytes_for_sync_device(state: &AppState, device_id: &str) -> Option<u64> {
-    let (_, _, io, _) = state
+    let (root, manifest, io, _) = state
         .device_manager
         .get_sync_target_for_device(device_id)
         .await?;
-    io.free_space().await.ok()
+    let free = io.free_space().await.ok()?;
+    Some(crate::device::apple_sync::usable_space(free, &root, &manifest))
 }
 
 fn planned_manual_selection_bytes(items: &[crate::sync::DesiredItem], manifest: &crate::device::DeviceManifest,
@@ -6094,7 +6103,8 @@ async fn publish_sync_delta(state: &AppState, mut delta: crate::sync::SyncDelta,
     summary["selectedBytes"] = serde_json::json!(selected_size.reserved_bytes);
     summary["selectedExpectedBytes"] = serde_json::json!(selected_size.expected_bytes);
     summary["selectedReserveBytes"] = serde_json::json!(selected_size.reserve_bytes());
-    summary["availableBytes"] = serde_json::json!(target.io.free_space().await.ok());
+    summary["availableBytes"] = serde_json::json!(target.io.free_space().await.ok()
+        .map(|free| crate::device::apple_sync::usable_space(free, &target.path, &target.manifest)));
     summary["outputSizeEstimated"] = serde_json::json!(profile.is_some());
     let manager = Arc::downgrade(&state.sync_operation_manager);
     let expiry_id=id.clone();
@@ -8430,17 +8440,24 @@ async fn handle_sync_execute_logged(state: &AppState, params: Option<Value>) -> 
         None => true,
     };
     let local_book_work = delta.adds.is_empty() && crate::sync::audiobook::needs_metadata_sync(manifest);
-    let selected_provider = if needs_provider_routing || local_book_work {
+    let on_ipod = manifest.mode == crate::device::DeviceMode::Apple;
+    let selected_provider = if needs_provider_routing {
         None
+    } else if local_book_work {
+        // The covers of an iPod come from the server, but the rest does not need it.
+        if on_ipod { require_provider(state).await.ok() } else { None }
     } else {
         Some(require_provider(state).await?)
     };
 
     let mut artwork_providers = std::collections::HashMap::new();
-    if manifest.folder_artwork.enabled && !delta.adds.is_empty() {
+    if on_ipod || (manifest.folder_artwork.enabled && !delta.adds.is_empty()) {
         let mut ids: std::collections::BTreeSet<String> = add_servers.iter().cloned().collect();
         ids.extend(manifest.folder_artwork_records.values().filter_map(|r|r.source.as_ref().and_then(|s|s.server_id.clone())));
         ids.extend(selected_for_exec.iter().cloned());
+        if on_ipod {
+            ids.extend(manifest.synced_items.iter().filter_map(|item| item.server_id.clone()));
+        }
         for id in ids {
             // Artwork-only server availability never blocks audio admission.
             if let Ok(Ok(provider)) = tokio::time::timeout(std::time::Duration::from_secs(10), get_provider_by_server_id_for(state, &id)).await {
@@ -9317,9 +9334,8 @@ fn apply_manifest_settings_update(
         .synced_items
         .iter()
         .filter(|item| {
-            manifest
-                .media_path(item.media_role)
-                .is_some_and(|folder| !path_in_or_equal(&item.local_path, folder))
+            manifest.media_path(item.media_role).is_some()
+                && !manifest.is_in_place(&item.local_path, item.media_role)
         })
         .collect();
     let tracks_to_remove = moved_items.len();
@@ -9403,7 +9419,19 @@ async fn handle_device_update_manifest(
     let folder_artwork = params.get("folderArtwork")
         .map(|value| parse_folder_artwork(value, current.folder_artwork.clone()))
         .transpose()?;
-    let rockbox = params.get("rockbox").map(|value| parse_rockbox(value, current.rockbox.clone())).transpose()?;
+    let mut rockbox = params.get("rockbox").map(|value| parse_rockbox(value, current.rockbox.clone())).transpose()?;
+    let mode = requested_mode(&params)?;
+    if let Some(mode) = mode {
+        mode.apply(rockbox.get_or_insert_with(|| current.rockbox.clone()));
+        if mode == crate::device::DeviceMode::Apple && !state.device_manager.is_apple_device(device_id).await {
+            return Err(not_an_apple_device());
+        }
+    } else if let Some(settings) = rockbox.as_mut().filter(|settings| !settings.enabled)
+        && current.mode == crate::device::DeviceMode::Apple
+        && state.device_manager.is_apple_device(device_id).await
+    {
+        current.mode.apply(settings);
+    }
     if rockbox.as_ref().is_some_and(|r|r.active()) && state.device_manager.get_current_device_path().await.is_some_and(|p|p.to_string_lossy().starts_with("mtp://")) {
         return Err(stale_plan_error("Rockbox requires a mounted mass-storage device"));
     }
@@ -9482,11 +9510,13 @@ async fn handle_device_update_manifest(
     state
         .device_manager
         .update_manifest_for_device(device_id, |manifest| {
+            let was_apple = manifest.mode == crate::device::DeviceMode::Apple;
             if let Some((settings, max_size)) = folder_artwork {
                 manifest.folder_artwork = settings;
                 manifest.folder_artwork_max_size = max_size.or(manifest.folder_artwork_max_size);
             }
-            if let Some(settings) = rockbox { manifest.rockbox = settings; }
+            if let Some(settings) = rockbox { manifest.set_rockbox(settings); }
+            if let Some(mode) = mode { manifest.mode = mode; }
             if let Some(enabled) = reconcile_before_sync {
                 manifest.reconcile_before_sync = enabled;
             }
@@ -9500,6 +9530,11 @@ async fn handle_device_update_manifest(
                 podcast_folder_path,
                 playlist_folder_path,
             );
+            // An iPod has its own folders.
+            if was_apple != (manifest.mode == crate::device::DeviceMode::Apple) {
+                outcome.relocation_required = true;
+                outcome.playlists_to_remove = manifest.playlists.len();
+            }
         })
         .await
         .map_err(|e| {
@@ -9593,6 +9628,107 @@ async fn handle_music_setup_scan(state:&AppState,method:&str,params:Option<Value
     result.map_err(sync_plan_error)
 }
 
+async fn device_library(
+    state: &AppState,
+    params: &Option<Value>,
+) -> Result<Arc<crate::device::apple_library::AppleLibrary>, JsonRpcError> {
+    let device_id = params.as_ref().and_then(|params| params["deviceId"].as_str());
+    let device_id = device_id.ok_or_else(|| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "Missing deviceId".to_string(),
+        data: None,
+    })?;
+    match state.device_manager.apple_library(device_id).await {
+        Some(library) => library.map_err(|error| JsonRpcError {
+            code: ERR_STORAGE_ERROR,
+            message: format!("{error:#}"),
+            data: None,
+        }),
+        None => Err(JsonRpcError {
+            code: ERR_NOT_FOUND,
+            message: "This device is not connected in apple mode".to_string(),
+            data: None,
+        }),
+    }
+}
+
+fn device_library_track(track: &crate::device::apple_library::DeviceTrack) -> Value {
+    let mut value = serde_json::to_value(&track.song).expect("Song serialization is infallible");
+    value["path"] = serde_json::json!(track.file.as_ref().map(|file| &file.path));
+    value
+}
+
+fn device_library_playlist(playlist: &crate::device::apple_library::DevicePlaylist) -> Value {
+    let mut value = serde_json::to_value(&playlist.playlist).expect("playlist is serializable");
+    value["kind"] = serde_json::json!(playlist.kind);
+    value
+}
+
+async fn handle_device_library_list_tracks(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let library = device_library(state, &params).await?;
+    let (start_index, limit) = browse_pagination(&params);
+    let tracks = library.tracks.iter().skip(start_index as usize).take(limit as usize);
+    Ok(serde_json::json!({
+        "tracks": tracks.map(device_library_track).collect::<Vec<_>>(),
+        "total": library.tracks.len(),
+        "startIndex": start_index,
+        "limit": limit,
+    }))
+}
+
+async fn handle_device_library_list_playlists(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let library = device_library(state, &params).await?;
+    let playlists: Vec<_> = library.playlists.iter().map(device_library_playlist).collect();
+    Ok(serde_json::json!({ "playlists": playlists }))
+}
+
+async fn handle_device_library_get_playlist(
+    state: &AppState,
+    params: Option<Value>,
+) -> Result<Value, JsonRpcError> {
+    let playlist_id = params.as_ref().and_then(|params| params["playlistId"].as_str());
+    let playlist_id = playlist_id.ok_or_else(|| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "Missing playlistId".to_string(),
+        data: None,
+    })?;
+    let library = device_library(state, &params).await?;
+    let playlist = library.playlists.iter().find(|playlist| playlist.playlist.id == playlist_id);
+    let playlist = playlist.ok_or_else(|| JsonRpcError {
+        code: ERR_NOT_FOUND,
+        message: "Playlist not found".to_string(),
+        data: None,
+    })?;
+    let tracks = playlist.tracks.iter().map(|at| device_library_track(&library.tracks[*at]));
+    Ok(serde_json::json!({
+        "playlist": device_library_playlist(playlist),
+        "tracks": tracks.collect::<Vec<_>>(),
+    }))
+}
+
+fn requested_mode(params: &Value) -> Result<Option<crate::device::DeviceMode>, JsonRpcError> {
+    let mode = params.get("mode").map(|mode| serde_json::from_value(mode.clone()));
+    mode.transpose().map_err(|_| JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "mode must be default, rockbox or apple".to_string(),
+        data: None,
+    })
+}
+
+fn not_an_apple_device() -> JsonRpcError {
+    JsonRpcError {
+        code: ERR_INVALID_PARAMS,
+        message: "apple mode needs a recognized Apple device".to_string(),
+        data: None,
+    }
+}
+
 fn parse_rockbox(value:&Value,settings:crate::rockbox::Settings)->Result<crate::rockbox::Settings,JsonRpcError> {
     let parse=||->anyhow::Result<crate::rockbox::Settings> {
         let fields=value.as_object().ok_or_else(||anyhow::anyhow!("rockbox must be an object"))?;
@@ -9659,6 +9795,7 @@ async fn handle_device_initialize(
         "reconcileBeforeSync",
         "folderArtwork",
         "rockbox",
+        "mode",
     ];
     if params
         .as_object()
@@ -9737,7 +9874,16 @@ async fn handle_device_initialize(
         .transpose()?
         .unwrap_or_default();
 
-    let rockbox=params.get("rockbox").map(|value|parse_rockbox(value,Default::default())).transpose()?.unwrap_or_default();
+    let mut rockbox=params.get("rockbox").map(|value|parse_rockbox(value,Default::default())).transpose()?.unwrap_or_default();
+    let mode = requested_mode(&params)?;
+    if let Some(mode) = mode {
+        mode.apply(&mut rockbox);
+        if mode == crate::device::DeviceMode::Apple
+            && state.device_manager.get_pending_devices_snapshot().await.iter().any(|p| p.pending_id == pending_id && p.apple.is_none())
+        {
+            return Err(not_an_apple_device());
+        }
+    }
     if rockbox.active() && state.device_manager.get_pending_devices_snapshot().await.iter().any(|p|p.pending_id==pending_id && p.path.to_string_lossy().starts_with("mtp://")) {
         return Err(stale_plan_error("Rockbox requires a mounted mass-storage device"));
     }
@@ -9773,8 +9919,10 @@ async fn handle_device_initialize(
         })?;
 
     if audiobook_folder_path.is_some() || podcast_folder_path.is_some() || rockbox != crate::rockbox::Settings::default()
+        || mode.is_some()
         || folder_artwork_max_size.is_some() {
-        if let Some(device_io) = state.device_manager.get_device_io().await {
+        // Another device may be the one selected.
+        if let Some((_, _, device_io, _)) = state.device_manager.get_sync_target_for_device(&manifest.device_id).await {
             for path in [
                 audiobook_folder_path.as_deref(),
                 podcast_folder_path.as_deref(),
@@ -9793,8 +9941,9 @@ async fn handle_device_initialize(
         let podcast_path = podcast_folder_path.clone();
         state
             .device_manager
-            .update_manifest(|current| {
-                current.rockbox = rockbox.clone();
+            .update_manifest_for_device(&manifest.device_id, |current| {
+                current.set_rockbox(rockbox.clone());
+                if let Some(mode) = mode { current.mode = mode; }
                 current.folder_artwork_max_size = folder_artwork_max_size;
                 current.audiobook_path = book_path;
                 current.podcast_path = podcast_path;
@@ -9805,7 +9954,8 @@ async fn handle_device_initialize(
                 message: e.to_string(),
                 data: None,
             })?;
-        manifest.rockbox = rockbox;
+        manifest.set_rockbox(rockbox);
+        if let Some(mode) = mode { manifest.mode = mode; }
         manifest.folder_artwork_max_size = folder_artwork_max_size;
         manifest.audiobook_path = audiobook_folder_path;
         manifest.podcast_path = podcast_folder_path;
@@ -9834,9 +9984,9 @@ async fn handle_device_initialize(
     // Derive a human-readable name from the device path rather than using the UUID
     let device_name = state
         .device_manager
-        .get_current_device_path()
+        .get_sync_target_for_device(&manifest.device_id)
         .await
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .and_then(|(p, ..)| p.file_name().map(|n| n.to_string_lossy().to_string()))
         .unwrap_or_else(|| manifest.device_id.clone());
 
     let _ = state.state_tx.send(crate::DaemonState::DeviceRecognized {
@@ -9849,7 +9999,9 @@ async fn handle_device_initialize(
     if let Some((_, _, io, _))=state.device_manager.get_sync_target_for_device(&manifest.device_id).await {
         let folder=manifest.media_path(crate::device::MediaRole::Music).unwrap_or("");
         let files=io.list_files(folder).await.map_err(sync_plan_error)?;
-        if files.iter().any(|f|crate::device_music_scan::audio_file(&f.path)) {
+        // An iPod's own files belong to the program that listed them in its database.
+        if manifest.mode != crate::device::DeviceMode::Apple
+            && files.iter().any(|f|crate::device_music_scan::audio_file(&f.path)) {
             let provider=require_provider(state).await?;
             let server=current_server_portable_id(state)?.ok_or_else(||stale_plan_error("No active server"))?;
             let (_,observation)=state.device_manager.get_basket_target(&manifest.device_id).await.ok_or_else(||stale_plan_error("Device disconnected"))?;
@@ -9879,6 +10031,7 @@ async fn handle_device_initialize(
             "reconcileBeforeSync": manifest.reconcile_before_sync,
             "folderArtwork": folder_artwork_json(&manifest),
             "rockbox": manifest.rockbox,
+            "mode": manifest.mode,
         }
     }))
 }
@@ -11797,6 +11950,7 @@ mod tests {
     }
     fn manifest_for_update() -> crate::device::DeviceManifest {
         crate::device::DeviceManifest {
+            mode: Default::default(),
             device_id: "dev-1".to_string(),
             name: Some("Device".to_string()),
             icon: Some("usb-drive".to_string()),
@@ -12259,6 +12413,18 @@ mod tests {
             assert_eq!((saved.folder_artwork.enabled, saved.thumbnail_size()), (enabled, size));
             let shown = handle_get_daemon_state(&state).await.unwrap();
             assert_eq!(shown["connectedDevices"][0]["folderArtwork"], json!({"enabled": enabled, "maxSize": size}));
+        }
+        for (sent, mode) in [
+            (json!({"enabled": true}), "rockbox"),
+            (json!({"format": "3.15"}), "rockbox"),
+            (json!({"enabled": false, "importRatings": true}), "default"),
+            (json!({"importRatings": false}), "default"),
+        ] {
+            handle_device_update_manifest(&state, Some(json!({"deviceId": "dev-1", "rockbox": sent}))).await.unwrap();
+            let persisted: Value = crate::device::manifest_codec::decode_test_manifest(&std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap()).unwrap();
+            assert_eq!(persisted["mode"], mode, "stored after {sent}");
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            assert_eq!(shown["currentDevice"]["mode"], mode, "shown after {sent}");
         }
         let dirty = updated.transcoding_profile_dirty;
         for value in [true, false] {
@@ -15780,6 +15946,300 @@ mod tests {
                 assert!(manifest.folder_artwork_records.is_empty());
                 assert!(manifest.synced_items.is_empty());
             }
+        }
+    }
+
+    fn write_sysinfo(root: &std::path::Path) {
+        let folder = root.join("iPod_Control/Device");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SysInfo"), "ModelNumStr: MA146\n").unwrap();
+    }
+
+    #[tokio::test]
+    async fn apple_devices_are_announced_before_and_after_setup_and_may_use_apple_mode() {
+        for apple in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let model = if apple { json!("Video (Black)") } else { Value::Null };
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            assert_eq!(shown["pendingDevices"][0]["isAppleDevice"], apple);
+            assert_eq!(shown["pendingDevices"][0]["appleModel"], model);
+
+            let pending_id = shown["pendingDevices"][0]["pendingId"].clone();
+            handle_device_initialize(&state, Some(json!({
+                "pendingId": pending_id, "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "profileId": "listener", "name": "Player",
+            }))).await.unwrap();
+            for reconnected in [false, true] {
+                if reconnected {
+                    let manifest = manager.get_current_device().await.unwrap();
+                    manager.handle_device_removed(&dir.path().into()).await;
+                    manager.handle_device_detected(
+                        dir.path().into(), manifest, Arc::new(crate::device_io::MscBackend::new(dir.path().into())),
+                    ).await.unwrap();
+                }
+                let shown = handle_get_daemon_state(&state).await.unwrap();
+                assert_eq!(shown["connectedDevices"][0]["isAppleDevice"], apple, "reconnected={reconnected}");
+                assert_eq!(shown["connectedDevices"][0]["appleModel"], model, "reconnected={reconnected}");
+                let changed = manager.update_manifest(|m| m.mode = crate::device::DeviceMode::Apple).await;
+                assert_eq!(changed.is_ok(), apple, "reconnected={reconnected}");
+                let mode = if apple { "apple" } else { "default" };
+                let persisted: Value = crate::device::manifest_codec::decode_test_manifest(
+                    &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+                ).unwrap();
+                assert_eq!(persisted["mode"], mode);
+                assert_eq!(handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"], mode);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ipod_in_apple_mode_shows_its_library() {
+        use crate::device::{DeviceMode, apple_library::tests::{database, put, written}};
+        const DATABASE: &str = "iPod_Control/iTunes/iTunesDB";
+        let good = written(&database());
+        for mode in [DeviceMode::Apple, DeviceMode::Rockbox, DeviceMode::Default] {
+            let dir = tempfile::tempdir().unwrap();
+            write_sysinfo(dir.path());
+            put(dir.path(), DATABASE, &good);
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let mut manifest = manifest_for_update();
+            manifest.mode = mode;
+            manifest.rockbox.enabled = mode == DeviceMode::Rockbox;
+            let io = Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            state.device_manager.handle_device_detected(dir.path().into(), manifest, io).await.unwrap();
+
+            let tracks = async |more: Value| {
+                let mut params = json!({"deviceId": "dev-1"});
+                params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                handle_device_library_list_tracks(&state, Some(params)).await
+            };
+            if mode != DeviceMode::Apple {
+                assert_eq!(tracks(json!({})).await.unwrap_err().code, ERR_NOT_FOUND);
+                state.device_manager.update_manifest(|m| { m.mode = DeviceMode::Apple; m.rockbox.enabled = false; }).await.unwrap();
+            }
+            let all = tracks(json!({})).await.unwrap();
+            assert_eq!((&all["total"], all["tracks"].as_array().unwrap().len()), (&json!(3), 3));
+            let page = tracks(json!({"startIndex": 1, "limit": 1})).await.unwrap();
+            assert_eq!(page["tracks"], json!([all["tracks"][1]]));
+            assert_eq!((&page["total"], &page["startIndex"], &page["limit"]), (&json!(3), &json!(1), &json!(1)));
+            assert_eq!(page["tracks"][0]["title"], "Two");
+            assert_eq!(page["tracks"][0]["path"], "iPod_Control/Music/F00/T2.mp3");
+
+            let device = || Some(json!({"deviceId": "dev-1"}));
+            let playlists = handle_device_library_list_playlists(&state, device()).await.unwrap()["playlists"].clone();
+            let kinds: Vec<_> = playlists.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap()).collect();
+            assert_eq!(kinds, ["master", "podcasts", "normal", "smart"]);
+            let one = |id: &Value| Some(json!({"deviceId": "dev-1", "playlistId": id}));
+            let mine = handle_device_library_get_playlist(&state, one(&playlists[2]["id"])).await.unwrap();
+            assert_eq!(mine["playlist"], playlists[2]);
+            assert_eq!(mine["tracks"], json!([all["tracks"][2], all["tracks"][0], all["tracks"][2]]));
+            assert_eq!(handle_device_library_get_playlist(&state, one(&json!("none"))).await.unwrap_err().code, ERR_NOT_FOUND);
+
+            // Damaged, gone, then put right by another program, without reconnecting.
+            put(dir.path(), DATABASE, &good[..good.len() / 2]);
+            let error = tracks(json!({})).await.unwrap_err();
+            assert_eq!(error.code, ERR_STORAGE_ERROR);
+            assert!(error.message.contains("iTunesDB cannot be used: it is incomplete"), "{}", error.message);
+            std::fs::remove_file(dir.path().join(DATABASE)).unwrap();
+            assert!(tracks(json!({})).await.unwrap_err().message.contains("no iTunesDB"));
+            let mut fewer = database();
+            fewer.remove_track(2);
+            put(dir.path(), DATABASE, &written(&fewer));
+            assert_eq!(tracks(json!({})).await.unwrap()["total"], 2);
+
+            state.device_manager.handle_device_removed(&dir.path().into()).await;
+            assert_eq!(tracks(json!({})).await.unwrap_err().code, ERR_NOT_FOUND);
+        }
+    }
+
+    #[tokio::test]
+    async fn setup_stores_the_mode_chosen_and_settings_change_it() {
+        for (apple, mode, accepted) in [
+            (true, json!("apple"), true), (true, json!("rockbox"), true), (false, json!("rockbox"), true),
+            (false, json!("default"), true), (false, json!("apple"), false), (true, json!("other"), false),
+            (true, Value::Null, false),
+        ] {
+            let case = format!("{mode} on {}", if apple { "an iPod" } else { "another device" });
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            let setup = |mode: &Value| json!({
+                "pendingId": shown["pendingDevices"][0]["pendingId"],
+                "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "profileId": "listener", "name": "Player", "mode": mode,
+                // The mode decides, whatever the switch says.
+                "rockbox": {"enabled": *mode != "rockbox", "importRatings": true, "format": "3.15"},
+            });
+            let answer = handle_device_initialize(&state, Some(setup(&mode))).await;
+            if !accepted {
+                assert_eq!(answer.unwrap_err().code, ERR_INVALID_PARAMS, "{case}");
+                assert!(!dir.path().join(".hifimule.json.zst").exists(), "{case}");
+                handle_device_initialize(&state, Some(setup(&json!("default")))).await.expect("still waiting for its setup");
+            } else {
+                assert_eq!(answer.unwrap()["data"]["mode"], mode, "{case}");
+            }
+            let check = async |mode: &Value, case: &str| {
+                let stored: Value = crate::device::manifest_codec::decode_test_manifest(
+                    &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+                ).unwrap();
+                assert_eq!(stored["mode"], *mode, "{case}");
+                assert_eq!(stored["rockbox"]["enabled"], *mode == "rockbox", "{case}");
+                assert_eq!(stored["rockbox"]["format"], "3.15", "{case}");
+                let shown = handle_get_daemon_state(&state).await.unwrap();
+                assert_eq!(shown["connectedDevices"][0]["mode"], *mode, "{case}");
+                assert_eq!(shown["currentDevice"]["mode"], *mode, "{case}");
+                stored
+            };
+            let initial = if accepted { mode } else { json!("default") };
+            let stored = check(&initial, &case).await;
+            assert_eq!(stored["rockbox"]["importRatings"], initial != "apple", "{case}");
+
+            let device = stored["device_id"].clone();
+            for next in ["rockbox", "apple", "default"] {
+                let before = handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"].clone();
+                let answer = handle_device_update_manifest(&state, Some(json!({"deviceId": device, "mode": next}))).await;
+                if let Ok(answer) = &answer {
+                    let moves = (before == "apple") != (next == "apple");
+                    assert_eq!(answer["relocationRequired"], moves, "{before} to {next}");
+                }
+                if next == "apple" && !apple {
+                    assert_eq!(answer.unwrap_err().code, ERR_INVALID_PARAMS, "{case}");
+                    check(&before, &case).await;
+                } else {
+                    answer.unwrap();
+                    check(&json!(next), &format!("{case}, then {next}")).await;
+                }
+            }
+            assert!(handle_device_update_manifest(&state, Some(json!({"deviceId": device, "mode": 3}))).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn setup_changes_only_the_device_it_is_about() {
+        for other_is_selected in [true, false] {
+            let (used, fresh) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let io = |dir: &tempfile::TempDir| Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_detected(used.path().into(), manifest_for_update(), io(&used)).await.unwrap();
+            manager.handle_device_unrecognized(fresh.path().into(), io(&fresh), None).await;
+            if other_is_selected {
+                assert!(manager.select_device(used.path().into()).await);
+            } else {
+                manager.select_playback().await;
+            }
+            let before = manager.get_basket_target("dev-1").await.unwrap().0;
+            let shown = handle_get_daemon_state(&state).await.unwrap();
+            let answer = handle_device_initialize(&state, Some(json!({
+                "pendingId": shown["pendingDevices"][0]["pendingId"],
+                "observedDestinationRevision": shown["destinationRevision"],
+                "folderPath": "Music", "audiobookFolderPath": "Books", "profileId": "listener", "name": "New",
+                "mode": "rockbox", "folderArtwork": {"maxSize": 256},
+            }))).await.unwrap();
+            let stored: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(fresh.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(answer["data"]["deviceId"], stored.device_id);
+            assert!(stored.mode == crate::device::DeviceMode::Rockbox && stored.rockbox.enabled);
+            assert_eq!((stored.audiobook_path.as_deref(), stored.thumbnail_size()), (Some("Books"), 256));
+            assert!(fresh.path().join("Books").is_dir() && !used.path().join("Books").exists());
+            let after = manager.get_basket_target("dev-1").await.unwrap().0;
+            assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn ratings_of_rockbox_stay_off_in_apple_mode() {
+        for apple in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            if apple { write_sysinfo(dir.path()); }
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let mut manifest = manifest_for_update();
+            manifest.mode = crate::device::DeviceMode::Apple;
+            state.device_manager.handle_device_detected(
+                dir.path().into(), manifest, Arc::new(crate::device_io::MscBackend::new(dir.path().into())),
+            ).await.unwrap();
+            handle_device_update_manifest(&state, Some(json!({
+                "deviceId": "dev-1", "rockbox": {"enabled": false, "importRatings": true},
+            }))).await.unwrap();
+            let saved = state.device_manager.get_current_device().await.unwrap();
+            assert_eq!(saved.mode, crate::device::DeviceMode::Apple);
+            // A device that is not recognized is used as a standard one, which may have them.
+            assert_eq!(saved.rockbox.import_ratings, !apple);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_apple_mode_is_not_used_on_a_device_that_is_not_recognized() {
+        for (rockbox, fallback) in [(false, "default"), (true, "rockbox")] {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = dir.path().join("iPod_Control/Device");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SysInfoExtended"), "damaged").unwrap();
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            let mut manifest = manifest_for_update();
+            manifest.mode = crate::device::DeviceMode::Apple;
+            manifest.rockbox.enabled = rockbox;
+            let io = || Arc::new(crate::device_io::MscBackend::new(dir.path().into()));
+            manager.handle_device_detected(dir.path().into(), manifest, io()).await.unwrap();
+            for include in [true, false] {
+                let shown = handle_get_daemon_state_params(&state, Some(json!({"includeManifest": include}))).await.unwrap();
+                assert_eq!(shown["currentDevice"]["mode"], fallback, "includeManifest={include}");
+                assert_eq!(shown["connectedDevices"][0]["isAppleDevice"], false);
+                assert_eq!(shown["connectedDevices"][0]["mode"], fallback);
+            }
+            // Asking for it is refused, although it is what is stored.
+            handle_device_update_manifest(&state, Some(json!({"deviceId": "dev-1", "mode": "apple"}))).await.unwrap_err();
+            // The choice is kept for when the file can be read again, and other settings still save.
+            manager.update_manifest(|m| m.name = Some("Renamed".into())).await.unwrap();
+            let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(persisted.mode, crate::device::DeviceMode::Apple);
+            std::fs::remove_file(folder.join("SysInfoExtended")).unwrap();
+            write_sysinfo(dir.path());
+            manager.handle_device_removed(&dir.path().into()).await;
+            manager.handle_device_detected(dir.path().into(), persisted, io()).await.unwrap();
+            assert_eq!(handle_get_daemon_state(&state).await.unwrap()["currentDevice"]["mode"], "apple");
+        }
+    }
+
+    #[tokio::test]
+    async fn device_initialize_stores_the_mode_of_the_rockbox_switch() {
+        for (rockbox, mode) in [
+            (json!({"enabled": true, "format": "3.15"}), crate::device::DeviceMode::Rockbox),
+            (json!({"importRatings": true}), crate::device::DeviceMode::Default),
+            (json!({}), crate::device::DeviceMode::Default),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let state = make_test_state(Arc::new(crate::db::Database::memory().unwrap()));
+            let manager = &state.device_manager;
+            manager.handle_device_unrecognized(
+                dir.path().into(), Arc::new(crate::device_io::MscBackend::new(dir.path().into())), None,
+            ).await;
+            let pending_id = manager.get_pending_devices_snapshot().await[0].pending_id.clone();
+            let revision = manager.get_destination_snapshot().await.revision;
+            handle_device_initialize(&state, Some(json!({
+                "pendingId": pending_id, "observedDestinationRevision": revision.to_string(),
+                "folderPath": "Music", "profileId": "listener", "name": "Player", "rockbox": rockbox,
+            }))).await.unwrap();
+            let persisted: crate::device::DeviceManifest = crate::device::manifest_codec::decode_test_manifest(
+                &std::fs::read(dir.path().join(".hifimule.json.zst")).unwrap(),
+            ).unwrap();
+            assert_eq!(persisted.mode, mode, "{rockbox}");
+            assert_eq!(manager.get_current_device().await.unwrap().mode, mode, "{rockbox}");
         }
     }
 

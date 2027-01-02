@@ -54,7 +54,7 @@ impl Covers {
     }
 
     /// Ok(None): the server has none. Each cover is asked for once in a sync, even after a failure.
-    async fn ask_server(
+    pub async fn ask_server(
         &self,
         provider: &dyn MediaProvider,
         item: &SyncAddItem,

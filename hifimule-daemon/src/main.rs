@@ -80,6 +80,7 @@ mod device;
 pub mod device_io;
 mod device_music_scan;
 mod folder_icons;
+mod ipod_plays;
 // Provider catalog models are part of the multi-provider contract, even while
 // the current daemon binary only uses the sync-facing subset.
 #[allow(dead_code)]
@@ -544,31 +545,61 @@ pub fn start_daemon_core(
                             };
                             let auto_sync_enabled = device_mapping.auto_sync_on_connect;
 
-                            // Spawn background scrobbler task
-                            if let Ok((url, token, Some(user_id))) =
-                                api::CredentialManager::get_credentials()
+                            // An iPod counts plays in its own way. They are taken over before a sync can
+                            // remove the songs, which drops `plays_counted`.
+                            let ipod = if device_manager.is_apple_device(&manifest_device_id).await
+                                && scrobble_manifest.mode == device::DeviceMode::Apple
                             {
+                                Some(path.clone())
+                            } else {
+                                None
+                            };
+                            let (plays_counted, plays_are_counted) = tokio::sync::oneshot::channel::<()>();
+
+                            // Spawn background scrobbler task
+                            let credentials = match api::CredentialManager::get_credentials() {
+                                Ok((url, token, Some(user_id))) => Some((url, token, user_id)),
+                                _ => None,
+                            };
+                            if credentials.is_some() || ipod.is_some() {
                                 let db_scrobble = Arc::clone(&db);
                                 let client_scrobble = Arc::clone(&jellyfin_client);
                                 let scrobbler_result_clone = Arc::clone(&last_scrobbler_result);
                                 let scrobble_device_id = manifest_device_id.clone();
                                 let scrobble_manifest = Arc::clone(&scrobble_manifest);
                                 let scrobble_admission = som_events.try_admit_mutation();
+                                let scrobble_operations = Arc::clone(&som_events);
                                 tokio::spawn(async move {
                                     let Some(_scrobble_admission) = scrobble_admission else {
                                         return;
                                     };
-                                    let result = scrobbler::process_device_scrobbles(
-                                        scrobble_device_io,
-                                        scrobble_device_id,
-                                        Some(scrobble_manifest),
-                                        db_scrobble,
-                                        client_scrobble,
-                                        &url,
-                                        &token,
-                                        &user_id,
-                                    )
-                                    .await;
+                                    let on_ipod = match ipod {
+                                        Some(root) => {
+                                            let (db, manifest) = (Arc::clone(&db_scrobble), Arc::clone(&scrobble_manifest));
+                                            Some(ipod_plays::collect_logged(db, root, manifest).await)
+                                        }
+                                        None => None,
+                                    };
+                                    drop(plays_counted);
+                                    let mut result = scrobbler::ScrobblerResult::default();
+                                    if let Some((url, token, user_id)) = credentials {
+                                        result = scrobbler::process_device_scrobbles(
+                                            scrobble_device_io,
+                                            scrobble_device_id.clone(),
+                                            Some(scrobble_manifest),
+                                            Arc::clone(&db_scrobble),
+                                            client_scrobble,
+                                            &url,
+                                            &token,
+                                            &user_id,
+                                        )
+                                        .await;
+                                    }
+                                    if let Some(problems) = on_ipod {
+                                        result.add(ipod_plays::report(&db_scrobble, &scrobble_device_id, problems, || {
+                                            scrobble_operations.try_admit_mutation().is_none()
+                                        }).await);
+                                    }
                                     daemon_log!("[Scrobbler] Result: {:?}", result);
                                     let mut guard = scrobbler_result_clone.write().await;
                                     *guard = Some(result);
@@ -592,6 +623,8 @@ pub fn start_daemon_core(
                                             local_encoding_servers.insert(String::new());
                                         }
                                         tokio::spawn(async move {
+                                            // Fails once they are counted, or when there is nothing to count.
+                                            let _ = plays_are_counted.await;
                                             daemon_log!("[AutoSync] Starting auto-sync via provider");
                                             if let Err(e) = run_auto_sync_via_provider(
                                                 provider, server_id, local_encoding_servers, dm, som, state_tx_sync, device_id,
@@ -1793,6 +1826,23 @@ fn load_auto_sync_transcoding_profile(
     })
 }
 
+/// After an interrupted sync, an iPod holds files that its music library does not list yet, or the other way round.
+async fn is_ipod_out_of_step(root: &std::path::Path, manifest: &device::DeviceManifest) -> bool {
+    if manifest.mode != device::DeviceMode::Apple {
+        return device::apple_sync::is_needed(root, manifest);
+    }
+    let (root, manifest) = (root.to_path_buf(), manifest.clone());
+    let result = tokio::task::spawn_blocking(move || device::apple_sync::is_out_of_step(&root, &manifest));
+    match result.await.unwrap_or_else(|error| Err(error.into())) {
+        Ok(out_of_step) => out_of_step,
+        Err(error) => {
+            // The sync says what is wrong with it.
+            daemon_log!("[AutoSync] The music library of this iPod cannot be compared: {:#}", error);
+            true
+        }
+    }
+}
+
 /// Provider-based auto-sync: resolves basket items via MediaProvider, runs auto-fill if needed,
 /// then executes sync via execute_provider_sync.
 async fn run_auto_sync_via_provider(
@@ -1857,7 +1907,8 @@ async fn run_auto_sync_logged(
     let mut playlist_sync_items: Vec<sync::PlaylistSyncItem> = Vec::new();
 
     if manifest.basket_items.is_empty() && !manifest.auto_fill.enabled_for(server_id.as_deref()) {
-        if manifest.synced_items.is_empty() && !sync::audiobook::needs_metadata_sync(manifest) {
+        if manifest.synced_items.is_empty() && !sync::audiobook::needs_metadata_sync(manifest)
+            && !is_ipod_out_of_step(&target.path, manifest).await {
             daemon_log!("[AutoSync] No basket items and no synced items, skipping");
             let _ = state_tx.send(DaemonState::Idle);
             return Ok(());
@@ -1889,7 +1940,8 @@ async fn run_auto_sync_logged(
         let capacity_manifest = sync::capacity_manifest_with_existing_files(manifest, target.io.as_ref()).await?;
         let synced_bytes = capacity_manifest.synced_items.iter().map(|item| item.size_bytes).fold(0, u64::saturating_add);
         let basket_size = sync::planned_selection_bytes(&desired_items, &capacity_manifest, transcoding_profile.as_ref(), target.io.preferred_audio_container());
-        let available = target.io.free_space().await?.saturating_add(synced_bytes).saturating_sub(basket_size);
+        let free = device::apple_sync::usable_space(target.io.free_space().await?, &target.path, manifest);
+        let available = free.saturating_add(synced_bytes).saturating_sub(basket_size);
         let auto_fill_budget = manifest.auto_fill.max_bytes_for(server_id.as_deref()).map(|limit| limit.min(available)).unwrap_or(available);
         if auto_fill_budget > 0 {
             let exclude_item_ids: Vec<String> = desired_items
@@ -1985,6 +2037,7 @@ async fn run_auto_sync_logged(
     if !auto_sync_delta_has_work(&delta, total_files)
         && manifest.folder_artwork_records.is_empty()
         && !manifest.rockbox.active()
+        && !is_ipod_out_of_step(&target.path, manifest).await
         && !sync::audiobook::needs_metadata_sync(manifest)
     {
         terminal = "noop";

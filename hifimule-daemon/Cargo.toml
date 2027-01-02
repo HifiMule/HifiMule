@@ -20,6 +20,7 @@ path = "src/bin/mediacheck.rs"
 id3 = "1.17.2"
 mp4ameta = "0.13.0"
 lofty = "=0.26.0"
+rpodlib.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
@@ -39,6 +40,7 @@ http.workspace = true
 machine-uid = "0.6.0"
 blake3 = "1.8.7"
 zstd = "0.14.3"
+flate2 = "1"
 sha2 = "0.11.1"
 chacha20poly1305 = "0.11.0"
 secrecy = "0.10.3"

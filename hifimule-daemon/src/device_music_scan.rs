@@ -536,7 +536,8 @@ async fn reconcile_enabled(
             }
         }
     }
-    if delta.adds.is_empty() {
+    // An iPod's other files belong to the program that listed them in its database.
+    if delta.adds.is_empty() || manifest.mode == crate::device::DeviceMode::Apple {
         progress.check()?;
         anyhow::ensure!(!manager.is_some_and(|m| m.is_pipeline_cancelled()), "Music scan cancelled");
         return Ok(());

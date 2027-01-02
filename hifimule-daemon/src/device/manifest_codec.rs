@@ -1,6 +1,6 @@
 //! Storage is independent of the RPC/manifest schema: one checksummed Zstd-9
 //! frame containing versioned JSON with named, typed track columns.
-use super::{DeviceManifest, MediaRole, SyncedItem};
+use super::{DeviceManifest, DeviceMode, MediaRole, SyncedItem};
 use anyhow::{Context, Result, bail, ensure};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Serialize};
@@ -89,8 +89,13 @@ struct RowsView<'a> {
 struct Stored {
     format: String,
     storage_version: u32,
-    manifest: DeviceManifest,
+    manifest: Box<serde_json::value::RawValue>,
     synced_items: Rows,
+}
+/// Tells a manifest written before modes existed from one that says `default`.
+#[derive(Deserialize)]
+struct StoredMode {
+    mode: Option<serde::de::IgnoredAny>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +123,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
     // Exhaustive destructuring makes adding a model field a compile-time prompt
     // to preserve it in storage, instead of silently omitting future metadata.
     let DeviceManifest {
+        mode,
         rockbox,
         device_id,
         name,
@@ -148,6 +154,7 @@ fn encode_with_compressed_limit(manifest: &DeviceManifest, limit: usize) -> Resu
         folder_ids,
     } = manifest;
     let metadata = DeviceManifest {
+        mode: *mode,
         rockbox: rockbox.clone(),
         device_id: device_id.clone(),
         name: name.clone(),
@@ -264,25 +271,30 @@ fn decode_with_limit(bytes: &[u8], limit: usize) -> Result<DeviceManifest> {
         "Decoded manifest exceeds {} byte limit",
         limit
     );
-    let mut stored: Stored =
+    let stored: Stored =
         serde_json::from_slice(&json).context("Invalid manifest storage JSON")?;
     if stored.format != FORMAT || stored.storage_version != STORAGE_VERSION {
         bail!("Unsupported manifest storage format/version");
     }
+    let mut manifest: DeviceManifest =
+        serde_json::from_str(stored.manifest.get()).context("Invalid manifest metadata")?;
+    let StoredMode { mode } = serde_json::from_str(stored.manifest.get())?;
+    if mode.is_none() && manifest.rockbox.enabled {
+        manifest.mode = DeviceMode::Rockbox;
+    }
     ensure!(
-        stored.manifest.synced_items.is_empty(),
+        manifest.synced_items.is_empty(),
         "Manifest metadata cannot contain track records"
     );
-    stored
-        .manifest
+    manifest
         .rockbox
         .validate()
         .context("Invalid manifest Rockbox settings")?;
-    stored.manifest.synced_items = stored
+    manifest.synced_items = stored
         .synced_items
         .columns
         .into_items(stored.synced_items.count)?;
-    Ok(stored.manifest)
+    Ok(manifest)
 }
 
 #[cfg(test)]

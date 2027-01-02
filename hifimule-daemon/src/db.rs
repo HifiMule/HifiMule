@@ -164,6 +164,39 @@ pub fn default_server_icon(server_type: &str) -> &'static str {
     }
 }
 
+/// A play on an iPod that its server has not heard of yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitingPlay {
+    pub id: i64,
+    pub server_id: String,
+    pub item_id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub played_at: i64,
+    /// How often it could not be reported.
+    pub attempts: u32,
+}
+
+fn insert_waiting(conn: &Connection, device_id: &str, play: &WaitingPlay) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ipod_plays_waiting
+             (device_id, server_id, item_id, title, artist, album, played_at, attempts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            device_id,
+            play.server_id,
+            play.item_id,
+            play.title,
+            play.artist,
+            play.album,
+            play.played_at,
+            play.attempts
+        ],
+    )?;
+    Ok(())
+}
+
 pub struct Database {
     pub(crate) conn: Arc<Mutex<Connection>>,
 }
@@ -274,6 +307,26 @@ impl Database {
             [],
         )
         .map_err(|e| anyhow!("Failed to create scrobble unique index: {}", e))?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS ipod_plays_counted (
+                device_id TEXT NOT NULL,
+                track INTEGER NOT NULL,
+                plays INTEGER NOT NULL,
+                PRIMARY KEY (device_id, track)
+            );
+            CREATE TABLE IF NOT EXISTS ipod_plays_waiting (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id TEXT NOT NULL,
+                server_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .map_err(|e| anyhow!("Failed to create the tables of iPod plays: {}", e))?;
         // Multi-server schema (Story 2.11): TEXT UUID primary key + `selected` flag.
         // Fresh installs create this directly; existing single-server installs are
         // migrated below (the legacy `id INTEGER PRIMARY KEY CHECK (id = 1)` table
@@ -1065,6 +1118,71 @@ impl Database {
             )
             .map_err(|e| anyhow!("Failed to check scrobble record: {}", e))?;
         Ok(count > 0)
+    }
+
+    /// How many plays of each track of an iPod were taken over, by its persistent id.
+    pub fn counted_ipod_plays(&self, device_id: &str) -> Result<std::collections::HashMap<u64, u32>> {
+        let conn = self.conn.lock().unwrap();
+        let mut rows =
+            conn.prepare("SELECT track, plays FROM ipod_plays_counted WHERE device_id = ?1")?;
+        let rows = rows.query_map([device_id], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Notes the plays as taken over and puts the new ones in the queue: both or none.
+    pub fn add_ipod_plays(
+        &self,
+        device_id: &str,
+        counted: &std::collections::BTreeMap<u64, u32>,
+        new: &[WaitingPlay],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let change = conn.transaction()?;
+        for (track, plays) in counted {
+            change.execute(
+                "INSERT INTO ipod_plays_counted (device_id, track, plays) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(device_id, track) DO UPDATE SET plays = excluded.plays",
+                params![device_id, *track as i64, plays],
+            )?;
+        }
+        for play in new {
+            insert_waiting(&change, device_id, play)?;
+        }
+        Ok(change.commit()?)
+    }
+
+    /// The oldest first, but after those that failed less often.
+    pub fn waiting_ipod_plays(&self, device_id: &str) -> Result<Vec<WaitingPlay>> {
+        let conn = self.conn.lock().unwrap();
+        let mut rows = conn.prepare(
+            "SELECT id, server_id, item_id, title, artist, album, played_at, attempts
+             FROM ipod_plays_waiting WHERE device_id = ?1 ORDER BY attempts, played_at, id",
+        )?;
+        let rows = rows.query_map([device_id], |row| {
+            Ok(WaitingPlay {
+                id: row.get(0)?,
+                server_id: row.get(1)?,
+                item_id: row.get(2)?,
+                title: row.get(3)?,
+                artist: row.get(4)?,
+                album: row.get(5)?,
+                played_at: row.get(6)?,
+                attempts: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Returns false when it is not there any more.
+    pub fn take_ipod_play(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM ipod_plays_waiting WHERE id = ?1", [id])? == 1)
+    }
+
+    pub fn put_back_ipod_play(&self, device_id: &str, play: &WaitingPlay) -> Result<()> {
+        insert_waiting(&self.conn.lock().unwrap(), device_id, play)
     }
 
     #[cfg(test)]

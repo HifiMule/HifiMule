@@ -33,6 +33,7 @@ storage as ordinary JSON with Node.js 24+. Older builds cannot read migrated sto
 
 ```rust
 pub struct DeviceManifest {
+    pub mode: DeviceMode,                          // "default", "rockbox" or "apple"
     pub device_id: String,                         // UUID v4, generated once on initialize
     pub version: String,                           // manifest schema version
     pub name: Option<String>,                      // human-readable name (max 40 chars)
@@ -59,11 +60,111 @@ pub struct DeviceManifest {
 }
 ```
 
+`mode` says what the player's firmware expects. A manifest written before it existed decodes as `rockbox` when
+`rockbox.enabled` is true, otherwise as `default`; the other Rockbox settings are kept. A stored `mode` always wins, and
+any other value is refused. `device_initialize` and `device.update_manifest` store `mode` and `rockbox.enabled` together:
+either one sent alone changes the other, and `mode` decides when both are sent. Sync follows `mode` for `apple`, see below,
+and the Rockbox settings otherwise.
+
+Changing `mode` to `apple` is refused unless the connected device is a recognized Apple one. A stored `apple` on a device
+that is not recognized, for example because its files are damaged, stays in the manifest, but the daemon reports and uses
+`rockbox` or `default`, following `rockbox.enabled`, and says so in the log.
+
+A device is recognized when it is mounted, not MTP, has an `iPod_Control` folder, and one of:
+
+- `iPod_Control/Device/SysInfoExtended` is readable and holds a serial number or FireWire identifier. The model is
+  looked up from the serial number, then from `SysInfo`, and may stay unknown.
+- There is no `SysInfoExtended`, and `ModelNumStr` in `iPod_Control/Device/SysInfo` is a model that `rpodlib` knows.
+- There is no `SysInfoExtended`, `SysInfo` names no known model, and `iPod_Control/iTunes/iTunesDB` starts with the
+  header of a music database whose stated length is that of the file. The model stays unknown. A restored iPod has an
+  empty `SysInfo`, so this is how it is recognized.
+
+A damaged `SysInfoExtended` is refused even beside a good `SysInfo`. Files over 1 MiB, or with more than 512 lists, are refused. Recognition only reads,
+once per connection; its result is not stored.
+
+At the same moment `device/apple_report.rs` writes what it finds in `iPod_Control` to the log, for bug reports, also when the
+device is not recognized. See [Reporting issues](./reporting-issues.md#ipods-with-apples-software).
+
+**The library of an iPod.** In `apple` mode, `device/apple_library.rs` reads `iTunesCDB`, or `iTunesDB`, when the device is
+mounted, and again when it is asked for after the file changed. It is kept in memory with the connected device, never in
+the manifest. Only a sync writes to the iPod. A library that cannot be read is logged and does not stop the device.
+
+- The structure of the file is checked before `rpodlib` parses it, because `rpodlib` trusts the counts it reads, and leaves
+  out what follows a damaged track. A damaged file is refused whole. The limit is 256 MiB.
+- A smart playlist has the tracks that iTunes last stored in it. Its rules are not worked out again: they may name
+  playlists that are not on the iPod, and `rpodlib` judges empty fields and orders names differently.
+- On-The-Go playlists come from the `OTGPlaylistInfo` files. A damaged one is logged and left out.
+- Play counts are those last written into the database: what the iPod counted since then is taken over by the next sync
+  that changes the database, and is not shown before.
+
+**Sync to an iPod.** In `apple` mode, files go to `iPod_Control/Music/Fnn/hifimule<12 hexadecimal digits>.<extension>`,
+whatever the folders in the settings, which wait for another mode. The name comes from the server and the item, so a
+repeated transfer replaces its own file. `SyncedItem.local_path` with such a name tells what was synced in this mode.
+`device/apple_sync.rs` then makes the database list these files:
+
+- The database, and whether it can be written for this model, are checked before anything is transferred. A model that
+  needs a signature HifiMule cannot make is refused, as are iPhones and the iPod touch.
+- At the end, also after an error or when cancelled, the database is read again and compared with the manifest. Missing
+  entries are added as not transferred, described, then finalized. Entries whose file HifiMule removed go, also from
+  playlists. An existing entry keeps its plays and rating. If nothing differs, nothing is written.
+- Before the first change, the database is copied to `iTunesDB.before-hifimule` beside it. That copy is never replaced.
+- Each write first saves what it replaces in `iTunes/hifimule-saved` (`device/apple_snapshot.rs`), and removes that folder
+  once the new files are on the disk. If the folder is still there, the last write was cut off: the next sync puts the old
+  files back, unless the new database is complete. A write left unfinished by another program is refused, not guessed at.
+- The space for these copies is kept free, and is not offered to auto-fill.
+- What the iPod noted since the last sync is merged when the database is written: its `Play Counts` file, which becomes
+  `Play Counts.bak` (`PlayCounts.plist` becomes `PlayCounts.bak`), and On-The-Go playlists, which become ordinary ones named "On-The-Go 1" and so on.
+- Files and entries of other programs are neither changed, adopted, nor proposed for removal.
+- Playlists are entries of the database, not `.m3u` files: in `PlaylistManifestEntry.filename` they are
+  `itunesdb:<16 hexadecimal digits>`, the id in the database. They are left alone when a sync is cancelled.
+- Folder images are not made. Covers go into the iPod's own list, as described below.
+- When the mode changes, the next sync moves the files, and removes the entries or `.m3u` files of the other mode. The empty
+  file `iTunes/hifimule-listed` says that the database may still hold such entries; it goes once they are removed.
+- Auto-sync compares the database with the manifest when it has nothing to transfer, so that a sync that was cut off
+  before its end is completed.
+
+**Covers on an iPod.** An iPod shows only the images its `iPod_Control/Artwork/ArtworkDB` lists, in the sizes of its model,
+and not the pictures inside files. `device/apple_covers.rs` adds them after the music is in the library:
+
+- The server is asked once for each album, four at a time. After three slow failures in a row it is not asked again in
+  that sync. A failure is a warning, never a failed sync.
+- `iTunes/hifimule-covers` (JSON) has an entry for each file: `cover`, the start of the image's BLAKE3 hash, absent if the
+  server has none, and `ask`: `now` for a file that was transferred again, `retry` after a failure. A file without an entry,
+  with `now`, or whose images are missing needs a cover, and auto-sync starts a sync for it. For `retry` it does not. All
+  tracks of the album are then asked for. The record goes with the library when the iPod is restored.
+- Images are written in parts of at most 64 MB, while the iPod has room for them and for what a write needs beside them.
+  A model that can share images (iPod classic, Nano from the third generation) has one for each cover, others one for
+  each track: 100,000 bytes on a fifth-generation iPod.
+- An iPod whose model is unknown, or whose `ArtworkDB` `rpodlib` would not write again byte for byte, gets no covers. The
+  sync says so when it adds music. One without a color screen gets none either, and nothing is said.
+- `hifimule-saved` has a copy of `ArtworkDB` too. It is put back if the one on the iPod cannot be read.
+- Gaps left by removed images are closed by a write of the library when the iPod has room for the copies, at most 64 MB each.
+- Auto-fill leaves room for covers.
+
 `folderArtworkMaxSize` is beside `folderArtwork`, not in it, because earlier versions refuse unknown fields there and could
 no longer read the manifest. `FolderArtworkRecord.max_size` is the size an image was made for, or last asked for when the
 server did not have it any more; absent counts as 512.
 
 **Valid icon values:** `"usb-drive"`, `"phone-fill"`, `"watch"`, `"sd-card"`, `"headphones"`, `"music-note-list"`
+
+**Plays on an iPod.** When a registered iPod in `apple` mode connects, its plays go to the servers (`ipod_plays.rs`):
+
+- An iPod counts plays in `Play Counts`, `iTunesStats` or `PlayCounts.plist`, the first that exists, until a program adds
+  them to the totals in the library. `device/apple_plays.rs` takes the sum of both, which grows by one with each play.
+- What exceeds the number taken over before is new. That number is in the SQLite table `ipod_plays_counted` and, for other
+  computers, in `iTunes/hifimule-plays` (persistent track id → plays). The larger one counts.
+- New plays go into the table `ipod_plays_waiting` in the same transaction, before auto-sync may remove the song. They
+  are sent from there, so plays survive a server that is away; they are tried again when the iPod next connects.
+- A play leaves the queue before it is sent and returns only if the server surely did not count it. When the answer is lost,
+  the play is given up rather than reported twice.
+- A song that fails waits for the next connection, behind the others. One the server does not have is given up after 30
+  connections, because a server without its music disk says the same.
+- Only the last play of a song has a time. Those before are dated one length of the song earlier each.
+- Podcasts and audiobooks are not reported: an iPod counted an episode as played after 25 seconds. Songs of other programs,
+  and of servers this computer does not know, are left alone.
+- A write of the library that was cut off is undone before plays are counted.
+- Unreadable counts are an error in `ScrobblerResult` and the log. They never stop a sync. If a sync then writes the
+  library without them, the total falls below what was taken over, and plays up to the next connection are missed.
 
 ---
 
@@ -486,11 +587,15 @@ Result of a scrobble submission, stored in `AppState.last_scrobbler_result`.
 
 ```rust
 pub struct ScrobblerResult {
-    pub status: String,         // "success" | "partial" | "error" | "none"
-    pub message: String,
-    pub submitted: u32,
-    pub skipped: u32,
-    pub errors: u32,
+    pub total_entries: usize,
+    pub submitted: usize,
+    pub skipped_rating: usize,
+    pub skipped_duplicate: usize,
+    pub unmatched: usize,       // not on the server
+    pub failed: usize,
+    pub errors: Vec<String>,
+    pub device_id: String,
+    pub total_scrobbled: i64,   // from this device, ever
 }
 ```
 
